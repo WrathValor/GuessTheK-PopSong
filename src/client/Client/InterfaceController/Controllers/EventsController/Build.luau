@@ -3,7 +3,7 @@
 -- "79b · Events · Christmas '26 shop" (79c, the pass, isn't built yet). Run once in Studio Edit
 -- mode (an existing one is replaced), then save the place:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.EventsController.Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 -- Full screen like the Shop, over a dark winter scrim with Snow drifting down it:
 --   Header      Title "Events", Sub, Balance (the event currency: Icon + Amount), Close
 --   List        the events down the left: LimitedHead, Live (the live event: Thumb.Icon, Title,

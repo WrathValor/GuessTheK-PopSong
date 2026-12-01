@@ -71,10 +71,18 @@ function Juice.Stagger(list: { GuiObject }, gap: number?, from: number?)
 			centre(gui)
 			local s = scaleOf(gui)
 			s.Scale = from or 0.6
+			-- (where it's heading: a Pop that lands mid-stagger springs back to this, not to the
+			-- small scale it caught; the reveal staggers its banner in and pops it at once, and
+			-- the banner stayed small while its shadow grew)
+			s:SetAttribute("JuiceRest", 1)
 			local delay = n * step
 			n += 1
 			task.delay(delay, function()
-				TweenService:Create(s, STAGGER_IN, { Scale = 1 }):Play()
+				local grow = TweenService:Create(s, STAGGER_IN, { Scale = 1 })
+				grow.Completed:Once(function()
+					s:SetAttribute("JuiceRest", nil)
+				end)
+				grow:Play()
 			end)
 		end
 	end
@@ -92,7 +100,7 @@ function Juice.Pop(gui: GuiObject?, amount: number?)
 	-- mid-pop keeps the first one's resting scale.
 	local base = s:GetAttribute("JuiceBase")
 	if base == nil then
-		base = s.Scale
+		base = s:GetAttribute("JuiceRest") or s.Scale -- (mid-stagger: the scale it's growing to)
 		s:SetAttribute("JuiceBase", base)
 	end
 	local token = (s:GetAttribute("JuicePop") or 0) + 1

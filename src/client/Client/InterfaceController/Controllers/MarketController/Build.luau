@@ -17,7 +17,7 @@
 -- Photocards are Modules/UI/Photocard builds (MarketController paints them). Run once in Edit
 -- (again = rebuilt; an old frame is replaced):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("MarketController", true).Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
@@ -322,7 +322,7 @@ end
 
 -- a built Market (only Lucky Draw and up) given every rarity: the chips, and what sits under
 -- them moved down a row. Run once in Edit:
---   require(<this module>).AllRarities(game.StarterGui.Interface.Frames)
+--   require(<this module>).AllRarities(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 function Build.AllRarities(frames: Instance)
 	local market = frames.Market
 	local f = market.Pages.Browse.Filters
@@ -348,7 +348,7 @@ function Build.AllRarities(frames: Instance)
 end
 
 -- a built Market given the rarity foils (the chips are rebuilt, the Rarity tags get a Foil). Run once in Edit:
---   require(<this module>).RarityFoils(game.StarterGui.Interface.Frames)
+--   require(<this module>).RarityFoils(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 function Build.RarityFoils(frames: Instance)
 	local market = frames.Market
 	local f = market.Pages.Browse.Filters

@@ -45,6 +45,16 @@
 --     Cover    optional "rbxassetid://…" the album's own cover, shown on its binder page (without
 --              one the page shows the group's PackArt). The card bot sets it: /packart … album:
 --     Draft = true    keeps an album out of the game (art not ready yet)
+--     Exclusive = true  a card nobody can pull: no pack rolls the album and it's in no group's (or
+--              event's) list, so binder pages, sets, ladders and completion never count it. Its
+--              cards exist only for whoever is given one (the "gift … Card <card id>" Cmdr
+--              command, Engine/GiftInbox), e.g. a single One of One.
+--     Specials = true  the group's standalone photocards, not tied to an era (Name e.g.
+--              "Photocards", no Songs): as many per member as you like, Art ["MINA"], ["MINA 2"]
+--              … ["MINA 14"] (gaps are fine; keys "mina", "mina2" …), each card live only once it
+--              has art. Members lists who can have them, in binder order. Pulled from the group
+--              pack with all 7 rarities; the album's chance is scaled so each of its cards is as
+--              likely as one era card. Bias and ladders treat "MINA 2" as MINA.
 --     Event    optional "winter26": the album is in that event's set (Constants/LiveEvents), not its
 --              group's: only the event's pack rolls it, and the binder shows it under Events
 --              (Modules/Library/Albums "Event sets"). A group can be in the game with only these.

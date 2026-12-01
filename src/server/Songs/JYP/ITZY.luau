@@ -173,6 +173,14 @@ return {
             TimePosition = 1,
             ChorusPosition = 90.5,
         },
+		{
+			Name = "GOLD",
+			Year = 2024,
+			MusicId = "rbxassetid://92106699544309",
+			PlaybackSpeed = 0.74,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -182,7 +190,7 @@ return {
 			Year = 2024,
 			Colour = "F6E2B0",
 			Cover = "rbxassetid://111072949823679",
-			Songs = {},
+			Songs = { "GOLD" },
 			Members = { "YEJI", "LIA", "RYUJIN", "CHAERYEONG", "YUNA" },
 			Art = {
 				["YEJI"] = "rbxassetid://80012881786234",
@@ -198,7 +206,7 @@ return {
 			Year = 2022,
 			Colour = "C0EDE5",
 			Cover = "rbxassetid://121650884483929",
-			Songs = {},
+			Songs = { "Cheshire", "Snowy" },
 			Members = { "CHAERYEONG", "LIA", "RYUJIN", "YEJI", "YUNA" },
 			Art = {
 				["CHAERYEONG"] = "rbxassetid://83283543382197",

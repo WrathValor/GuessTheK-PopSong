@@ -170,6 +170,12 @@ local function tween(gui: Instance, seconds: number, props: { [string]: any }, s
 	return t
 end
 
+-- an album's name for "… complete!": an event set's acts all share the set's name, so one says
+-- whose it is ("ITZY · Christmas '26")
+local function setName(album): string
+	return if album.Event then `{album.Artist} · {album.Name}` else album.Name
+end
+
 -- every member of a group, newest album first (so the art is their latest era)
 local function groupMembers(artist: string): { { Key: string, Name: string, Art: string, Colour: string? } }
 	local list, seen = {}, {}
@@ -178,10 +184,11 @@ local function groupMembers(artist: string): { { Key: string, Name: string, Art:
 		for _, member in albums[i].Members do
 			-- (one entry per person: a soloist's versions are one bias, picked by their first card)
 			local who = member.Person or member.Name
-			if not seen[member.Key] and not seen[who] then
-				seen[member.Key] = true
+			local key = member.Base or member.Key -- (a Specials card's bias is its person's key)
+			if not seen[key] and not seen[who] then
+				seen[key] = true
 				seen[who] = true
-				table.insert(list, { Key = member.Key, Name = who, Art = member.Art, Colour = albums[i].Colour })
+				table.insert(list, { Key = key, Name = who, Art = member.Art, Colour = albums[i].Colour })
 			end
 		end
 	end
@@ -1204,7 +1211,12 @@ function AlbumsController:_showOdds(link: GuiObject, kind: string, target: strin
 	elseif kind == "Gen" then
 		note = `{size} cards, shown worst to best: the last is the best of the {size}. Every group in the gen is equally likely.`
 	else
-		note = `{size} cards, shown worst to best: the last is the best of the {size}. Each of the group's albums is equally likely.`
+		local specials = false
+		for _, a in Albums.PullAlbums(target) do
+			specials = specials or a.Specials == true
+		end
+		-- (a Photocards album is weighted by its size: Albums "Group pulls")
+		note = `{size} cards, shown worst to best: the last is the best of the {size}. Each of the group's albums is equally likely{if specials then ", and each Photocards card about as likely as an album card" else ""}.`
 		local artist, key = Albums.BiasParts(bias())
 		if artist == target and key then
 			for _, m in groupMembers(target) do
@@ -2217,7 +2229,7 @@ function AlbumsController:_showSummary()
 	local chip2Stroke = chips.Chip2:FindFirstChildOfClass("UIStroke")
 	if filled then
 		chips.Chip2.Visible = true
-		chips.Chip2.Text = if #p.AlbumXP > 1 then `{#p.AlbumXP} albums complete!` else `{filled.Name} complete!`
+		chips.Chip2.Text = if #p.AlbumXP > 1 then `{#p.AlbumXP} albums complete!` else `{setName(filled)} complete!`
 	end
 	chips.Chip2.BackgroundTransparency = if filled then 0 else 0.9
 	chips.Chip2.BackgroundColor3 = if filled then C("FFE07A") else CREAM
@@ -2334,7 +2346,7 @@ function AlbumsController:_showSummary()
 	if type(complete) == "table" and #complete > 0 then
 		local done = Albums.Get(complete[1])
 		local bonus = tonumber(p.SetBonus) or 0
-		self:_toast(`{done and done.Name or "Album"} complete!` .. (if bonus > 0 then ` +{fmt(bonus)} coins` else ""))
+		self:_toast(`{if done then setName(done) else "Album"} complete!` .. (if bonus > 0 then ` +{fmt(bonus)} coins` else ""))
 	end
 	if type(p.GroupXP) == "table" and p.GroupXP[1] then
 		task.delay(1.2, function()

@@ -11,14 +11,24 @@ return {
 	Colour = "C8D4FF", -- card art + roll glow (pastel hex)
 	PackArt = "rbxassetid://107379477046035", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Status = "Active",
-	Songs = {},
+	Songs = {
+		{
+			Name = "IZNA",
+			Year = 2024,
+			MusicId = "rbxassetid://108513858355518",
+			PlaybackSpeed = 0.55,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+	},
 	Albums = {
 		{
 			Id = "izna-n-a",
 			Name = "N/a",
 			Year = 2024,
 			Colour = "C8D4FF",
-			Songs = {}, -- (title track: IZNA)
+			Cover = "rbxassetid://90103528956609",
+			Songs = { "IZNA" },
 			Members = { "MAI", "JEEMIN", "JIYOON", "KOKO", "SARANG", "JUNGEUN", "SAEBI" },
 			Art = {
 				["JEEMIN"] = "rbxassetid://126963591679629",

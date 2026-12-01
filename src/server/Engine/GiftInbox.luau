@@ -13,6 +13,9 @@
 -- A gift (stored as JSON in Inventory.Gifts[Id]):
 --   { Id, At, From, FromId, Dev?, Kind, ItemId?, Amount?, Name, Note?, Price? }
 --   Kind = "Coins" | "Tickets" | "Set" | "Stage" | "Mic" | "StyleSet" | "Banner" | "Photocard" | "Pass"
+--        | "Card" (a binder photocard: ItemId = its card id, e.g. an Exclusive album's One of One.
+--          Claiming one claims the One of One for the whole game first (Engine/SerialService), then
+--          saves the copy with serial #1 and records them as its first owner, like a pull)
 -- GiftRemote, client → server:
 --   { Action = "Claim", Id = id }  /  { Action = "ClaimAll" }
 -- GiftRemote, server → client:
@@ -30,6 +33,8 @@ local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local Analytics = require(script.Parent.Analytics)
+local SerialService = require(script.Parent.SerialService)
+local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 
 local GiftRemote = Bridgenet.ReferenceBridge("GiftRemote")
 
@@ -189,6 +194,25 @@ local function grant(data, gift): number
 		if not addTo(data.GamePasses, id) then
 			refund = gift.Price or 0
 		end
+	elseif kind == "Card" and type(id) == "string" and Albums.Card(id) then
+		-- (a One of One was claimed for them in GiftInbox.Claim, before this Batch)
+		local copies = data.Inventory.Cards[id]
+		if (Albums.Card(id) :: any).Rarity.Key == "oneofone" and (copies.Get() or 0) > 0 then
+			-- (theirs already: there's only one, so a second gift of it adds nothing)
+			return gift.Price or 0
+		end
+		copies.Set((copies.Get() or 0) + 1)
+		if (data.Inventory.CardDates[id].Get() or 0) == 0 then
+			data.Inventory.CardDates[id].Set(os.time())
+		end
+		if Albums.Numbered(id) then
+			if (Albums.Card(id) :: any).Rarity.Key == "oneofone" then
+				data.Inventory.Serials[id].Set(Albums.AddSerial(data.Inventory.Serials[id].Get(), 1))
+			else
+				-- (SerialService.Settle gives it the next number on join / within a minute)
+				data.Inventory.SerialsPending[id].Set((data.Inventory.SerialsPending[id].Get() or 0) + 1)
+			end
+		end
 	end
 	if refund > 0 then
 		Currencies.Data(data, "Coins").Increment(refund)
@@ -233,12 +257,36 @@ function GiftInbox.Claim(player: Player, id: any, quiet: boolean?): boolean
 		end
 		return false
 	end
+	-- a photocard: its card has to be in the game, and a One of One has to become theirs for the
+	-- whole game first (that yields, so it's done here, outside the Batch). Until it does, the gift
+	-- stays in the inbox
+	local card = if gift.Kind == "Card" and type(gift.ItemId) == "string" then Albums.Card(gift.ItemId) else nil
+	if gift.Kind == "Card" then
+		local why = nil
+		if not card then
+			why = "That card isn't in the game right now"
+		elseif card.Rarity.Key == "oneofone" and not SerialService.Claim(card.Id, player) then
+			local owner = SerialService.Owners({ card.Id })[card.Id]
+			if owner ~= player.Name then
+				why = if owner then `That One of One already belongs to {owner}` else "Couldn't reach the card records: try again in a minute"
+			end
+		end
+		if why then
+			if not quiet then
+				GiftRemote:Fire(player, { Message = "Claimed", Ok = false, Id = id, Text = why })
+			end
+			return false
+		end
+	end
 	local refund = 0
 	PlayerData.Batch(player, function()
 		data.Inventory.Gifts.Remove(id)
 		data.Inventory.GiftsSeen[id].Set(os.time())
 		refund = grant(data, gift)
 	end)
+	if card and Albums.Numbered(card.Id) and card.Rarity.Key == "oneofone" then
+		task.spawn(SerialService.Record, card.Id, 1, player) -- (its history: they're its first owner)
+	end
 	Analytics.Event(player, "GiftClaimed", 1, gift.Kind or "?", if gift.Dev then "Dev" else "Player")
 	GiftRemote:Fire(player, { Message = "Claimed", Ok = true, Id = id })
 	reveal(player, gift, refund)

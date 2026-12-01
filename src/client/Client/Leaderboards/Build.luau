@@ -1,15 +1,15 @@
 --| Leaderboards UI builder
 -- Builds the map signs' SurfaceGuis from the "Leaderboards v2 · one big board with tabs + Join
--- the Group" design board, as instances in StarterGui: "Leaderboard_Main" (the big board, 32×20
+-- the Group" design board, as instances in ReplicatedStorage.Assets.ClientGui (Client/init copies them into each PlayerGui): "Leaderboard_Main" (the big board, 32×20
 -- studs = 1280 × 800, five tabs), "Leaderboard_JoinTheGroup" (16×20 = 640 × 800) and
 -- "Leaderboard_LikeGoal" (the like goal, left of the big board: Build.LIKE_SIGN). Each one's
 -- "Board" attribute names the part at Map.Landmarks.Leaderboards it goes on ("Frame" the part
 -- behind it, which the client tints to the open tab). Run once in Studio (signs already there
 -- are kept as ServerStorage.Leaderboards_Legacy); Client/Leaderboards finds everything by name
 -- and only fills in names, values, ranks, the tabs and the Join button.
---   require(StarterPlayer.StarterPlayerScripts.Client.Client.Leaderboards.Build).Build(game.StarterGui)
---   (…Build).BuildLike(game.StarterGui)   -- the like goal sign alone
---   (…Build).Collectors(game.StarterGui)  -- adds the Top Collectors tab to a built big board
+--   require(StarterPlayer.StarterPlayerScripts.Client.Client.Leaderboards.Build).Build(game.ReplicatedStorage.Assets.ClientGui)
+--   (…Build).BuildLike(game.ReplicatedStorage.Assets.ClientGui)   -- the like goal sign alone
+--   (…Build).Collectors(game.ReplicatedStorage.Assets.ClientGui)  -- adds the Top Collectors tab to a built big board
 -- The big board's Sign frame ("Sign", not "Face": a SurfaceGui has a Face property): Header
 -- (Title, Sub), Tabs (one TextButton per board, by its Name, + <Name>Shadow), Podium (Place1–3:
 -- Card (Photo.Avatar, PlayerName, Value) on a Step), List (Row4–Row10: Rank, PlayerName, Value)

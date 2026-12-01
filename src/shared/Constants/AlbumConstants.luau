@@ -110,6 +110,22 @@ return table.freeze({
 	ONE_OF_ONE_TOPIC = "OneOfOne", -- MessagingService: tell every server when one is pulled
 	-- (and Signed Polaroids: these rarities are announced in every server, not just this one)
 	GLOBAL_RARITIES = table.freeze({ polaroid = true, oneofone = true }),
+	-- the Discord #rare-pulls feed (Engine/PullFeed; design board "90c"): new cards of these
+	-- rarities are posted by the server they were pulled in. The webhook's URL is a Secret
+	-- (Creator Hub › Secrets; in Studio, Game Settings › Security › Secrets) and is the whole
+	-- URL, so a proxy's URL works the same (Discord turns away calls straight from live Roblox
+	-- servers). Gap = seconds between posts from one server; Queue = posts kept waiting, the
+	-- rest are dropped; Studio = post from Studio playtests too.
+	PULL_FEED = table.freeze({
+		SecretName = "PullsWebhook",
+		Rarities = table.freeze({ luckydraw = true, fansign = true, polaroid = true, oneofone = true }),
+		Gap = 2,
+		Queue = 20,
+		Studio = false,
+		-- the Worker (tools/cloudflare/webhook-proxy) that serves the embeds' pictures: the
+		-- card drawn at /render/<rarity>.png and the player's headshot at /avatar/<userId>.png
+		ImageHost = "https://pullswebhook.mujtabah987.workers.dev",
+	}),
 	-- album ids that were renamed, old → new. Saved cards move to the new id on join
 	-- (Engine/SerialService), and serial / One of One counters stay under the old id so the
 	-- numbers carry on (Albums.StoreKey). Never reuse an old id for another album.
@@ -118,7 +134,8 @@ return table.freeze({
 		["lesserafim-antifragile"] = "lesserafim-pureflow",
 		["seventeen-al1"] = "seventeen-fml",
 		["itzy-crazy-in-love"] = "itzy-gold",
-		["aespa-armageddon"] = "aespa-lemonade",
+		-- ("aespa-armageddon" was renamed to aespa-lemonade, then came back as its own album: it
+		-- can't be both, or every Armageddon card pulled turns into a LEMONADE one on join)
 		["twice-twicetagram"] = "twice-with-youth",
 		["snsd-oh"] = "snsd-forever-1",
 		["shinee-lucifer"] = "shinee-atmos",
@@ -131,6 +148,15 @@ return table.freeze({
 		["kiiikiii-uncut-gem"] = "kiiikiii-delulu-pack",
 		["blackpink-in-your-area"] = "blackpink-born-pink",
 		["ikon-return"] = "ikon-take-off",
+	}),
+	-- the id a card's serial / One of One counters are saved under, when it isn't the album's
+	-- first id (Albums.StoreKey). aespa-lemonade was first "aespa-armageddon", so its counters
+	-- live there; Armageddon came back as its own album later, so its counters get their own
+	-- key (sharing would make a LEMONADE One of One block the Armageddon one, and the numbers
+	-- run together).
+	COUNTER_IDS = table.freeze({
+		["aespa-lemonade"] = "aespa-armageddon",
+		["aespa-armageddon"] = "aespa-armageddon-2024",
 	}),
 
 	-- card levels, by copies of one card id (same rule as songs: Modules/Library/Cards)

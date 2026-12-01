@@ -9,7 +9,7 @@
 -- paints for its state (done / today / next) and the week on show.
 -- Run once in Studio (an existing frame is replaced):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.DailyLoginController.Build)
---   B.Build(game.StarterGui.Interface.Frames)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 
 local SeasonConstants = require(game:GetService("ReplicatedStorage").Constants.SeasonConstants)
 

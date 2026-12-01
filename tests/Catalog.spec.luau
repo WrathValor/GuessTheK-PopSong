@@ -14,15 +14,20 @@ local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local RewardsCatalog = require(ReplicatedStorage.Constants.RewardsCatalog)
 local News = require(ReplicatedStorage.Constants.News)
 
--- the codes.txt that goes live with the update (WrathValor/KPOPCodes)
+-- the codes.txt that's live (WrathValor/KPOPCodes, as of 1 Dec 2026)
 local CODES_FILE = [[
 {
-  "KPOP":        { "coins": 500, "tickets": 2,                  "expires": "2026-11-26T23:59" },
-  "DEBUT":       { "coins": 250, "upgrades": 1,                 "expires": "2026-11-26T23:59" },
-  "DAYONE":      { "title": "Day One", "tier": 2, "coins": 300, "expires": "2026-11-26T23:59" },
+  "KPOP":   { "coins": 500, "tickets": 2,                  "expires": "2026-11-26T23:59" },
+  "DEBUT":  { "coins": 250, "upgrades": 1,                 "expires": "2026-11-26T23:59" },
+  "DAYONE": { "title": "Day One", "tier": 2, "coins": 300, "expires": "2026-11-26T23:59" },
   "GIFTED":      { "coins": 300, "tickets": 1,                  "expires": "2026-11-27T23:59" },
   "BOOSTED":     { "coinsboost": 30, "xpboost": 30,             "expires": "2026-11-27T23:59" },
-  "5KVISITS":    { "coins": 500, "tickets": 1,                  "expires": "2026-11-27T23:59" }
+  "5KVISITS":    { "coins": 500, "tickets": 5, "upgrades": 5,                 "expires": "2026-11-27T23:59" },
+    "KPOPPED":      { "genpacks": 3, "coins": 500,            "expires": "2026-12-09T23:59" },
+  "PHOTOCARDS":   { "genpacks": 2,                          "expires": "2026-12-09T23:59" },
+  "FIRSTSNOW":    { "snowflakes": 150,                      "expires": "2026-12-09T23:59" },
+  "BINDER":       { "coins": 1000,                          "expires": "2026-12-09T23:59" },
+  "JOINEDTHEFAM": { "genpacks": 3 }
 }
 ]]
 
@@ -54,7 +59,10 @@ end
 
 -- the item a product name sells, from any list
 local function findItem(id: string)
-	for _, list in { ShopCatalog.CoinBundles, ShopCatalog.RollBundles, ShopCatalog.Bundles, ShopCatalog.Boosts } do
+	if id == "Debut" then
+		return ShopCatalog.DebutPack
+	end
+	for _, list in { ShopCatalog.CoinBundles, ShopCatalog.RollBundles, ShopCatalog.Bundles, ShopCatalog.AllBoosts } do
 		for _, b in list do
 			if b.Id == id then
 				return b

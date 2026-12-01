@@ -5,7 +5,7 @@
 -- to Duel. Also the "View Profile" ProximityPrompt template the controller puts on other players
 -- (ReplicatedStorage.Assets.ViewProfilePrompt). Run once in Studio (an existing frame is kept as
 -- ServerStorage.PlayerCard_Legacy):
---   require(<this module>).Build(game.StarterGui.Interface.Frames)
+--   require(<this module>).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- PlayerCardController finds everything by name. Song cards and the title chip come from
 -- ProfileController/Build.
 

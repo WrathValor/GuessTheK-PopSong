@@ -99,7 +99,7 @@ function QueueController.new(config: UITypes.ControllerConfig)
 	self.State = "Inactive" :: UITypes.ControllerState
 
 	self._interface = nil :: any
-	self._frame = nil :: typeof(game.StarterGui.Interface.Frames.Queue)?
+	self._frame = nil :: typeof(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Queue)?
 	self._janitor = Janitor.new()
 
 	return (self :: any) :: UITypes.Controller
@@ -108,7 +108,7 @@ end
 function QueueController.Initialize(self: typeof(QueueController.new({} :: UITypes.ControllerConfig)), interface: any)
 	self._interface = interface
 	self._frame =
-		interface:ResolveFrame(self.ScreenGui, self.FrameName) :: typeof(game.StarterGui.Interface.Frames.Queue)?
+		interface:ResolveFrame(self.ScreenGui, self.FrameName) :: typeof(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Queue)?
 	self._frame.Visible = false
 	ButtonScale.ApplyToDescendants(self._frame)
 

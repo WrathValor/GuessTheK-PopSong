@@ -46,9 +46,14 @@ for _, key in MarketConstants.RARITIES do
 	tradeable[key] = true
 end
 
+-- (never on the Market, 1 Dec 2026: any card of an Exclusive album, the gift-only cards: each
+-- stays with whoever was given it. A pulled One of One can still be traded.)
 function MarketConstants.Tradeable(cardId: string): boolean
 	local card = Albums.Card(cardId)
-	return card ~= nil and tradeable[card.Rarity.Key] == true
+	if not card or card.Album.Exclusive then
+		return false
+	end
+	return tradeable[card.Rarity.Key] == true
 end
 
 function MarketConstants.Floor(cardId: string): number

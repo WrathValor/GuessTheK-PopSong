@@ -93,9 +93,9 @@ describe("win streaks", function()
 end)
 
 describe("owned songs", function()
-	it("has a weight above 1 for every card level", function()
-		for _, level in Cards.LEVELS do
-			expect(DuelConstants.OWNED_WEIGHT[level]).toBeGreaterThan(1)
+	it("has a weight above 1 for a pinned card's song and a bias's", function()
+		for _, kind in { "Pinned", "Bias" } do
+			expect(DuelConstants.OWNED_WEIGHT[kind]).toBeGreaterThan(1)
 		end
 	end)
 end)

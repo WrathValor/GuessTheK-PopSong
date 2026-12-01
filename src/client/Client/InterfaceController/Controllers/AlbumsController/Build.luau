@@ -2,7 +2,7 @@
 -- Builds Interface.Frames.Albums: the K-POPPED! photocard screens, all full-screen (design boards
 -- "2 · Pick your bias", "16–20 · Pull v2" and "22–25 · Packs"). Run once in Studio Edit mode from the command bar,
 -- then save the place:
---   require(game.StarterPlayer.StarterPlayerScripts.Client.InterfaceController.Controllers.AlbumsController.Build).Build(game.StarterGui.Interface.Frames)
+--   require(game.StarterPlayer.StarterPlayerScripts.Client.InterfaceController.Controllers.AlbumsController.Build).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- Safe to run again: it replaces the old frame.
 -- AlbumsController finds everything by name and fills lists by cloning the hidden Template rows.
 --
@@ -231,7 +231,7 @@ end
 
 -- A red count after the Unopened box's title (Shop.Side.Unopened.Count): how many unopened
 -- packs you have (AlbumsController; hidden at 0). Safe to run again:
---   Build.UnopenedCount(game.StarterGui.Interface.Frames.Albums.Shop.Side.Unopened)
+--   Build.UnopenedCount(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Shop.Side.Unopened)
 function Build.UnopenedCount(unopened: Instance)
 	local old = unopened:FindFirstChild("Count")
 	if old then
@@ -248,7 +248,7 @@ end
 -- shown while you have unopened packs and the Unopened box is scrolled out of sight; tapping it
 -- scrolls the sidebar down to the box (AlbumsController). Button: Count, Label, Go. Safe to run
 -- again:
---   Build.UnopenedNudge(game.StarterGui.Interface.Frames.Albums.Shop)
+--   Build.UnopenedNudge(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Shop)
 function Build.UnopenedNudge(shopPage: Instance)
 	local old = shopPage:FindFirstChild("UnopenedNudge")
 	if old then
@@ -280,7 +280,7 @@ end
 -- The pull page's binder page tag (Pull.Page) shows the album's art in its Swatch: a Cover image
 -- (the album's own cover, else its group's PackArt; AlbumsController), over the album's colour
 -- when there's none. Safe to run again:
---   Build.PageCover(game.StarterGui.Interface.Frames.Albums.Pull)
+--   Build.PageCover(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Pull)
 function Build.PageCover(pull: Instance)
 	local swatch = pull.Page.Swatch
 	local old = swatch:FindFirstChild("Cover")
@@ -295,7 +295,7 @@ end
 -- A third Unopened row for the live event's packs (Constants/LiveEvents: the Winter pack), shown
 -- only while you have one (AlbumsController). Grows the box (and the sidebar's canvas) to fit.
 -- Safe to run again:
---   Build.EventPackRow(game.StarterGui.Interface.Frames.Albums.Shop.Side.Unopened)
+--   Build.EventPackRow(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Shop.Side.Unopened)
 function Build.EventPackRow(unopened: Instance)
 	local old = unopened:FindFirstChild("EventPacks")
 	if old then
@@ -324,7 +324,7 @@ end
 -- Stick, Heart, Spark, Star, Mic, Dice). Sizes are the sleeve's own 250 px.
 -- The premium packs' art is its own (premiumArt): a Photobook, a Limited Edition box and a
 -- Fansign Event envelope, on cards in their own pastel. Run on its own to restyle a built screen:
---   Build.PackLooks(game.StarterGui.Interface.Frames)
+--   Build.PackLooks(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 local DOT = "rbxassetid://133556938627126" -- one dot in a 64px tile (assets/UI/Cards/Dot.png)
 local STAR = "rbxassetid://139700917749751" -- white star, ink outline (assets/UI/Cards/Star.png)
 local SPARKLE = "rbxassetid://112483120350596" -- 4-point ✦ (assets/UI/Cards/Sparkle.png)
@@ -673,7 +673,7 @@ end
 -- group photo while it spins: Back (the pack's colour, Tone its gen foil), Photo (the group
 -- photo, sized to the whole sleeve so its top slice lines up), the ridges and seam, an outline.
 -- Run on its own to replace an older plain strip:
---   Build.TearStrip(game.StarterGui.Interface.Frames.Albums.Pull)
+--   Build.TearStrip(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Pull)
 function Build.TearStrip(page: Instance)
 	clear(page, { "Strip" })
 	local strip = new("CanvasGroup", { Name = "Strip", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 178), Size = UDim2.fromOffset(300, 32), BackgroundTransparency = 1, Visible = false }, page)
@@ -784,7 +784,7 @@ end
 
 -- Adds the Event chip to the Pull page's card faces built before it existed (the big card, the
 -- tray and summary templates). Safe to run again:
---   Build.EventChips(game.StarterGui.Interface.Frames.Albums.Pull)
+--   Build.EventChips(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Pull)
 function Build.EventChips(pull: Instance)
 	for _, face in pull:GetDescendants() do
 		if face.Name == "Face" and face:FindFirstChild("New") and face:FindFirstChild("Card") then
@@ -1635,7 +1635,7 @@ end
 --   Summary.Chips.ChipXP (lilac), Summary.Level (the big bar over DONE), Summary.Cards.Template.XP
 -- Run once in Edit (again = replaced), then save:
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("AlbumsController", true).Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).PackXP(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).PackXP(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 function Build.PackXP(frames: Instance)
 	local page = frames.Albums.Pull
 	local summary = page.Summary
@@ -1682,7 +1682,7 @@ function Build.PackXP(frames: Instance)
 end
 
 -- Adds just the Bias button to an Albums frame built before it existed (Edit mode, then save):
---   require(<this>).BiasButton(game.StarterGui.Interface.Frames)
+--   require(<this>).BiasButton(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 function Build.BiasButton(frames: Instance)
 	local cluster = frames.Albums.Shop.Controls
 	local old = cluster:FindFirstChild("Bias")
@@ -1696,7 +1696,7 @@ end
 -- the Rarities sheet row's card: a real photocard in that rarity's look (CardDecor), painted
 -- at runtime with your bias (AlbumsController:_fillOdds), and its rank on a chip. Run on its own
 -- to swap an older row's plain swatch for it:
---   Build.OddsCard(game.StarterGui.Interface.Frames.Albums.Shop.OddsSheet.Panel.List.Template)
+--   Build.OddsCard(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums.Shop.OddsSheet.Panel.List.Template)
 function Build.OddsCard(row: Instance)
 	for _, old in { "Swatch", "Card", "Rank" } do
 		local inst = row:FindFirstChild(old)
@@ -1716,7 +1716,7 @@ end
 -- the Luck potion chip in the Packs page's top controls: while a Luck potion runs, mint with the
 -- time left (the odds are boosted: the Odds sheet shows the boosted numbers); otherwise a cream
 -- "Get a potion" sticker that opens the Shop's potions (Hit, the whole chip, is the button).
--- Run in Edit on a built Packs page:  Build.LuckChip(game.StarterGui.Interface.Frames.Albums)
+-- Run in Edit on a built Packs page:  Build.LuckChip(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Albums)
 function Build.LuckChip(frames: Instance)
 	local albums = frames:FindFirstChild("Albums") or frames
 	local shop = albums.Shop
@@ -1779,7 +1779,7 @@ end
 -- groups (bias + starred), Gens & mixes, All groups (search, gen / type chips, sort, a grid of
 -- every group). Each group tile gets a Deal tag and a Was price. Run once in Edit on a built page:
 --   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
---   require(c).AllGroups(game.StarterGui.Interface.Frames); c:Destroy()
+--   require(c).AllGroups(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 local ALL_Y = 1072 -- the All groups head; the grid's height (and the canvas) is set when it's filled
 function Build.AllGroups(frames: Instance)
 	local main = frames.Albums.Shop.Main

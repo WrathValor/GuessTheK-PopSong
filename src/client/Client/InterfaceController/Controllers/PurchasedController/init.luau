@@ -12,6 +12,8 @@
 --                     "Photocard", N } – a Season Track banner / photocard (EQUIP NOW puts it on)
 --   RewardsRemote reply { Message = "Result", Action = "RedeemCode", Ok = true, Code, Rewards }
 --                     – a shop code: everything it gave (RewardsCatalog.CodeRewards)
+--   RewardsRemote reply { Action = "ClaimFanclub", Ok = true, Rewards } – the Discord window's
+--                     Fanclub claim (RewardsService): the gen packs + the Fanclub title
 --   ReferralRemote    { Message = "Claimed", Ok = true, Need, Items } – an Invite Friends
 --                     milestone (Engine/ReferralService): its title / mic / stage / banner + photocard
 --   RewardsRemote     { Message = "LikeGoal", Likes, Rewards } – a like goal hit (Engine/LikeGoalService)
@@ -47,12 +49,15 @@ local Promise = require(ReplicatedStorage.Packages.promise)
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
+local Albums = require(ReplicatedStorage.Modules.Library.Albums)
+local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
 local ProfileBuild = require(script.Parent.ProfileController.Build)
 local CosmeticView = require(ReplicatedStorage.Modules.UI.CosmeticView)
 local TierShine = require(ReplicatedStorage.Modules.UI.TierShine)
+local TitleChip = require(ReplicatedStorage.Modules.UI.TitleChip)
 local Levels = require(ReplicatedStorage.Modules.Levels)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
 local Juice = require(ReplicatedStorage.Modules.UI.Animations.Juice)
@@ -210,6 +215,22 @@ local function giftCards(packet): { any }
 		table.insert(cards, styleCard("Photocard", id))
 	elseif (kind == "Banner" or kind == "Photocard") and type(id) == "string" then
 		table.insert(cards, styleCard(kind, id))
+	elseif kind == "Card" and type(id) == "string" then
+		-- a binder photocard (GiftInbox "Card"): the card itself, rarity looks and all
+		-- (the art's Photocard, PurchasedController/Build), its rarity on the tag
+		local card = Albums.Card(id)
+		if card then
+			local one = card.Rarity.Key == "oneofone"
+			table.insert(cards, {
+				Name = card.Member.Name,
+				Kind = `{card.Album.Artist} · {card.Rarity.Name}`,
+				Colour = card.Album.Colour or "D6F0FC",
+				CardId = id,
+				Serial = if one then 1 else nil,
+				Tag = if one then "1 OF 1" else string.upper(card.Rarity.Name),
+				TagColour = if one then "FFE07A" else "FFFFFF",
+			})
+		end
 	elseif type(product) == "string" then
 		local found = false
 		for _, b in ShopCatalog.CoinBundles do
@@ -664,7 +685,7 @@ function Purchased:Initialize(interface)
 
 	-- shop codes: everything the code gave
 	j:Add(RewardsRemote:Connect(function(packet)
-		if type(packet) ~= "table" or packet.Message ~= "Result" or packet.Action ~= "RedeemCode" or not packet.Ok then
+		if type(packet) ~= "table" or packet.Message ~= "Result" or not packet.Ok or (packet.Action ~= "RedeemCode" and packet.Action ~= "ClaimFanclub") then
 			return
 		end
 		local cards = {}
@@ -685,7 +706,7 @@ function Purchased:Initialize(interface)
 			end
 		end
 		self:Show({
-			Banner = "CODE REDEEMED!",
+			Banner = if packet.Action == "ClaimFanclub" then "WELCOME TO THE FANCLUB!" else "CODE REDEEMED!",
 			Sub = if type(packet.Code) == "string" then packet.Code else "",
 			Cards = cards,
 			Where = if #wearable > 0 then "Added to your Inventory" else "Added to your account",
@@ -948,7 +969,7 @@ function Purchased:_showBundle(bundle)
 end
 
 -- info = { Banner, Sub, Cards = { card? }, Where, EquipText?, Equip? }
--- card = { Name, Kind, Colour, Tag, TagColour, Model = { kind, id }? | Image? | Pack? | Big? | Title? }
+-- card = { Name, Kind, Colour, Tag, TagColour, Model = { kind, id }? | Image? | Pack? | Big? | Title? | CardId? (+ Serial?) }
 local PACK_ART = { photobook = "PackPhotobook", limited = "PackLimited" }
 function Purchased:Show(info)
 	-- drop missing cards (an id the catalog doesn't know), keep the order
@@ -1043,6 +1064,11 @@ function Purchased:Show(info)
 		art.Pic.Size = UDim2.fromScale(if coins then 1.12 else 0.82, if coins then 1.12 else 0.82)
 		art.Big.Text = card.Big or ""
 		art.Big.Visible = card.Big ~= nil
+		-- a photocard gift: the binder card in place of a picture
+		local photocard = art:FindFirstChild("Photocard")
+		if photocard then
+			photocard.Visible = card.CardId ~= nil and Photocard.Paint(photocard, card.CardId, 1, card.Serial) ~= nil
+		end
 		local titleArt = art:FindFirstChild("TitleArt")
 		if titleArt then
 			titleArt.Visible = card.Title ~= nil
@@ -1050,8 +1076,17 @@ function Purchased:Show(info)
 				titleArt.Player.Text = LOCAL_PLAYER.DisplayName
 				local chip = titleArt.Chip
 				chip.Text = card.Title
-				-- Icon shines, Legend scrolls, the rest wear their colour (Levels.TITLE_COLOURS)
-				TierShine.Apply(chip, chip.Rainbow, Levels.TITLE_TIERS[card.Title], Levels.TITLE_COLOURS[card.Title] or C("FFE07A"))
+				if TitleChip.TITLE_LOOKS[card.Title] then
+					-- a title with its own look (Fanclub, First Snow): drawn like on name tags,
+					-- with the badge pieces (BuildFx) so its shine shows too
+					if not chip:FindFirstChild("FxShine") then
+						TitleChip.BuildFx(chip)
+					end
+					TitleChip.Paint(chip, card.Title, "Normal")
+				else
+					-- Icon shines, Legend scrolls, the rest wear their colour (Levels.TITLE_COLOURS)
+					TierShine.Apply(chip, chip.Rainbow, Levels.TITLE_TIERS[card.Title], Levels.TITLE_COLOURS[card.Title] or C("FFE07A"))
+				end
 			end
 		end
 		c.Parent = frame.Items

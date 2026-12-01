@@ -9,7 +9,7 @@
 -- DotTemplate) that NewsController clones. Also adds the red unread Dot to the HUD's News
 -- button. Run once in Studio (an existing frame is kept as ServerStorage.News_Legacy):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.NewsController.Build)
---   B.Build(game.StarterGui.Interface.Frames, game.StarterGui.Interface.HUD)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames, game.ReplicatedStorage.Assets.ClientGui.Interface.HUD)
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -191,7 +191,7 @@ local function buildArt(panel: Frame)
 	-- this update's codes, one a line (CodeTemplate chips, cloned into List)
 	local codes = card(art, "Codes", UDim2.fromOffset(18, 314), UDim2.fromOffset(W - 40, 120), WHITE, 14, 4, 3)
 	text(codes, "Title", { Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(70, 20), FontFace = HEAD, TextSize = 15, Text = "Codes" })
-	text(codes, "Hint", { Position = UDim2.fromOffset(76, 8), Size = UDim2.fromOffset(196, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "Redeem in Shop › Codes" })
+	text(codes, "Hint", { Position = UDim2.fromOffset(76, 8), Size = UDim2.fromOffset(196, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "Redeem in Shop › Coins" })
 	local list = new("Frame", { Name = "List", Position = UDim2.fromOffset(10, 32), Size = UDim2.fromOffset(W - 60, 80), BackgroundTransparency = 1 }, codes)
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
 	local template = new("Frame", { Name = "CodeTemplate", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), BackgroundColor3 = PAPER, BorderSizePixel = 0, Visible = false }, list)

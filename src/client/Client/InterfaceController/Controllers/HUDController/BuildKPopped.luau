@@ -1,7 +1,7 @@
 --| HUD: the K-POPPED! layout
--- Reworks the lobby HUD (StarterGui.Interface.HUD) into design board "31 · HUD v2": run once in
+-- Reworks the lobby HUD (ReplicatedStorage.Assets.ClientGui.Interface.HUD) into design board "31 · HUD v2": run once in
 -- Studio Edit mode from the command bar, then save the place:
---   require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.HUDController.BuildKPopped).Apply(game.StarterGui.Interface.HUD)
+--   require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.HUDController.BuildKPopped).Apply(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD)
 -- Safe to run again (it rebuilds what it made). It changes the HUD in place, so everything the
 -- other controllers find by name (Wallet, Starter, Invite, News, nudges, boosts) keeps working:
 --   Menu.Tiles   Inventory · Binder · PACKS (big, yellow) · Shop · Rewards, each with a drawn

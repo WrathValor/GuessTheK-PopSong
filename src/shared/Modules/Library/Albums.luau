@@ -15,6 +15,13 @@
 -- key>", Engine/BiasService) makes that member's cards BIAS_PULL_WEIGHT times as likely in
 -- their group's pulls and earn BIAS_EARN more.
 -- Only albums with card art are pulled (Albums.Pullable / PullAlbums / PullArtists).
+-- An Exclusive album (Songs/init.luau) is in no list at all (All, ForArtist, PullAlbums, the
+-- event sets): only Albums.Get / Albums.Card find it, so its cards (given, never pulled) show
+-- wherever a card id does, and nothing that counts a group's or set's cards counts them.
+-- A Specials album (Songs/init.luau) is a group's standalone photocards, not tied to an era:
+-- any number per member ("MINA", "MINA 2" … "MINA 14"), each only once it has art. It's pulled
+-- from the group pack like any album, weighted (albumWeight) so each of its cards is as likely
+-- as one era card; its cards' Base is the member's own key, so bias and ladders see one person.
 -- Collecting and duels are separate: an album's Songs list is optional and nothing needs it.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -26,8 +33,9 @@ local Upgrades = require(script.Parent.Upgrades)
 local Albums = {}
 
 -- Person: who's on the card (a group member's name, or the soloist). Version: a soloist era's
--- photocard number (Songs/init.luau "Versions"); nil for group members.
-export type Member = { Key: string, Name: string, Art: string, Person: string, Version: number? }
+-- photocard number (Songs/init.luau "Versions"), or a Specials card's number; nil for group
+-- members. Base: a Specials card's member key (its person's bias key); nil otherwise.
+export type Member = { Key: string, Name: string, Art: string, Person: string, Version: number?, Base: string? }
 export type Album = {
 	Id: string,
 	Name: string,
@@ -39,6 +47,8 @@ export type Album = {
 	GroupType: string?, -- "Boy" | "Girl" | "Co-ed" | "Solo"
 	PackArt: string?, -- the group's photo for its group pack sleeve ("" or nil = none)
 	Event: string?, -- an event set's album (Constants/LiveEvents id): see "Event sets" below
+	Exclusive: boolean?, -- given, never pulled: in no list, only Get / Card find it
+	Specials: boolean?, -- a group's standalone member photocards (see Specials above)
 	Cover: string?, -- this album's own cover: its binder page header ("" or nil = the group's PackArt)
 	Members: { Member },
 	Songs: { any }, -- library songs (Songs.GetById), in the order the album lists them
@@ -135,10 +145,14 @@ end
 
 -- [[ Library ]]
 
+-- the most Specials cards a member can have ("MINA" … "MINA 99")
+local SPECIALS_MAX = 99
+
 local all: { Album } = {}
 local byId: { [string]: Album } = {}
 local byArtist: { [string]: { Album } } = {}
 local eventAlbums: { [string]: { Album } } = {}
+local exclusives: { [string]: { Album } } = {} -- artist → their Exclusive albums (Albums.Exclusives)
 
 -- accented letters idol names use, kept readable in keys ("ROSÉ" → "rose")
 local ACCENTS = { ["É"] = "e", ["é"] = "e", ["È"] = "e", ["è"] = "e", ["Á"] = "a", ["á"] = "a", ["Í"] = "i", ["í"] = "i", ["Ó"] = "o", ["ó"] = "o", ["Ú"] = "u", ["ú"] = "u", ["Ü"] = "u", ["ü"] = "u", ["Ö"] = "o", ["ö"] = "o", ["Ä"] = "a", ["ä"] = "a" }
@@ -168,11 +182,16 @@ for _, raw in Songs.Albums or {} do
 		PackArt = raw.PackArt,
 		Cover = raw.Cover,
 		Event = if type(raw.Event) == "string" and raw.Event ~= "" then raw.Event else nil,
+		Exclusive = raw.Exclusive == true or nil,
+		Specials = raw.Specials == true or nil,
 		Members = {},
 		Songs = {},
 	}
 	local seen = {}
 	local versions = if type(raw.Versions) == "number" then math.max(1, math.floor(raw.Versions)) else 1
+	if album.Specials then
+		versions = SPECIALS_MAX
+	end
 	for _, name in raw.Members or {} do
 		-- a soloist's era has `Versions` photocards: "IU" (card key "iu", so the first card's id
 		-- never changes), then "IU 2", "IU 3" … ("iu2", "iu3"). A version past the first only
@@ -187,11 +206,14 @@ for _, raw in Songs.Albums or {} do
 				continue
 			end
 			local art = type(raw.Art) == "table" and raw.Art[label] or ""
-			if v > 1 and art == "" then
-				continue
+			if (v > 1 or album.Specials) and art == "" then
+				continue -- (a Specials card, even the first, exists only once it has art)
 			end
 			seen[key] = true
 			local member = { Key = key, Name = name, Art = art, Person = name, Version = if versions > 1 then v else nil }
+			if album.Specials then
+				member.Base = if type(raw.Keys) == "table" and type(raw.Keys[name]) == "string" then raw.Keys[name] else Albums.MemberKey(name)
+			end
 			table.insert(album.Members, member)
 			table.insert(made, member)
 		end
@@ -208,11 +230,18 @@ for _, raw in Songs.Albums or {} do
 		end
 	end
 	if #album.Members == 0 then
-		warn(`[Albums] {album.Id} has no members`)
-		continue
+		if not album.Specials then
+			warn(`[Albums] {album.Id} has no members`)
+		end
+		continue -- (a Specials album with no art yet just isn't there)
+	end
+	byId[album.Id] = album
+	if album.Exclusive then
+		exclusives[album.Artist] = exclusives[album.Artist] or {}
+		table.insert(exclusives[album.Artist], album)
+		continue -- (found by id only: see Exclusive above)
 	end
 	table.insert(all, album)
-	byId[album.Id] = album
 	if album.Event then
 		-- (an event set's album isn't its group's: see "Event sets")
 		eventAlbums[album.Event] = eventAlbums[album.Event] or {}
@@ -255,6 +284,26 @@ end
 -- a group's albums, oldest first
 function Albums.ForArtist(artist: string): { Album }
 	return byArtist[artist] or {}
+end
+
+-- a group's Exclusive albums (given, never pulled). Only the binder's Photocards page lists them,
+-- and only the cards you own.
+function Albums.Exclusives(artist: string): { Album }
+	return exclusives[artist] or {}
+end
+
+-- every Exclusive album, any group (the gift command's card list)
+function Albums.AllExclusives(): { Album }
+	local out = {}
+	for _, list in exclusives do
+		for _, album in list do
+			table.insert(out, album)
+		end
+	end
+	table.sort(out, function(a, b)
+		return a.Id < b.Id
+	end)
+	return out
 end
 
 -- groups that have albums, A–Z
@@ -441,6 +490,9 @@ local FIRST_ID: { [string]: string } = {}
 for old, new in AlbumConstants.RENAMED_ALBUMS do
 	FIRST_ID[new] = old
 end
+for id, key in AlbumConstants.COUNTER_IDS or {} do
+	FIRST_ID[id] = key
+end
 function Albums.StoreKey(cardId: string): string
 	local a, m, r = Albums.Parse(cardId)
 	local first = a and FIRST_ID[a]
@@ -506,6 +558,11 @@ end
 
 function Albums.IsBias(album: Album, memberKey: string, bias: string?): boolean
 	local artist, key = Albums.BiasParts(bias)
+	if album.Specials then
+		-- (a Specials card is its person's: "mina2" is MINA's)
+		local member = Albums.Member(album, memberKey)
+		memberKey = member and member.Base or memberKey
+	end
 	-- (a soloist's every card is your bias: the versions are all the same person)
 	return artist == album.Artist and (key == memberKey or album.GroupType == "Solo")
 end
@@ -577,18 +634,39 @@ function Albums.Roll(album: Album, bias: string?, rng: Random, closed: { [string
 end
 
 -- [[ Group pulls ]]
--- Every album of the group is equally likely, then the album's own odds (Albums.Odds).
+-- Every era album of the group is equally likely, then the album's own odds (Albums.Odds). A
+-- Specials album weighs (its cards) / (the group's average era album size), at most 1, so one
+-- of its cards is about as likely as one era card.
+
+local function albumWeights(albums: { Album }): ({ number }, number)
+	local eras, size = 0, 0
+	for _, album in albums do
+		if not album.Specials then
+			eras += 1
+			size += #album.Members
+		end
+	end
+	local average = if eras > 0 then size / eras else nil
+	local weights, total = {}, 0
+	for i, album in albums do
+		local w = if album.Specials and average then math.min(1, #album.Members / average) else 1
+		weights[i] = w
+		total += w
+	end
+	return weights, total
+end
 
 -- The odds for a group's pull page: { [album id] = { [member key] = { [rarity key] = chance } } },
 -- adding up to 1 over the whole group.
 function Albums.GroupOdds(artist: string, bias: string?, closed: { [string]: boolean }?, luck: any?): { [string]: { [string]: { [string]: number } } }
 	local albums = Albums.PullAlbums(artist)
+	local weights, total = albumWeights(albums)
 	local out = {}
-	for _, album in albums do
+	for i, album in albums do
 		local odds = Albums.Odds(album, bias, closed, luck)
 		for _, row in odds do
 			for key, p in row do
-				row[key] = p / #albums
+				row[key] = p * weights[i] / total
 			end
 		end
 		out[album.Id] = odds
@@ -603,7 +681,16 @@ function Albums.RollGroup(artist: string, bias: string?, rng: Random, closed: { 
 	if #albums == 0 then
 		return nil, nil, nil
 	end
-	local album = albums[rng:NextInteger(1, #albums)]
+	local weights, total = albumWeights(albums)
+	local pick = rng:NextNumber() * total
+	local album = albums[#albums]
+	for i, a in albums do
+		pick -= weights[i]
+		if pick < 0 then
+			album = a
+			break
+		end
+	end
 	local member, rarity = Albums.Roll(album, bias, rng, closed, fresh, minKey, luck)
 	return album, member, rarity
 end
@@ -956,7 +1043,8 @@ end
 -- coins for selling one copy; nil = can't be sold (One of One)
 function Albums.SellPrice(cardId: string): number?
 	local card = Albums.Card(cardId)
-	if not card or card.Rarity.Unsellable then
+	-- (a gift-only card, an Exclusive album's, can't be sold to the game either)
+	if not card or card.Rarity.Unsellable or card.Album.Exclusive then
 		return nil
 	end
 	return card.Rarity.Sell

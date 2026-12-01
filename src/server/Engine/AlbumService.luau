@@ -82,6 +82,7 @@ local BinderService = require(script.Parent.BinderService)
 local SerialService = require(script.Parent.SerialService)
 local RewardsService = require(script.Parent.RewardsService)
 local StreetScreens = require(script.Parent.StreetScreens)
+local PullFeed = require(script.Parent.PullFeed)
 local EventService = require(script.Parent.EventService)
 
 local AlbumRemote = Bridgenet.ReferenceBridge("AlbumRemote")
@@ -133,6 +134,10 @@ local function announce(player: Player, pulls)
 		More = if count > 1 then count - 1 else nil,
 	}
 	AlbumRemote:Fire(Bridgenet.AllPlayers(), packet)
+	-- the Discord #rare-pulls feed (Engine/PullFeed: new Lucky Draws and up only)
+	if best.New then
+		PullFeed.Post(packet)
+	end
 	-- the gacha machine's ticker on the street (Engine/StreetScreens)
 	local rarity = Albums.Rarity(best.Rarity)
 	StreetScreens.Pull(player, `{best.Member} · {best.Artist}`, rarity and rarity.Name or best.Rarity, AlbumConstants.GLOBAL_RARITIES[best.Rarity] == true, best.Card, best.Serial)
@@ -690,7 +695,7 @@ local function purgeRemoved(data)
 		local found = false
 		for _, album in Albums.ForArtist(artist) or {} do
 			for _, member in album.Members do
-				if member.Key == key then
+				if (member.Base or member.Key) == key then
 					found = true
 				end
 			end

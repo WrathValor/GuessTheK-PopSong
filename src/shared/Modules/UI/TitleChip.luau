@@ -13,7 +13,7 @@
 -- Paint() styles a chip that was built in Studio instead (a TextLabel with a UIStroke and a
 -- "Rainbow" UIGradient): the Index's set reward and the roll reveal's title panel.
 --   TitleChip.Paint(label, "CARAT", "Gold")   -- tier nil = locked (greyed, 🔒)
--- A few titles have a look all their own, whatever the tier (TITLE_LOOKS): First Snow, the
+-- A few titles have a look all their own, whatever the tier (TITLE_LOOKS): Fanclub (Discord blurple, white letters, a slow shine) and First Snow, the
 -- Christmas '26 set title (board 79h, A · Midnight Snowfall): night blue with an icy inner rim,
 -- white letters, a cold glow, a slow shine, two glints and snow drifting down through it, a
 -- snowflake in front. It is drawn with the group badges' pieces (BuildFx), so any chip that can
@@ -151,7 +151,7 @@ end
 -- by TierShine (still with Low effects on). Name tags (new(): the "Street" attribute) keep
 -- Bronze, Silver and Gold still: in a full server only the rare ones move.
 local SPARKLE = "rbxassetid://112483120350596" -- 4-point ✦ (assets/UI/Cards/Sparkle.png)
-local RUNG_RANK = { Bronze = 1, Silver = 2, Gold = 3, Platinum = 4, Diamond = 5, Legend = 6, FirstSnow = 7 }
+local RUNG_RANK = { Bronze = 1, Silver = 2, Gold = 3, Platinum = 4, Diamond = 5, Legend = 6, FirstSnow = 7, Fanclub = 3 } -- (Fanclub: still on name tags, it's a common one)
 local SNOWFLAKE = "rbxassetid://76169455721527" -- the event's snowflake (assets/ui/Events/Snowflake.png)
 local function seq(stops: { { any } }): ColorSequence
 	local keys = {}
@@ -169,9 +169,11 @@ local RUNG_LOOK = {
 	Legend = { Ink = true, Sweep = 3, SweepAlpha = 0.55, Spin = true, Dust = true, Glow = C("FFE07A"), Text = Ladders.LEGEND_TEXT },
 	-- titles with their own look (TITLE_LOOKS)
 	FirstSnow = { Foil = seq({ { 0, "34489A" }, { 0.6, "1F2A66" }, { 1, "18204F" } }), Rotation = 90, Sweep = 4.2, SweepAlpha = 0.5, Rim = true, RimColour = C("BFE6FB"), Glow = C("9ED8F5"), Sparks = 2, Snow = true, Text = C("FFFFFF"), Icon = SNOWFLAKE, Upper = true, Solid = C("25337A") },
+	-- the Discord-verified reward (RewardsCatalog.FANCLUB): Discord's blurple, never its name or logo
+	Fanclub = { Foil = seq({ { 0, "7A86FF" }, { 0.55, "5865F2" }, { 1, "4752C4" } }), Rotation = 90, Sweep = 3.4, SweepAlpha = 0.5, Glow = C("5865F2"), Text = C("FFFFFF"), Upper = true, Solid = C("5865F2") },
 }
 -- title → its own look (a RUNG_LOOK key), worn instead of its tier's
-local TITLE_LOOKS = { ["First Snow"] = "FirstSnow" }
+local TITLE_LOOKS = { ["First Snow"] = "FirstSnow", Fanclub = "Fanclub" }
 TitleChip.TITLE_LOOKS = TITLE_LOOKS
 local LEGEND_RIM = seq({ { 0, "FF5A4E" }, { 0.2, "FFE07A" }, { 0.4, "A7E9B8" }, { 0.6, "9ED8F5" }, { 0.8, "B9A6FF" }, { 1, "FF9EC4" } })
 

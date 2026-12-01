@@ -128,6 +128,29 @@ RewardsCatalog.GROUP = table.freeze({
 	ClaimedKey = "Group", -- in Rewards.Claimed
 })
 
+-- The Fanclub reward (design board "90", the Discord window's claim strip): once per account,
+-- for a player Bloxlink says is verified in our Discord server. RewardsService checks it
+-- (Action "ClaimFanclub") only when they tap CLAIM, never on join:
+--   GuildId    our Discord server's ID
+--   SecretName the Bloxlink server API key, in Creator Hub › Secrets (domain api.blox.link);
+--              in Studio: Game Settings › Security › Secrets
+--   Cooldown   seconds between one player's checks (the server's debounce)
+--   NotYetFor  seconds a "not verified" answer is remembered (tapping again costs nothing)
+--   DailyCap   checks a UTC day across every server (Bloxlink's free key allows 2,000); past
+--              it, players see "Too busy, try again tomorrow"
+-- The title never says "Discord" (everyone sees name tags): Modules/UI/TitleChip gives it
+-- Discord's blurple instead.
+RewardsCatalog.FANCLUB = table.freeze({
+	GuildId = "1566575035991195748",
+	SecretName = "BloxlinkKey",
+	GenPacks = 3,
+	Title = "Fanclub",
+	ClaimedKey = "Fanclub", -- in Rewards.Claimed
+	Cooldown = 30,
+	NotYetFor = 300,
+	DailyCap = 1900,
+})
+
 -- Shop codes, by code (upper case, no spaces, at most 30 characters). A code gives every
 -- reward it lists, once per account, then shows the purchase reveal:
 --   Coins / Tickets / Upgrades / GenPacks = how many (Constants/Currencies; a gen pack opens a
@@ -152,6 +175,16 @@ RewardsCatalog.CODES = table.freeze({
 	PHOTOCARDS = { GenPacks = 2, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
 	FIRSTSNOW = { EventCurrency = 150, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
 	BINDER = { Coins = 1000, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
+})
+
+-- The "new code in the Discord" strip in the Discord window (DiscordController; design board
+-- "90"): for events and updates only. Text = what the code gives, in words; Expires = when it
+-- ends (os.time, UTC; nil = no countdown). The code itself is never shown in the game. Text =
+-- nil (the default) hides the strip and the window closes up the gap.
+--   e.g. Text = "A free photocard pack", Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 })
+RewardsCatalog.DISCORD_TEASER = table.freeze({
+	Text = nil :: string?,
+	Expires = nil :: number?,
 })
 
 -- More codes, from a text file anyone with the repo can edit (Engine/RemoteCodes reads it every

@@ -6,7 +6,7 @@
 -- (HUD.Buttons.Starter + StarterShadow, under Invite on the right) while the bonus lasts.
 -- Run once in Studio (existing ones are replaced):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.StarterOfferController.Build)
---   B.Build(game.StarterGui.Interface.Frames); B.HUDChip(game.StarterGui.Interface.HUD)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); B.HUDChip(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD)
 -- StarterOfferController finds everything by name and fills in the numbers.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

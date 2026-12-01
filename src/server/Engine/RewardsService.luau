@@ -10,6 +10,8 @@
 --                         { Action = "ClaimLevel", Level = n }     (a LEVEL_REWARDS level you've reached)
 --                         { Action = "ClaimLevels" }               (every reached, unclaimed level)
 --                         { Action = "ClaimGroup" }
+--                         { Action = "ClaimFanclub" }              (the Discord window's claim:
+--                           Bloxlink says they're verified in our server → Fanclub title + gen packs)
 -- Reply to the player:     { Message = "Result", Ok = bool, Text = string, Action, Coins = number? }
 --   ClaimLevel adds { All, Rewards, Titles, Levels = { first, last } }; ClaimBonus adds
 --   { Scope, Rewards, XP }. PurchasedController shows Claim All and the bonuses as a reveal.
@@ -17,7 +19,10 @@
 --   { Source = "Quest · Win 3 duels", Items = { { Kind = "Coins", Amount } | { Kind = "Stage" |
 --   "Title", Name } }, Streak = n? } for the Rewards screen's claim toast.
 --                          RedeemCode also sends Code and Rewards (RewardsCatalog.CodeRewards) so
---                          the client can show the purchase reveal
+--                          the client can show the purchase reveal; ClaimFanclub sends Rewards
+--                          the same way (PurchasedController shows both). A ClaimFanclub that
+--                          can't pay yet adds Reason = "NotVerified" | "Cooldown" | "Busy" | "Error"
+--                          and Wait = seconds for Cooldown.
 --
 -- RewardsService.Record(player, facts) is called by DuelService after each match to move the
 -- daily + weekly quest counters (facts: Correct, Win, Lost, Solo, Perfect). The photocard
@@ -27,6 +32,10 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local GroupService = game:GetService("GroupService")
+local HttpService = game:GetService("HttpService")
+local PolicyService = game:GetService("PolicyService")
+local MemoryStoreService = game:GetService("MemoryStoreService")
+local RunService = game:GetService("RunService")
 
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Server
@@ -407,6 +416,128 @@ local function claimGroup(player: Player, data)
 	})
 end
 
+-- [[ Fanclub: verified in our Discord (Bloxlink) ]]
+-- Checked only when the player taps CLAIM. Spending Bloxlink's daily checks is guarded three
+-- ways: a per-player cooldown, a remembered "not verified yet", and a day counter shared by
+-- every server (MemoryStore). The API key never leaves the server (HttpService:GetSecret).
+local lastCheck: { [number]: number } = {} -- userId → os.clock() of their last Bloxlink check
+local notYet: { [number]: number } = {} -- userId → os.time() a "not verified" answer stands until
+local dayCounter = MemoryStoreService:GetSortedMap("BloxlinkChecks")
+
+-- true when this player may see Discord links (Studio's policy lists none: allowed there for testing)
+local function discordAllowed(player: Player): boolean
+	if RunService:IsStudio() then
+		return true
+	end
+	local ok, info = pcall(PolicyService.GetPolicyInfoForPlayerAsync, PolicyService, player)
+	return ok and type(info) == "table" and type(info.AllowedExternalLinkReferences) == "table"
+		and table.find(info.AllowedExternalLinkReferences, "Discord") ~= nil
+end
+
+-- takes one check from today's shared allowance; false once DailyCap is reached
+-- (if MemoryStore itself fails, the check goes ahead: Bloxlink's own limit still stands)
+local function takeCheck(): boolean
+	local key = tostring(Catalog.Day(os.time()))
+	local ok, result = pcall(function()
+		return dayCounter:UpdateAsync(key, function(old)
+			local n = tonumber(old) or 0
+			if n >= Catalog.FANCLUB.DailyCap then
+				return nil -- (cancels: the cap is reached)
+			end
+			return n + 1
+		end, 2 * 86400)
+	end)
+	return not ok or result ~= nil
+end
+
+-- asks Bloxlink whether this Roblox account is verified in our server: true / false, or nil + why
+local function bloxlinkVerified(userId: number): (boolean?, string?)
+	local f = Catalog.FANCLUB
+	local okKey, key = pcall(HttpService.GetSecret, HttpService, f.SecretName)
+	if not okKey then
+		warn("[RewardsService] no Bloxlink key in Secrets:", f.SecretName, key)
+		return nil, "Error"
+	end
+	local ok, res = pcall(HttpService.RequestAsync, HttpService, {
+		Url = `https://api.blox.link/v4/public/guilds/{f.GuildId}/roblox-to-discord/{userId}`,
+		Method = "GET",
+		Headers = { Authorization = key },
+	})
+	if not ok then
+		warn("[RewardsService] Bloxlink request failed:", res)
+		return nil, "Error"
+	end
+	if res.StatusCode == 429 then
+		return nil, "Busy"
+	end
+	if res.StatusCode == 404 then
+		return false
+	end
+	if not res.Success then
+		warn("[RewardsService] Bloxlink answered", res.StatusCode, res.Body)
+		return nil, "Error"
+	end
+	local okJson, body = pcall(HttpService.JSONDecode, HttpService, res.Body)
+	local ids = okJson and type(body) == "table" and body.discordIDs
+	return type(ids) == "table" and #ids > 0
+end
+
+local function claimFanclub(player: Player, data)
+	local f = Catalog.FANCLUB
+	local uid = player.UserId
+	local function no(text: string, reason: string, extra: { [string]: any }?)
+		local packet = { Reason = reason }
+		for k, v in extra or {} do
+			packet[k] = v
+		end
+		reply(player, "ClaimFanclub", false, text, nil, packet)
+	end
+	if data.Rewards.Claimed.Has(f.ClaimedKey) then
+		return no("Already claimed", "Claimed")
+	end
+	if not discordAllowed(player) then
+		return no("Not available", "Error")
+	end
+	-- a "not verified" answer stands for a while: tapping again costs nothing
+	if (notYet[uid] or 0) > os.time() then
+		return no("Not verified yet: run /verify in our server first", "NotVerified")
+	end
+	local since = os.clock() - (lastCheck[uid] or -math.huge)
+	if since < f.Cooldown then
+		local wait = math.ceil(f.Cooldown - since)
+		return no(`Try again in {wait}s`, "Cooldown", { Wait = wait })
+	end
+	if not takeCheck() then
+		return no("Too busy right now, try again tomorrow", "Busy")
+	end
+	lastCheck[uid] = os.clock()
+	local verified, why = bloxlinkVerified(uid)
+	if verified == nil then
+		return no(if why == "Busy" then "Too busy right now, try again later" else "Couldn't check, try again", why or "Error")
+	end
+	if not verified then
+		notYet[uid] = os.time() + f.NotYetFor
+		Analytics.Event(player, "FanclubNotVerified", 1)
+		return no("Not verified yet: run /verify in our server first", "NotVerified")
+	end
+	notYet[uid] = nil
+	PlayerData.Batch(player, function()
+		data.Rewards.Claimed.Add(f.ClaimedKey)
+		Currencies.Data(data, "GenPacks").Increment(f.GenPacks)
+		if not data.Inventory.Titles.Has(f.Title) then
+			data.Inventory.Titles.Add(f.Title)
+		end
+	end)
+	Analytics.Event(player, "FanclubClaimed", f.GenPacks)
+	Analytics.Economy(player, "Source", "GenPacks", f.GenPacks, Currencies.Data(data, "GenPacks").Get(), "Fanclub", "Fanclub")
+	reply(player, "ClaimFanclub", true, `+{f.GenPacks} gen packs + {f.Title} title`, nil, {
+		Rewards = {
+			{ Key = "GenPacks", Kind = "Currency", Amount = f.GenPacks },
+			{ Key = "Title", Kind = "Title", Id = f.Title },
+		},
+	})
+end
+
 -- the Inventory set each code item / style key goes into
 local CODE_SETS = { Stage = "Stages", Mic = "Mics", Banner = "Banners", Photocard = "Photocards" }
 
@@ -505,6 +636,7 @@ local ACTIONS = {
 		claimLevels(player, data, nil)
 	end,
 	ClaimGroup = claimGroup,
+	ClaimFanclub = claimFanclub,
 }
 
 -- [[ Quest progress ]]

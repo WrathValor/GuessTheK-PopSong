@@ -10,16 +10,33 @@ return {
 	Gradient = ColorSequence.new(Color3.fromHex("2E4FA8"), Color3.fromHex("1C2C6B")), -- official: Nebula Blue
 	Status = "Active",
 	PackArt = "rbxassetid://84100302396082", -- group art: pack sleeve + binder (assets/Photocards/Groups)
-	Songs = {},
+	Songs = {
+		{
+			Name = "AH YEAH",
+			Year = 2019,
+			MusicId = "rbxassetid://133233715924971",
+			PlaybackSpeed = 0.52,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+		{
+			Name = "REALLY REALLY",
+			Year = 2017,
+			MusicId = "rbxassetid://125660109448920",
+			PlaybackSpeed = 0.48,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+	},
 	-- K-POPPED! photocard albums (see Songs/init.luau)
 	Albums = {
 		{
 			Id = "winner-fate-number-for",
 			Name = "FATE NUMBER FOR",
-			Year = 2019,
+			Year = 2017,
 			Colour = "D9DCE8",
 			Cover = "rbxassetid://73903735764736",
-			Songs = {},
+			Songs = { "REALLY REALLY" },
 			Members = { "YOON", "JINU", "HOONY", "MINO" },
 			Art = {
 				["YOON"] = "rbxassetid://124569580194164",

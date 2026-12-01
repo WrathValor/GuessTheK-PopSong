@@ -88,6 +88,14 @@ return {
 			TimePosition = 2,
 			ChorusPosition = 44.8,
 		},
+		{
+			Name = "TAKE OFF",
+			Year = 2023,
+			MusicId = "rbxassetid://133667290931278",
+			PlaybackSpeed = 0.58,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -97,7 +105,7 @@ return {
 			Year = 2023,
 			Colour = "BAF2D1",
 			Cover = "rbxassetid://133467028671553",
-			Songs = {},
+			Songs = { "TAKE OFF" },
 			Members = { "JAY", "YUNHYEONG", "BOBBY", "DONGHYUK", "JU-NE", "CHANWOO" },
 			Art = {
 				["JAY"] = "rbxassetid://104588750411231",

@@ -99,7 +99,7 @@ return {
 			Year = 2024,
 			Colour = "D9DCE8",
 			Cover = "rbxassetid://132770210515208",
-			Songs = { "Super Lady" },
+			Songs = { "Super Lady", "Fate" },
 			Members = { "MINNIE", "MIYEON", "SHUHUA", "SOYEON", "YUQI" },
 			Art = {
 				["MINNIE"] = "rbxassetid://121946287462858",

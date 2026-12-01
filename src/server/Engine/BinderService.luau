@@ -154,7 +154,8 @@ local function sell(player: Player, data, cardId: any, where: any, confirm: bool
 	end
 	local price = Albums.SellPrice(cardId)
 	if not price then
-		return reply(player, "Sell", false, `{card.Rarity.Name} cards can't be sold`, { Card = cardId })
+		local why = if card.Album.Exclusive then "Gift-only cards can't be sold" else `{card.Rarity.Name} cards can't be sold`
+		return reply(player, "Sell", false, why, { Card = cardId })
 	end
 	if copies == 1 and not confirm and Albums.IsBias(card.Album, card.Member.Key, data.Inventory.Bias.Get()) then
 		return reply(player, "Sell", false, nil, { Card = cardId, Confirm = true })

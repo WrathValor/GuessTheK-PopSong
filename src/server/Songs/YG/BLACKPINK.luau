@@ -119,5 +119,20 @@ return {
 				["LISA"] = "rbxassetid://130347725523916",
 			},
 		},
+		{
+			Id = "blackpink-deadline",
+			Name = "DEADLINE",
+			Year = 2026,
+			Colour = "FF9EC4",
+			Cover = "rbxassetid://120019460896738",
+			Songs = {},
+			Members = { "JENNIE", "JISOO", "LISA", "ROSE" },
+			Art = {
+				["JENNIE"] = "rbxassetid://116529921527985",
+				["JISOO"] = "rbxassetid://101193561218698",
+				["LISA"] = "rbxassetid://101655300522791",
+				["ROSE"] = "rbxassetid://118500181120625",
+			},
+		},
 	},
 }

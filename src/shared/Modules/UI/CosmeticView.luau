@@ -11,9 +11,6 @@
 --   CosmeticView.Show(art, "Spot", "<stageId>|<micId>")
 --                                         – any stage + any mic, laid out like a set: your duel
 --                                           spot as you'd wear it (the Style screen's preview)
---   CosmeticView.Show(art, "Dance" | "Accessory", assetId)
---                                         – a group UGC item (Engine/UGCService loads them into
---                                           Assets.UGC): the avatar doing the dance / wearing it
 --   CosmeticView.Clear(art)               – back to the drawn art (packs, titles…)
 --   CosmeticView.EnableSpin(art)          – drag on the art's "Spin" button to turn around
 --                                           the model (once per art; resets on a new model)
@@ -61,13 +58,6 @@ local function forget(art: GuiObject)
 		shown[art] = nil
 		watched[art] = nil
 	end)
-end
-
--- a group item's preview: the Animation (dance) or Accessory, loaded by Engine/UGCService
-local function ugcAsset(id: string): Instance?
-	local assets = ReplicatedStorage:FindFirstChild("Assets")
-	local ugc = assets and assets:FindFirstChild("UGC")
-	return ugc and ugc:FindFirstChild(id)
 end
 
 local function template(kind: string, id: string): Model?
@@ -162,7 +152,7 @@ end
 
 -- a copy of the avatar that can sit in a ViewportFrame: no scripts, frozen while it's posed
 -- (standOn unfreezes the limbs so the idle can play)
-local function avatarCopy(extra: Instance?): Model?
+local function avatarCopy(): Model?
 	if not avatarTemplate then
 		return nil
 	end
@@ -176,7 +166,9 @@ local function avatarCopy(extra: Instance?): Model?
 	end
 	classicJoints(copy)
 	for _, d in copy:GetDescendants() do
-		if d:IsA("BaseScript") or d:IsA("Sound") or d:IsA("ForceField") then
+		-- (also the name tag riding on the head, Client/NameTags, and the limbs' no-collide pairs:
+		-- a viewport draws neither and has no physics, and there are ~18 copies in the UI)
+		if d:IsA("BaseScript") or d:IsA("Sound") or d:IsA("ForceField") or d:IsA("LayerCollector") or d:IsA("NoCollisionConstraint") then
 			d:Destroy()
 		elseif d:IsA("BasePart") then
 			d.Anchored = true
@@ -257,37 +249,6 @@ local function avatarCopy(extra: Instance?): Model?
 			end
 		end
 	end
-	-- a group item to try on: wear the accessory (welded, so it moves with the idle) or
-	-- dance the dance instead of idling
-	if extra and extra:IsA("Accessory") then
-		local accessory = extra:Clone()
-		local handle = accessory:FindFirstChild("Handle")
-		if handle and handle:IsA("BasePart") then
-			handle.Anchored = true
-			handle.CanCollide = false
-			for _, w in handle:GetChildren() do
-				if w:IsA("JointInstance") or w:IsA("WeldConstraint") then
-					w:Destroy()
-				end
-			end
-			for _, a in handle:GetChildren() do
-				local body = a:IsA("Attachment") and bodyAttachments[a.Name]
-				if body then
-					handle.CFrame = body.WorldCFrame * a.CFrame:Inverse()
-					local weld = Instance.new("Weld")
-					weld.Part0 = body.Parent
-					weld.Part1 = handle
-					weld.C0 = body.CFrame
-					weld.C1 = a.CFrame
-					weld.Parent = handle
-					break
-				end
-			end
-			accessory.Parent = copy
-		end
-	elseif extra and extra:IsA("Animation") then
-		idle = extra.AnimationId
-	end
 	local humanoid = copy:FindFirstChildOfClass("Humanoid")
 	if humanoid then
 		humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
@@ -343,8 +304,8 @@ local function playIdle(avatar: Model)
 end
 
 -- stands the avatar on whatever is under `at` (the pad's top), facing `face`
-local function standOn(world: WorldModel, at: Vector3, face: Vector3, extra: Instance?): boolean
-	local avatar = avatarCopy(extra)
+local function standOn(world: WorldModel, at: Vector3, face: Vector3): boolean
+	local avatar = avatarCopy()
 	if not avatar then
 		return false
 	end
@@ -406,14 +367,6 @@ end
 
 -- the scene for this kind + id, built around the origin; returns the camera direction
 local function build(world: WorldModel, kind: string, id: string): Vector3?
-	if kind == "Dance" or kind == "Accessory" then
-		local asset = ugcAsset(id)
-		if not asset or not standOn(world, Vector3.zero, Vector3.new(0, 0, -10), asset) then
-			return nil
-		end
-		shadow(world, 1.6)
-		return if kind == "Dance" then Vector3.new(0.3, 0.12, -1).Unit else Vector3.new(0.55, 0.1, -1).Unit
-	end
 	if kind == "Set" or kind == "Spot" then
 		local stageId, micId = id .. "Stage", id .. "Mic"
 		if kind == "Spot" then
@@ -508,7 +461,7 @@ local function render(art: GuiObject, kind: string, id: string): boolean
 	if SPINS[kind] then
 		_, sideDist = frameCamera(vf, world, CFrame.Angles(0, math.pi / 2, 0):VectorToWorldSpace(dir))
 	end
-	local centre, dist = frameCamera(vf, world, dir, if kind == "Dance" then 1.45 elseif kind == "Accessory" then 1.1 else nil)
+	local centre, dist = frameCamera(vf, world, dir)
 	if sideDist > dist then
 		dist = sideDist
 		vf.CurrentCamera.CFrame = CFrame.lookAt(centre + dir * dist, centre)

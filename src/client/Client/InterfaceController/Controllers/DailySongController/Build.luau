@@ -6,7 +6,7 @@
 -- box) and Body.Result (the revealed song, your squares, how everyone did, coins + streak).
 -- Run once in Studio from the command bar (Edit mode):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.DailySongController.Build)
---   B.Build(game.StarterGui.Interface.Frames)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- An existing frame is kept as ServerStorage.DailySong_Legacy. DailySongController finds
 -- everything by name. Primary buttons are yellow with a plain dark shadow (no coloured shadows).
 
@@ -471,7 +471,7 @@ end
 -- of both views ("DOOR 4 · +30 Snowflakes" + CALENDAR); Body.Advent is the calendar itself,
 -- drawn over the body: 25 doors in rows of 7, Door25 a wide Christmas Day door. Hidden unless
 -- the State packet has Advent. Run on its own on an existing frame:
---   B.Advent(game.StarterGui.Interface.Frames.DailySong.Panel.Body)
+--   B.Advent(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.DailySong.Panel.Body)
 Build.ADVENT_DOORS = 25
 local PINKISH = C("FFE4EF")
 local ICE = C("DFF3FF")

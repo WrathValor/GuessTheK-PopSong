@@ -1,15 +1,21 @@
 --| Discord UI builder
--- Builds the Discord window, Interface.Frames.Discord, from design board "80 · HUD · Discord
--- button + join window", and the HUD's Discord button. Run once in Studio Edit mode (an existing
--- one is replaced), then save the place:
+-- Builds the Discord window, Interface.Frames.Discord, from design board "90 · Community ·
+-- Discord window v2", the HUD's Discord button, and the Discord strip under Shop › Codes
+-- (board "90b"). Run once in Studio Edit mode (existing ones are replaced), then save the place:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.DiscordController.Build
 --   local c = m:Clone(); c.Parent = m.Parent; local B = require(c)
---   B.Build(game.StarterGui.Interface.Frames); B.HUDButton(game.StarterGui.Interface.HUD); c:Destroy()
--- The window: a scrim and a cream Panel with Close, Logo (Icon), Title, Body, Label ("INVITE
--- LINK"), Link (a read-only TextBox with the invite) + Select, Hint, Note. DiscordController
--- finds everything by name.
+--   local I = game.ReplicatedStorage.Assets.ClientGui.Interface
+--   B.Build(I.Frames); B.HUDButton(I.HUD); B.CodesTip(I.Frames.Shop.Panel.Scroll.Codes); c:Destroy()
+-- The window: a scrim and a cream Panel with Close, Logo (Icon), Title, Body, Teaser (Icon,
+-- Label, Reward, Hidden: the "new code" strip), Perks (Perk1–4, each Tile.Icon, Title, Body),
+-- Claim (the Fanclub reward: Pack, Count, Chip (+ Label), Reward, Sub, Button + ButtonShadow), Label
+-- ("INVITE LINK"), Link (a read-only TextBox with the invite) + Select, Hint.
+-- DiscordController finds everything by name.
 -- The button: HUD.Buttons.Discord (+ DiscordShadow), a copy of Invite one place to its left
 -- with the Discord logo. Hidden until PolicyService says the player may see Discord links.
+-- The codes strip: Codes.Tip (+ TipShadow) under the code box, with Tile.Icon, Label and Open.
+-- DiscordController fills it in: the Discord line + Open for players allowed Discord links,
+-- a plain "codes come with updates" line for everyone else.
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -27,8 +33,29 @@ local BODY_BOLD = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.Fo
 local LOGO = "rbxassetid://95874560889007" -- the Discord logo (assets/ui/HUD/Discord.png)
 local CLOSE_ICON = "rbxassetid://118345756178429"
 local INVITE = "discord.gg/yRdenDgUXJ" -- (DiscordController sets it from its own INVITE too)
+local YELLOW = C("FFE07A")
+local PACK_ICON = require(game:GetService("ReplicatedStorage").Constants.Currencies).GenPacks.Icon -- the gen pack sleeve
+
+-- the window's icons (assets/ui/Discord/*.png; DiscordController uses them for the codes strip)
+local ICONS = {
+	Gift = "rbxassetid://132104373104891",
+	Code = "rbxassetid://129223527192705",
+	RarePull = "rbxassetid://98532181981564",
+	Trade = "rbxassetid://78113462719553",
+	Vote = "rbxassetid://113859518183283",
+	Logo = LOGO,
+}
+
+-- the four reasons to join, in order (Perk1–4)
+local PERKS = {
+	{ Icon = ICONS.Code, Title = "Codes first", Body = "Free packs and coins, posted here before anywhere else." },
+	{ Icon = ICONS.RarePull, Title = "Live rare pulls", Body = "Every Lucky Draw and One of One, the second it's pulled." },
+	{ Icon = ICONS.Trade, Title = "Trading + Market", Body = "Find the one card your binder is missing." },
+	{ Icon = ICONS.Vote, Title = "Vote the next idol", Body = "Pick who gets the next One of One set." },
+}
 
 local Build = {}
+Build.ICONS = ICONS
 
 local function new(className: string, props: { [string]: any }, parent: Instance?): any
 	local inst = Instance.new(className)
@@ -78,33 +105,78 @@ function Build.Build(frames: Instance)
 	local scrim = new("TextButton", { Name = "Scrim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 360), Size = UDim2.fromOffset(4000, 4000), BackgroundColor3 = C("0E0B1A"), BackgroundTransparency = 0.45, BorderSizePixel = 0, Text = "", AutoButtonColor = false }, root)
 	scrim.Active = true
 
-	local W, H = 460, 404
+	local W, H = 560, 556
 	local x, y = 640 - W / 2, 360 - H / 2
 	local ps = new("Frame", { Name = "PanelShadow", Position = UDim2.fromOffset(x + 6, y + 6), Size = UDim2.fromOffset(W, H), BackgroundColor3 = INK, BorderSizePixel = 0 }, root)
 	corner(ps, 22)
 	local panel = new("Frame", { Name = "Panel", Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(W, H), BackgroundColor3 = CREAM, BorderSizePixel = 0 }, root)
 	corner(panel, 22)
 	stroke(panel, 4)
+	local L = 26 -- the side margin
+	local IW = W - L * 2 -- the inner width
 
 	-- close, over the top-right corner
 	local close = shadowed(panel, "TextButton", "Close", W - 6, 6, 44, 44, 12, 3, { BackgroundColor3 = RED, Text = "", AutoButtonColor = false, ZIndex = 3 })
 	close.Parent.CloseShadow.ZIndex = 2
 	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 1, Image = CLOSE_ICON, ZIndex = 4 }, close)
 
-	-- the logo tile
-	local logo = shadowed(panel, "Frame", "Logo", W / 2, 70, 84, 84, 22, 4, { BackgroundColor3 = WHITE })
-	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(60, 60), BackgroundTransparency = 1, Image = LOGO, ScaleType = Enum.ScaleType.Fit }, logo)
+	-- header: the logo tile, then the title and a line under it
+	local logo = shadowed(panel, "Frame", "Logo", L + 30, 54, 60, 60, 16, 3, { BackgroundColor3 = WHITE })
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1, Image = LOGO, ScaleType = Enum.ScaleType.Fit }, logo)
+	text(panel, "Title", { Position = UDim2.fromOffset(L + 76, 26), Size = UDim2.fromOffset(IW - 96, 30), FontFace = HEAD, TextSize = 22, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = false, Text = "Join the K-POPPED! Discord" })
+	text(panel, "Body", { Position = UDim2.fromOffset(L + 76, 58), Size = UDim2.fromOffset(IW - 96, 20), FontFace = BODY_BOLD, TextSize = 15, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "Where every code drops first" })
 
-	text(panel, "Title", { Position = UDim2.fromOffset(20, 124), Size = UDim2.fromOffset(W - 40, 36), FontFace = HEAD, TextSize = 26, Text = "Join our Discord" })
-	text(panel, "Body", { Position = UDim2.fromOffset(36, 162), Size = UDim2.fromOffset(W - 72, 42), FontFace = BODY_BOLD, TextSize = 15, TextColor3 = MUTED, Text = "Hang out with other fans, vote on what comes next and hear about updates first." })
+	-- the code teaser: says a code is waiting and when it ends, never the code itself
+	local teaser = shadowed(panel, "Frame", "Teaser", W / 2, 96 + 32, IW, 64, 14, 3, { BackgroundColor3 = YELLOW })
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(44, 44), BackgroundTransparency = 1, Image = ICONS.Gift, ScaleType = Enum.ScaleType.Fit }, teaser)
+	text(teaser, "Label", { Position = UDim2.fromOffset(64, 10), Size = UDim2.fromOffset(IW - 64 - 136, 16), TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, Text = "NEW CODE IN THE DISCORD" })
+	text(teaser, "Reward", { Position = UDim2.fromOffset(64, 27), Size = UDim2.fromOffset(IW - 64 - 136, 24), TextSize = 17, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Text = "A free photocard pack" })
+	local hidden = new("TextLabel", { Name = "Hidden", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), Size = UDim2.fromOffset(116, 38), BackgroundColor3 = CREAM, BorderSizePixel = 0, FontFace = HEAD, TextSize = 24, TextColor3 = INK, Text = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}" }, teaser)
+	corner(hidden, 10)
+	stroke(hidden, 3)
+
+	-- the four reasons to join, two by two
+	local perks = new("Frame", { Name = "Perks", Position = UDim2.fromOffset(L, 176), Size = UDim2.fromOffset(IW, 150), BackgroundTransparency = 1 }, panel)
+	local pw, ph = (IW - 10) / 2, 70
+	for i, spec in PERKS do
+		local col, row = (i - 1) % 2, (i - 1) // 2
+		local perk = new("Frame", { Name = `Perk{i}`, Position = UDim2.fromOffset(col * (pw + 10), row * (ph + 10)), Size = UDim2.fromOffset(pw, ph), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, perks)
+		corner(perk, 14)
+		stroke(perk, 3)
+		local tile = new("Frame", { Name = "Tile", Position = UDim2.fromOffset(10, 11), Size = UDim2.fromOffset(48, 48), BackgroundColor3 = CREAM, BorderSizePixel = 0 }, perk)
+		corner(tile, 12)
+		new("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, tile)
+		new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1, Image = spec.Icon, ScaleType = Enum.ScaleType.Fit }, tile)
+		text(perk, "Title", { Position = UDim2.fromOffset(68, 9), Size = UDim2.fromOffset(pw - 76, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = false, Text = spec.Title })
+		text(perk, "Body", { Position = UDim2.fromOffset(68, 29), Size = UDim2.fromOffset(pw - 78, 32), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = spec.Body })
+	end
+
+	-- the Fanclub claim: the gen pack (+ its ×3), the FANCLUB chip, what you get, CLAIM
+	local claim = new("Frame", { Name = "Claim", Position = UDim2.fromOffset(L, 338), Size = UDim2.fromOffset(IW, 78), BackgroundColor3 = C("E3E5FF"), BorderSizePixel = 0 }, panel)
+	corner(claim, 14)
+	stroke(claim, 3)
+	local pack = new("ImageLabel", { Name = "Pack", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 39), Size = UDim2.fromOffset(58, 58), BackgroundTransparency = 1, Image = PACK_ICON, ScaleType = Enum.ScaleType.Fit, Rotation = -6 }, claim)
+	local count = new("TextLabel", { Name = "Count", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(70, 62), Size = UDim2.fromOffset(36, 22), BackgroundColor3 = YELLOW, BorderSizePixel = 0, FontFace = HEAD, TextSize = 13, TextColor3 = INK, Text = "\u{00D7}3", ZIndex = 2 }, claim)
+	corner(count, 11)
+	new("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, count)
+	-- (the blurple is a UIGradient on the chip; the words sit in a child label so it doesn't tint them)
+	local chip = new("Frame", { Name = "Chip", Position = UDim2.fromOffset(88, 13), Size = UDim2.fromOffset(80, 22), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, claim)
+	corner(chip, 8)
+	new("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, chip)
+	new("UIGradient", { Rotation = 90, Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, C("7A86FF")), ColorSequenceKeypoint.new(0.55, C("5865F2")), ColorSequenceKeypoint.new(1, C("4752C4")) }) }, chip)
+	text(chip, "Label", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 11, TextColor3 = WHITE, TextWrapped = false, Text = "FANCLUB" })
+	text(claim, "Reward", { Position = UDim2.fromOffset(176, 12), Size = UDim2.fromOffset(IW - 176 - 140, 24), TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = false, Text = "title + 3 gen packs" })
+	text(claim, "Sub", { Position = UDim2.fromOffset(88, 42), Size = UDim2.fromOffset(IW - 88 - 140, 28), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = C("4A4560"), TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "Run /verify in our server, then claim. One time only." })
+	shadowed(claim, "TextButton", "Button", IW - 12 - 60, 39, 120, 46, 12, 3, { BackgroundColor3 = C("A7E9B8"), FontFace = HEAD, TextSize = 15, TextColor3 = INK, Text = "CLAIM", AutoButtonColor = false })
+	pack.ZIndex = 1
 
 	-- the invite: a read-only box (tap selects it all) + Select
-	text(panel, "Label", { Position = UDim2.fromOffset(28, 216), Size = UDim2.fromOffset(200, 16), TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "INVITE LINK" })
+	text(panel, "Label", { Position = UDim2.fromOffset(L, 432), Size = UDim2.fromOffset(200, 16), TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "INVITE LINK" })
 	local selW = 112
-	local boxW = W - 56 - 10 - selW
+	local boxW = IW - 10 - selW
 	local link = new("TextBox", {
 		Name = "Link",
-		Position = UDim2.fromOffset(28, 238),
+		Position = UDim2.fromOffset(L, 452),
 		Size = UDim2.fromOffset(boxW, 48),
 		BackgroundColor3 = WHITE,
 		BorderSizePixel = 0,
@@ -122,9 +194,8 @@ function Build.Build(frames: Instance)
 	corner(link, 12)
 	stroke(link, 3)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 10) }, link)
-	shadowed(panel, "TextButton", "Select", 28 + boxW + 10 + selW / 2, 262, selW, 48, 12, 3, { BackgroundColor3 = LILAC, FontFace = HEAD, TextSize = 14, TextColor3 = INK, Text = "SELECT", AutoButtonColor = false })
-	text(panel, "Hint", { Position = UDim2.fromOffset(28, 296), Size = UDim2.fromOffset(W - 56, 38), FontFace = BODY_BOLD, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, Text = "Tap the link to select it, then copy it (Ctrl+C, or Copy on your phone)." })
-	text(panel, "Note", { Position = UDim2.fromOffset(28, H - 52), Size = UDim2.fromOffset(W - 56, 34), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = SOFT, Text = "For players 13 and over. Discord is a separate app with its own rules." })
+	shadowed(panel, "TextButton", "Select", L + boxW + 10 + selW / 2, 476, selW, 48, 12, 3, { BackgroundColor3 = LILAC, FontFace = HEAD, TextSize = 14, TextColor3 = INK, Text = "SELECT", AutoButtonColor = false })
+	text(panel, "Hint", { Position = UDim2.fromOffset(L, 508), Size = UDim2.fromOffset(IW, 34), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "Tap the link to select it, then copy it (Ctrl+C, or Copy on your phone). For players 13 and over; Discord has its own rules." })
 
 	root.Parent = frames
 	return root
@@ -159,6 +230,36 @@ function Build.HUDButton(hud: Instance)
 	s.Visible = false
 	s.Parent = buttons
 	return b
+end
+
+
+-- the strip under Shop › Codes: Codes.Tip (+ TipShadow) with Tile.Icon, Label and Open (+ its
+-- shadow). Codes grows to fit it; DiscordController fills it in for each player.
+function Build.CodesTip(codes: Instance)
+	for _, n in { "Tip", "TipShadow" } do
+		local old = codes:FindFirstChild(n)
+		if old then
+			old:Destroy()
+		end
+	end
+	local face = codes:FindFirstChild("Face") :: Frame
+	local w = face.Size.X.Offset
+	local top = face.Position.Y.Offset + face.Size.Y.Offset + 12
+	local h = 58
+	local ts = new("Frame", { Name = "TipShadow", Position = UDim2.fromOffset(4, top + 4), Size = UDim2.fromOffset(w, h), BackgroundColor3 = INK, BorderSizePixel = 0 }, codes)
+	corner(ts, 14)
+	local tip = new("Frame", { Name = "Tip", Position = UDim2.fromOffset(0, top), Size = UDim2.fromOffset(w, h), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, codes)
+	corner(tip, 14)
+	stroke(tip, 3)
+	local tile = new("Frame", { Name = "Tile", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 10, 0.5, 0), Size = UDim2.fromOffset(40, 40), BackgroundColor3 = WHITE, BorderSizePixel = 0 }, tip)
+	corner(tile, 11)
+	new("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, tile)
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1, Image = LOGO, ScaleType = Enum.ScaleType.Fit }, tile)
+	text(tip, "Label", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 62, 0.5, 0), Size = UDim2.fromOffset(w - 62 - 190, 24), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, TextWrapped = false, TextTruncate = Enum.TextTruncate.AtEnd, Text = "New codes drop in our Discord first." })
+	shadowed(tip, "TextButton", "Open", w - 12 - 80, h / 2, 160, 40, 11, 3, { BackgroundColor3 = LILAC, FontFace = HEAD, TextSize = 13, TextColor3 = INK, Text = "GET THE LINK", AutoButtonColor = false })
+	local sz = codes.Size
+	codes.Size = UDim2.new(sz.X.Scale, sz.X.Offset, 0, top + h + 6)
+	return tip
 end
 
 return Build

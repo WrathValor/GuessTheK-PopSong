@@ -27,7 +27,7 @@ local PIP_STATE = {
 --| Controls
 
 type ControlsData = {
-	Frame: typeof(game.StarterGui.Interface.Frames.Game.Controls),
+	Frame: typeof(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Game.Controls),
 	Opponent: Player,
 	Round: number,
 	PlayerPoints: number,
@@ -45,7 +45,7 @@ Controls.__index = Controls
 -- [[ Public ]]
 
 function Controls.new(
-	Frame: typeof(game.StarterGui.Interface.Frames.Game.Controls),
+	Frame: typeof(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Game.Controls),
 	Opponent: Player
 ): ControlsData
 	local self: ControlsData = setmetatable({}, Controls) :: any

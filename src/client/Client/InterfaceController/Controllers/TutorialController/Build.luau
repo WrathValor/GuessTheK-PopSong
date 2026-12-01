@@ -182,7 +182,7 @@ end
 -- The K-POPPED! onboarding (design boards 62–62e, ./Flow): two new cards on the Tutorial frame
 -- and the coach marks, all instances. Run once in Edit (again = rebuilt):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("TutorialController", true).Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Onboarding(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Onboarding(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 --   • Tutorial.Hello  – board 62b: WELCOME TO / K-POPPED!, the line, four step tiles (Step1–4:
 --                       Num, Title, Line; Step4 hides for returning players), Go, Skip
 --   • Tutorial.AllSet – board 62e: YOU'RE ALL SET!, the rewards (Coins / Ticket / XP: Amount),

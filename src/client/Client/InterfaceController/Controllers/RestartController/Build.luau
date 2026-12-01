@@ -12,7 +12,7 @@
 --     countdown Ring with a spinning gradient, heading, line and two chips).
 -- RestartController fills them in. Run once in Studio (existing pieces are replaced):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.RestartController.Build)
---   B.Build(game.StarterGui.Interface)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface)
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")

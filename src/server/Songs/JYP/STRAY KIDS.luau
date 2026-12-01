@@ -67,6 +67,14 @@ return {
             TimePosition = 1,
             ChorusPosition = 40.9,
         },
+        {
+            Name = "Run It",
+            Year = 2024,
+            MusicId = "rbxassetid://125358778798522",
+            PlaybackSpeed = 0.71,
+            TimePosition = 0, -- TODO: tune (Song Tuner)
+            ChorusPosition = 0,
+        },
     },
     -- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
     Albums = {
@@ -75,6 +83,7 @@ return {
             Name = "This and That",
             Year = 2026,
             Colour = "D6C2A8",
+            Cover = "rbxassetid://116175720531886",
             Songs = {},
             Members = { "BANG CHAN", "LEE KNOW", "CHANGBIN", "HYUNJIN", "HAN", "FELIX", "SEUNGMIN", "I.N" },
             Art = {
@@ -86,6 +95,25 @@ return {
                 ["FELIX"] = "rbxassetid://114509146777358",
                 ["SEUNGMIN"] = "rbxassetid://132250737376873",
                 ["I.N"] = "rbxassetid://96286289055250",
+            },
+        },
+        {
+            Id = "straykids-5-star",
+            Name = "5-Star",
+            Year = 2023,
+            Colour = "FFA3A3",
+            Cover = "rbxassetid://115581695786344",
+            Songs = {},
+            Members = { "BANG CHAN", "CHANGBIN", "FELIX", "HAN", "HYUNJIN", "I.N.", "LEE KNOW", "SEUNGMIN" },
+            Art = {
+                ["BANG CHAN"] = "rbxassetid://78081846424667",
+                ["CHANGBIN"] = "rbxassetid://116344601221498",
+                ["FELIX"] = "rbxassetid://101342275505927",
+                ["HAN"] = "rbxassetid://104661142218789",
+                ["HYUNJIN"] = "rbxassetid://96846016398495",
+                ["I.N."] = "rbxassetid://127366513311585",
+                ["LEE KNOW"] = "rbxassetid://111340139364531",
+                ["SEUNGMIN"] = "rbxassetid://75211574382472",
             },
         },
     },

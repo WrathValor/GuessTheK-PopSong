@@ -137,7 +137,7 @@ function Build.Build(frame: Instance)
 end
 
 -- [[ Record chip ]] (replaces the old rematch-series chip, Series + SeriesShadow)
---   require(<this module>).Record(game.StarterGui.Interface.Frames.PreDuel)
+--   require(<this module>).Record(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.PreDuel)
 Build.RECORD_W, Build.RECORD_H = 360, 48
 function Build.Record(frame: Instance)
 	for _, n in { "Record", "RecordShadow", "Series", "SeriesShadow" } do

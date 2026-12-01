@@ -14,7 +14,7 @@
 --             Footer (Dots Dot1..5 + Step "1 of 3", Next button + its PadIcon)
 -- Run once in Studio from the command bar (Edit mode):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.ScreenGuide.Build)
---   B.Build(game.StarterGui.Interface.Frames)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- An existing Guide is replaced. ScreenGuide (./init) finds everything by name.
 
 local C = Color3.fromHex

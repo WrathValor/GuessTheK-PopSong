@@ -154,7 +154,11 @@ function MarketAway:_paint()
 		if it then
 			local card = Albums.Card(it.C) :: any
 			Photocard.Paint(slot.Card, it.C, 1, if (it.R or 0) > 0 then it.R else nil)
-			slot.Name.Text = card.Member.Name
+			-- (the label is called "Name", which slot.Name reads as the slot's own name, a string)
+			local nameLabel = slot:FindFirstChild("Name") :: TextLabel?
+			if nameLabel then
+				nameLabel.Text = card.Member.Name
+			end
 			slot.Tag.Text = if it.Sold then `SOLD · +{commas(it.Coins)}` else "ENDED · in binder"
 			slot.Tag.BackgroundColor3 = if it.Sold then PINK else SAND
 		end

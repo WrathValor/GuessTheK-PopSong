@@ -13,7 +13,7 @@
 -- Currencies), the season icon sheet (SeasonConstants.ICONS) and the UI atlas (gtks_atlas0).
 -- Claim buttons follow the Season Track: mint CLAIM, cream ✓ CLAIMED, same size.
 -- Run once in Studio (an existing frame is kept as ServerStorage.Rewards_Legacy):
---   require(<this module>).Build(game.StarterGui.Interface.Frames)
+--   require(<this module>).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- RewardsController finds everything by name.
 
 local C = Color3.fromHex
@@ -580,7 +580,7 @@ end
 -- runs out. The small claims use it (one quest, the daily login, one level, the group reward).
 -- Items holds the rewards; the controller clones ItemTemplate / TitleTemplate / StreakTemplate.
 -- Safe to run again on a built frame:
---   require(<this module>).ClaimToast(game.StarterGui.Interface.Frames.Rewards)
+--   require(<this module>).ClaimToast(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Rewards)
 Build.TOAST_W, Build.TOAST_H = 460, 74
 function Build.ClaimToast(root: Instance)
 	local old = root:FindFirstChild("ClaimToast")
@@ -759,7 +759,7 @@ end
 -- out big (icon, title, hint, bar + count + rewards, the button on the right) and the bonus
 -- becomes a dark bar. Run once in Edit on the built frame (again = same result):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("RewardsController", true).Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).FullScreen(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).FullScreen(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 
 local PAGE_X, PAGE_Y, PAGE_W, PAGE_H = 40, 128, 1200, 552
 local DARK_TOP, DARK_MID, DARK_LOW = C("3B2F66"), C("2A2340"), C("221C36")

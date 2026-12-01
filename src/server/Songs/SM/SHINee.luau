@@ -53,6 +53,22 @@ return {
 			TimePosition = 1,
 			ChorusPosition = 30.3,
 		},
+		{
+			Name = "ATMOS",
+			Year = 2026,
+			MusicId = "rbxassetid://86828351054110",
+			PlaybackSpeed = 0.50,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+		{
+			Name = "HARD",
+			Year = 2023,
+			MusicId = "rbxassetid://117059932180934",
+			PlaybackSpeed = 0.81,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -62,7 +78,7 @@ return {
 			Year = 2026,
 			Colour = "E4EDC0",
 			Cover = "rbxassetid://121222320246119",
-			Songs = {},
+			Songs = { "ATMOS" },
 			Members = { "ONEW", "KEY", "MINHO", "TAEMIN" },
 			Art = {
 				["ONEW"] = "rbxassetid://89190063905573",
@@ -77,7 +93,7 @@ return {
 			Year = 2023,
 			Colour = "B6C0F6",
 			Cover = "rbxassetid://91045304258825",
-			Songs = {},
+			Songs = { "HARD" },
 			Members = { "KEY", "MINHO", "ONEW", "TAEMIN" },
 			Art = {
 				["KEY"] = "rbxassetid://113446864749437",

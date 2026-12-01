@@ -998,7 +998,8 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 	tintSerial(footSerial, key)
 
 	-- the level stars (in place of the Level chip and the halo)
-	local level = Albums.Level(copies) or "Normal"
+	-- (a One of One is the only copy and never levels up: it shows all three, filled)
+	local level = if key == "oneofone" then "Rainbow" else Albums.Level(copies) or "Normal"
 	local colours = STARS[level] or STARS.Normal
 	for i = 1, 3 do
 		local star = outer.Stars:FindFirstChild("Star" .. i)
@@ -1009,8 +1010,7 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 			star.Shadow.ImageTransparency = if colour then 0 else 0.75
 		end
 	end
-	-- (a One of One is the only copy: it never levels up, so no stars)
-	outer.Stars.Visible = key ~= "oneofone"
+	outer.Stars.Visible = true
 	for _, old in { face:FindFirstChild("Level"), root:FindFirstChild("Glow") } do
 		if old then
 			old.Visible = false

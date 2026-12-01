@@ -31,6 +31,8 @@
 --   SerialService.Record(cardId, serial, player)    the roll (AlbumService, after the pull is saved)
 --   SerialService.Transfer(cardId, serial, player)  a new owner (Engine/MarketService)
 --   SerialService.SetOwner(cardId, player)          a One of One's owner record moves (the Market)
+--   SerialService.Release(cardId, player) → boolean a One of One goes back to unclaimed (the
+--                                                   removecard command), only if it's theirs
 --   SerialService.History(cardId, serial) → { Rolled, Owners }? (yields; cached a minute)
 
 local DataStoreService = game:GetService("DataStoreService")
@@ -270,6 +272,36 @@ function SerialService.SetOwner(cardId: string, player: Player)
 	else
 		warn(`[SerialService] couldn't move the One of One {cardId} to {player.Name}: {err}`)
 	end
+end
+
+-- a One of One taken back from its owner (the removecard command): it's unclaimed again, so a
+-- pull or a gift can give it out. Only releases it if the record is this player's. (yields)
+function SerialService.Release(cardId: string, player: Player): boolean
+	local s = store(AlbumConstants.ONE_OF_ONE_STORE)
+	if not s then
+		return false
+	end
+	budget()
+	local released = false
+	local ok, err = pcall(s.UpdateAsync, s, Albums.StoreKey(cardId), function(old)
+		if type(old) == "table" and old.UserId == player.UserId then
+			released = true
+			return nil -- (UpdateAsync can't delete: RemoveAsync below)
+		end
+		return nil
+	end)
+	if ok and released then
+		ok, err = pcall(s.RemoveAsync, s, Albums.StoreKey(cardId))
+	end
+	if not ok then
+		warn(`[SerialService] couldn't release the One of One {cardId}: {err}`)
+		return false
+	end
+	if released then
+		claimed[cardId] = nil
+		owners[cardId] = nil
+	end
+	return released
 end
 
 -- who owns each of these One of One card ids: { [card id] = name } (unclaimed ones are left out).

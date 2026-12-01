@@ -109,6 +109,30 @@ return {
             TimePosition = 1,
             ChorusPosition = 29.5,
         },
+        {
+            Name = "Boompala",
+            Year = 2026,
+            MusicId = "rbxassetid://91319389063353",
+            PlaybackSpeed = 0.55,
+            TimePosition = 0, -- TODO: tune (Song Tuner)
+            ChorusPosition = 0,
+        },
+        {
+            Name = "Celebration",
+            Year = 2026,
+            MusicId = "rbxassetid://129615157854425",
+            PlaybackSpeed = 0.54,
+            TimePosition = 0, -- TODO: tune (Song Tuner)
+            ChorusPosition = 0,
+        },
+        {
+            Name = "SPAGHETTI",
+            Year = 2025,
+            MusicId = "rbxassetid://130381580771271",
+            PlaybackSpeed = 0.55,
+            TimePosition = 0, -- TODO: tune (Song Tuner)
+            ChorusPosition = 0,
+        },
     },
     -- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
     Albums = {
@@ -118,7 +142,7 @@ return {
             Year = 2026,
             Colour = "B4D7F8",
             Cover = "rbxassetid://90891673775062",
-            Songs = {}, -- (none of PUREFLOW pt.1's songs are in the game yet)
+            Songs = { "Boompala", "Celebration" }, -- (assumed from their 2026 release: check)
             Members = { "CHAEWON", "SAKURA", "YUNJIN", "KAZUHA", "EUNCHAE" },
             Art = { -- assets/Photocards/LE SSERAFIM/PUREFLOW/<member>
                 CHAEWON = "rbxassetid://78859491254765",
@@ -134,7 +158,7 @@ return {
             Year = 2025,
             Colour = "C5C0ED",
             Cover = "rbxassetid://115618579057770",
-            Songs = {},
+            Songs = { "SPAGHETTI" },
             Members = { "CHAEWON", "EUNCHAE", "KAZUHA", "SAKURA", "YUNJIN" },
             Art = {
                 ["CHAEWON"] = "rbxassetid://100210858174145",

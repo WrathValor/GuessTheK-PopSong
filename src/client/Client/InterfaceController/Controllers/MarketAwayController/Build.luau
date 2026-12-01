@@ -5,7 +5,7 @@
 -- Collect bar (coin + "12,240 to collect"), then SEE MY LISTINGS / COLLECT ALL.
 -- Run once in Edit (an existing one is replaced):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("MarketAwayController", true).Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 -- MarketAwayController finds everything by name.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

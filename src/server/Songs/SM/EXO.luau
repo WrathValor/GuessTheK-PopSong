@@ -153,7 +153,7 @@ return {
 			Year = 2016,
 			Colour = "D9DCE8",
 			Cover = "rbxassetid://138913652123717",
-			Songs = { "Monster" },
+			Songs = { "Monster", "Lotto" },
 			Members = { "XIUMIN", "SUHO", "LAY", "BAEKHYUN", "CHEN", "CHANYEOL", "D.O.", "KAI", "SEHUN" },
 			Art = {
 				["XIUMIN"] = "rbxassetid://86678363408399",

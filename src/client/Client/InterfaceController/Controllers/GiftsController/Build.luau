@@ -2,7 +2,7 @@
 -- Builds Interface.Frames.Gifts from design board "56 · Gifts inbox + send to anyone". Run once
 -- in Studio Edit mode (an existing one is replaced), then save the place:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.GiftsController.Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 -- One panel over a scrim:
 --   Panel.Header   the gift icon, GIFTS, "n waiting · gifts last 30 days", the Inbox / Send a gift
 --                  tabs, Close

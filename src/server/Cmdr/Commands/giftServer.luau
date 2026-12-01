@@ -3,6 +3,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local ServerScriptService = game:GetService("ServerScriptService")
 
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
+local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local GiftInbox = require(ServerScriptService.Engine.GiftInbox)
 
 local AMOUNTS = { Coins = true, Tickets = true }
@@ -24,11 +25,15 @@ local function nameFor(kind: string, item: string): string?
 	elseif kind == "Pass" then
 		local pass = ShopCatalog.GetPass(item)
 		return pass and pass.Name
+	elseif kind == "Card" then
+		local card = Albums.Card(item)
+		return card and `{card.Member.Name} · {card.Album.Artist} {card.Album.Name} · {card.Rarity.Name}`
 	end
 	return nil
 end
 
 return function(context, to, kind, item, note)
+	item = tostring(item) -- (an amount arrives as a number)
 	local userId = tonumber(to)
 	if not userId then
 		local ok, id = pcall(Players.GetUserIdFromNameAsync, Players, to)

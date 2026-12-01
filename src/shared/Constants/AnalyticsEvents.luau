@@ -72,6 +72,8 @@ AnalyticsEvents.Custom = {
 	BiasPicked = { Fields = { "Group", "How" } }, -- How First / Change
 	QuestBonusClaimed = {},
 	GroupRewardClaimed = {},
+	FanclubClaimed = {}, -- the Discord window's Fanclub reward paid (RewardsService); value: gen packs
+	FanclubNotVerified = {}, -- a CLAIM that Bloxlink said wasn't verified yet; value 1
 	-- Invite friends (Engine/ReferralService). How = LaunchData / Referred (Roblox's share link)
 	ReferralJoined = { Fields = { "How" } }, -- a new player came from an invite (logged for them)
 	ReferralPaid = {}, -- value: friends paid for at once (logged for the inviter)
@@ -98,7 +100,7 @@ AnalyticsEvents.Custom = {
 
 	-- [[ From the client ]]
 	ScreenOpened = { Fields = { "Screen" }, Client = true, Allowed = {
-		Screen = { "Shop", "Roll", "UGC", "Inventory", "Index", "Rewards", "News", "Settings", "Queue", "Results", "SaveStreak", "Tutorial", "Party", "Profile", "PlayerCard", "Invite", "Market" },
+		Screen = { "Shop", "Roll", "Inventory", "Index", "Rewards", "News", "Settings", "Queue", "Results", "SaveStreak", "Tutorial", "Party", "Profile", "PlayerCard", "Invite", "Market" },
 	} },
 	ShopTabOpened = { Fields = { "Tab" }, Client = true, Allowed = {
 		Tab = { "Featured", "Perks", "Bundles", "Looks", "Coins", "Codes" }, -- the sidebar quick-jump tabs
@@ -125,6 +127,9 @@ AnalyticsEvents.Custom = {
 	DailyLoginPopup = { Fields = { "From" }, Client = true, Allowed = {
 		From = { "Join" },
 	} },
+	-- the Discord window opened by itself for a player who could claim the Fanclub reward
+	-- (DiscordController); value: which time (1–3)
+	DiscordAsk = { Client = true },
 	GroupJoinPrompt = { Fields = { "Result" }, Client = true, Allowed = {
 		Result = { "Joined", "AlreadyMember", "Pending", "Cancelled", "Error" },
 	} },
@@ -132,12 +137,6 @@ AnalyticsEvents.Custom = {
 		Reason = { "NotLoaded", "PastEnd", "FetchFailed" },
 	} }, -- Song is checked against the library on the server
 	ClipLoadTime = { Fields = { "Song" }, Client = true }, -- value: seconds until the clip was ready
-	UGCPrompt = { Fields = { "Item", "Where" }, Client = true, Allowed = {
-		Where = { "Shop", "Reveal", "Results" },
-	} }, -- value: Robux price; Item is checked against the group's catalog on the server
-
-	-- [[ Group UGC (Robux, Engine/UGCService) ]]
-	UGCBought = { Fields = { "Item", "Kind" } }, -- value: Robux price
 }
 
 -- Coins + XP are the "currencies" in the Economy dashboard (TransactionType + Sku below), with

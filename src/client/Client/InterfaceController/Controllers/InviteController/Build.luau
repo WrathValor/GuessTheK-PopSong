@@ -10,7 +10,7 @@
 --   Interface.HUD.Buttons.Invite  the HUD button, right side under Settings (+ its CLAIM badge)
 -- Run once in Studio (existing ones are replaced):
 --   local B = require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.InviteController.Build)
---   B.Build(game.StarterGui.Interface.Frames); B.HUDButton(game.StarterGui.Interface.HUD)
+--   B.Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); B.HUDButton(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD)
 -- InviteController / InvitedController find everything by name.
 
 local ReferralConstants = require(game:GetService("ReplicatedStorage").Constants.ReferralConstants)

@@ -27,7 +27,7 @@
 -- ("Money 12b") with a Get VIP button that prompts the pass.
 -- Fills everything from ShopCatalog + the player's data;
 -- purchases are only requests, the server (ShopService, RewardsService for codes) checks and
--- applies them. The group's UGC is its own screen (UGCController). Open with Interface:Open("Shop", "Coins") to land on the coin bundles.
+-- applies them. Open with Interface:Open("Shop", "Coins") to land on the coin bundles.
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")

@@ -11,7 +11,16 @@ return {
 	Colour = "C9F2D6", -- card art + roll glow (pastel hex)
 	PackArt = "rbxassetid://70794969390188", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Status = "Active",
-	Songs = {},
+	Songs = {
+		{
+			Name = "Steady",
+			Year = 2024,
+			MusicId = "rbxassetid://97107355716783",
+			PlaybackSpeed = 0.47,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+	},
 	Albums = {
 		{
 			Id = "nctwish-steady",
@@ -19,7 +28,7 @@ return {
 			Year = 2024,
 			Colour = "F9B4C0",
 			Cover = "rbxassetid://92414869279907",
-			Songs = {}, -- (title track: Steady)
+			Songs = { "Steady" },
 			Members = { "SION", "RIKU", "YUSHI", "JAEHEE", "RYO", "SAKUYA" },
 			Art = {
 				["JAEHEE"] = "rbxassetid://98950629146115",

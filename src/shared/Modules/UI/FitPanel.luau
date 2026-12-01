@@ -3,7 +3,7 @@
 -- a lot there, so the panel (and its shadow) is scaled up by as much as MAX while it still fits
 -- on screen and clears the Roblox topbar buttons. Reads the canvas's real scale and centre
 -- (Interface's AutoScale drops it below the topbar on phones). Desktop-sized screens stay at 1.
--- Used by the Shop, Song Roll and UGC screens.
+-- Used by the Shop and Song Roll screens.
 --   FitPanel.Watch(frame, janitor)   -- fit now, and again whenever AutoScale moves the canvas
 
 local GuiService = game:GetService("GuiService")

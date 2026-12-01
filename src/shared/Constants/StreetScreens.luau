@@ -29,7 +29,4 @@ StreetScreens.COMEBACK_MIN = 3 -- an ENCORE comeback counts if the winner was at
 -- card roll ticker on the gacha machine: the last few Gold / Rainbow pulls on the server
 StreetScreens.PULLS = 6
 
--- the merch pop-up's featured UGC item changes this often
-StreetScreens.MERCH_SECONDS = 7 * 24 * 60 * 60
-
 return table.freeze(StreetScreens)

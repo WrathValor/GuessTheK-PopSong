@@ -1,8 +1,8 @@
 --| HUD: v3 layout
--- Reworks the lobby HUD (StarterGui.Interface.HUD) into design board "54 · HUD v3": run once in
+-- Reworks the lobby HUD (ReplicatedStorage.Assets.ClientGui.Interface.HUD) into design board "54 · HUD v3": run once in
 -- Studio Edit mode from the command bar, then save the place:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.HUDController.BuildV3
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Apply(game.StarterGui.Interface.HUD); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Apply(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD); c:Destroy()
 -- Safe to run again (it rebuilds what it made). The pieces it replaces (Wins, Coins + wallet,
 -- Season, the Binder card, Bias, Event, UGC, the old Profile button, Menu.Tiles) move to
 -- ServerStorage.OldHUD, so nothing is lost. Quick Play and the level bar keep their looks: only
@@ -439,7 +439,7 @@ end
 -- event's packs (packs, not currencies) or the retired card upgrades. Every number has a 3 px ink stroke. HUDController shows each only while you have one, keeps Left and
 -- Right against the coins and widens the band to fit (its ends still fade). Safe to run again:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.HUDController.BuildV3
---   local c = m:Clone(); c.Parent = m.Parent; require(c).MenuCurrencies(game.StarterGui.Interface.HUD); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).MenuCurrencies(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD); c:Destroy()
 local LEFT = { Tickets = true }
 local SKIP = { Coins = true, Upgrades = true, GenPacks = true, EventPacks = true }
 

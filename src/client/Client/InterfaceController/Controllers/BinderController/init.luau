@@ -214,22 +214,94 @@ local function dateOf(cardId: string): number?
 	return if at and at > 0 then at else nil
 end
 
--- (owned card ids, all card ids) of one album
+-- (owned card ids, all card ids) of one album. (On a Photocards page that also holds gifted
+-- Exclusive cards, see shownAlbums, each member reads its own album, and a gifted card counts
+-- only once owned.)
 local function albumCount(album, owned: { [string]: number }): (number, number)
-	local have = 0
+	local have, total = 0, 0
 	for _, member in album.Members do
+		local a = member.FromAlbum or album.Real or album
 		for _, rarity in RARITIES do
-			if (owned[Albums.CardId(album.Id, member.Key, rarity.Key)] or 0) > 0 then
+			local mine = (owned[Albums.CardId(a.Id, member.Key, rarity.Key)] or 0) > 0
+			if mine then
 				have += 1
+			end
+			if mine or not member.FromAlbum then
+				total += 1
 			end
 		end
 	end
-	return have, #album.Members * #RARITIES
+	return have, total
+end
+
+-- a group's albums as the binder shows them: PullAlbums, but its Photocards (a Specials album:
+-- Modules/Library/Albums) only once you own one of them. Exclusive cards you were given (a One
+-- of One gift: Albums.Exclusives) go on the Photocards page too, under their member's bar, so
+-- the tab shows for them even when the group has no pullable photocards: then the page is a
+-- stand-in album (Synthetic) whose Members carry FromAlbum (their real album) and Real is the
+-- group's Specials album, if any.
+local function shownAlbums(artist: string, ownedArg: { [string]: number }?): { Albums.Album }
+	local owned: { [string]: number } = ownedArg or cards()
+	local gifted = {}
+	for _, ex in Albums.Exclusives(artist) do
+		for _, member in ex.Members do
+			for _, rarity in RARITIES do
+				if (owned[Albums.CardId(ex.Id, member.Key, rarity.Key)] or 0) > 0 then
+					local copy = table.clone(member)
+					copy.FromAlbum = ex
+					copy.Base = member.Base or member.Key
+					table.insert(gifted, copy)
+					break
+				end
+			end
+		end
+	end
+	local out, placed = {}, false
+	local function page(specials: any?): any
+		if #gifted == 0 then
+			return specials
+		end
+		local members = {}
+		for _, m in (if specials then specials.Members else {}) do
+			table.insert(members, m)
+		end
+		for _, m in gifted do
+			table.insert(members, m)
+		end
+		local first = gifted[1].FromAlbum
+		return {
+			Id = if specials then specials.Id else `photocards|{artist}`,
+			Name = if specials then specials.Name else "Photocards",
+			Year = if specials then specials.Year else first.Year,
+			Colour = if specials then specials.Colour else first.Colour,
+			Artist = artist,
+			Specials = true,
+			Synthetic = true,
+			Real = specials,
+			Members = members,
+			Songs = {},
+		}
+	end
+	for _, album in Albums.PullAlbums(artist) do
+		if album.Specials then
+			placed = true
+			if albumCount(album, owned) == 0 and #gifted == 0 then
+				continue
+			end
+			table.insert(out, page(album))
+			continue
+		end
+		table.insert(out, album)
+	end
+	if not placed and #gifted > 0 then
+		table.insert(out, page(nil))
+	end
+	return out
 end
 
 local function groupCount(artist: string, owned: { [string]: number }): (number, number)
 	local have, total = 0, 0
-	for _, album in Albums.PullAlbums(artist) do
+	for _, album in shownAlbums(artist, owned) do
 		local h, t = albumCount(album, owned)
 		have += h
 		total += t
@@ -475,6 +547,9 @@ function BinderController.new()
 	-- built once and reused (making UI is the slow part: every new label also goes through FitText)
 	self._groupRows = {} -- artist → group row
 	self._rowPool = {} -- member rows, in order
+	self._headPool = {} -- Photocards member bars, in order
+	self._heads = {} -- member key → bar (the page's Photocards bars)
+	self._openSpecial = {} -- Photocards album id → the open member's key (false: none open)
 	self._tiles = {} -- All cards tiles, in order
 	self._stats = nil -- artist → { owned, total }, until the cards change
 	self._allDirty = true -- All cards needs refilling
@@ -748,7 +823,7 @@ function BinderController:_fillList()
 		row.LayoutOrder = i
 		local on = artist == self:_shownGroup() and self._mode == "Group"
 		local b = row.Button
-		local albumCountN = #Albums.PullAlbums(artist)
+		local albumCountN = #shownAlbums(artist)
 		local label = escape(artist)
 		if on and albumCountN > 1 and self._tab == "Binder" then
 			label ..= ` · {albumCountN} albums`
@@ -831,7 +906,7 @@ end
 
 function BinderController:_pickGroup(artist: string, albumId: string?)
 	self._album = 1
-	local albums = Albums.PullAlbums(artist)
+	local albums = shownAlbums(artist)
 	for i, album in albums do
 		if album.Id == albumId then
 			self._album = i
@@ -873,12 +948,12 @@ end
 function BinderController:_fillPage()
 	local p = self._frame.Binder.Page
 	local artist = self._group
-	local albums = artist and Albums.PullAlbums(artist) or {}
+	local owned = cards()
+	local albums = artist and (if eventFor(artist) then Albums.PullAlbums(artist) else shownAlbums(artist, owned)) or {}
 	local album = albums[self._album] or albums[1]
 	if not album then
 		return
 	end
-	local owned = cards()
 	local b = bias()
 
 	-- the header band
@@ -932,8 +1007,11 @@ function BinderController:_fillPage()
 	end
 	local drop = if ended then 28 else 0
 	p.Columns.Position = UDim2.fromOffset(p.Columns.Position.X.Offset, 126 + drop)
-	p.Rows.Position = UDim2.fromOffset(0, 140 + drop)
-	p.Rows.Size = UDim2.fromOffset(p.Rows.Size.X.Offset, p.Size.Y.Offset - 144 - drop)
+	-- (a Photocards page has no top columns: the open member's bar carries them, design "Specials C")
+	p.Columns.Visible = not album.Specials
+	local top = if album.Specials then 122 else 140 + drop
+	p.Rows.Position = UDim2.fromOffset(0, top)
+	p.Rows.Size = UDim2.fromOffset(p.Rows.Size.X.Offset, p.Size.Y.Offset - top - 4)
 	-- the people on the page: a group's album's members, or (an event set) every act's people at
 	-- once, narrowed by the filter chips in the tab row (self._eventFilter: act album ids, or
 	-- "Missing" / "Owned"; empty = All)
@@ -967,6 +1045,52 @@ function BinderController:_fillPage()
 				table.insert(entries, { Album = a, Member = member })
 			end
 		end
+	elseif album.Specials then
+		-- a group's Photocards (design board "Specials C"): a folding bar per member, and the open
+		-- one's cards as rows under it ("NO. 1", "NO. 2" …). One member open at a time.
+		local people, byBase = {}, {}
+		for _, member in album.Members do
+			local base = member.Base or member.Key
+			if not byBase[base] then
+				byBase[base] = { Head = true, Album = album, Base = base, Name = member.Person, Cards = {} }
+				table.insert(people, byBase[base])
+			end
+			table.insert(byBase[base].Cards, member)
+		end
+		local function realOf(member): any
+			return member.FromAlbum or album.Real or album
+		end
+		local open = self._openSpecial[album.Id]
+		if open == nil then
+			-- (opens on your bias, else the first member you have one of)
+			local _, biasKey = Albums.BiasParts(b)
+			for _, person in people do
+				if person.Base == biasKey then
+					open = person.Base
+				end
+			end
+			if open == nil then
+				for _, person in people do
+					for _, member in person.Cards do
+						for _, rarity in RARITIES do
+							if open == nil and (owned[Albums.CardId(realOf(member).Id, member.Key, rarity.Key)] or 0) > 0 then
+								open = person.Base
+							end
+						end
+					end
+				end
+			end
+			self._openSpecial[album.Id] = open or false
+		end
+		for _, person in people do
+			person.Open = person.Base == open
+			table.insert(entries, person)
+			if person.Open then
+				for _, member in person.Cards do
+					table.insert(entries, { Album = realOf(member), Member = member, Gifted = member.FromAlbum ~= nil })
+				end
+			end
+		end
 	else
 		for _, member in album.Members do
 			table.insert(entries, { Album = album, Member = member })
@@ -974,20 +1098,24 @@ function BinderController:_fillPage()
 	end
 
 	-- the header's count: the album's, or the whole set's
-	local have, total, complete, bonus = 0, 0, true, 0
+	local have, total, complete, bonus, sets = 0, 0, true, 0, 0
 	for _, a in (if event then albums else { album }) do
 		local h, t = albumCount(a, owned)
 		have += h
 		total += t
-		if not Albums.Complete(owned, a) then
+		local set = if a.Synthetic then a.Real else a -- (gifted cards are in no set)
+		if set then
+			sets += 1
+		end
+		if set and not Albums.Complete(owned, set) then
 			complete = false
-			bonus += Albums.SetBonus(a)
+			bonus += Albums.SetBonus(set)
 		end
 	end
 	head.Progress.Count.Text = `{have} / {total} cards`
 	-- the one-time set bonus (every member owned, any rarity: Engine/BinderService); an event set
 	-- adds up its acts' bonuses still to earn
-	head.Progress.Rate.Amount.Text = if complete then "Set complete" else `+{fmt(bonus)} set bonus`
+	head.Progress.Rate.Amount.Text = if sets == 0 then "Gifts" elseif complete then "Set complete" else `+{fmt(bonus)} set bonus`
 	-- the bonus is a fixed box (≤ 118 wide) and the count gets the rest, both in design px
 	local progress = head.Progress
 	local amountW = designBox(progress.Rate.Amount, 118)
@@ -1089,7 +1217,9 @@ function BinderController:_fillPage()
 	-- the member rows: reused from a pool (a slot reads its card id from its "Card" attribute)
 	local rows = p.Rows
 	local shownKey = album.Id
-	if event then
+	if album.Specials then
+		shownKey = `{album.Id}|{#album.Members}|{self._openSpecial[album.Id]}`
+	elseif event then
 		local keys = {}
 		for _, e in entries do
 			table.insert(keys, e.Album.Id .. ":" .. e.Member.Key)
@@ -1099,8 +1229,33 @@ function BinderController:_fillPage()
 	if self._shownAlbum ~= shownKey then
 		self._shownAlbum = shownKey
 		self._rows = {}
+		self._heads = {}
+		local n, heads = 0, 0
 		for i, e in entries do
-			local row = self._rowPool[i]
+			if e.Head then
+				heads += 1
+				local head = self._headPool[heads]
+				if not head then
+					head = rows.MemberHead:Clone()
+					head.Name = "Head"
+					head.Activated:Connect(function()
+						local id, base = head:GetAttribute("Album"), head:GetAttribute("Base")
+						Sounds.Play("Click")
+						self._openSpecial[id] = if self._openSpecial[id] == base then false else base
+						self:_fillPage()
+					end)
+					head.Parent = rows
+					self._headPool[heads] = head
+				end
+				head.LayoutOrder = i * 2
+				head:SetAttribute("Album", e.Album.Id)
+				head:SetAttribute("Base", e.Base)
+				head.Visible = true
+				self._heads[e.Base] = head
+				continue
+			end
+			n += 1
+			local row = self._rowPool[n]
 			if not row then
 				row = rows.Template:Clone()
 				row.Name = "Member"
@@ -1118,9 +1273,9 @@ function BinderController:_fillPage()
 					end
 				end
 				row.Parent = rows
-				self._rowPool[i] = row
+				self._rowPool[n] = row
 			end
-			row.LayoutOrder = i
+			row.LayoutOrder = i * 2
 			for k, rarity in RARITIES do
 				local slot = row:FindFirstChild("Slot" .. k)
 				if slot then
@@ -1130,8 +1285,22 @@ function BinderController:_fillPage()
 			row.Visible = true
 			self._rows[e.Album.Id .. ":" .. e.Member.Key] = row
 		end
-		for i = #entries + 1, #self._rowPool do
+		for i = n + 1, #self._rowPool do
 			self._rowPool[i].Visible = false
+		end
+		for i = heads + 1, #self._headPool do
+			self._headPool[i].Visible = false
+		end
+		-- the open member's rarity columns, just under their bar
+		local cols = rows:FindFirstChild("MemberColumns")
+		if cols then
+			cols.Visible = false
+			for i, e in entries do
+				if e.Head and e.Open then
+					cols.LayoutOrder = i * 2 + 1
+					cols.Visible = true
+				end
+			end
 		end
 		rows.CanvasPosition = Vector2.zero
 	end
@@ -1142,15 +1311,44 @@ function BinderController:_fillPage()
 	end
 	local asked = {}
 	for _, e in entries do
+		if e.Head then
+			-- a Photocards member's bar: their cards owned of all, open or folded
+			local head = self._heads[e.Base]
+			local h = 0
+			local t = 0
+			for _, member in e.Cards do
+				local a = member.FromAlbum or e.Album.Real or e.Album
+				for _, rarity in RARITIES do
+					local mine = (owned[Albums.CardId(a.Id, member.Key, rarity.Key)] or 0) > 0
+					if mine then
+						h += 1
+					end
+					if mine or not member.FromAlbum then
+						t += 1 -- (a gifted card counts once it's yours)
+					end
+				end
+			end
+			local bar = head.Bar
+			local isBias = biasArtist == artist and biasMember == e.Base
+			bar.Member.Text = escape(string.upper(e.Name)) .. (if isBias then ` <font color="#FF5A4E" size="13">♥</font>` else "")
+			bar.Count.Text = `{#e.Cards} photocard{if #e.Cards == 1 then "" else "s"}`
+			bar.Have.Text = `{h} / {t}`
+			bar.Track.Fill.Size = UDim2.fromScale(h / math.max(t, 1), 1)
+			bar.BackgroundColor3 = if e.Open then YELLOW else WHITE
+			bar.Chevron.Rotation = if e.Open then 90 else 0 -- (right when folded, down when open)
+			head.Shadow.Visible = e.Open
+			continue
+		end
 		local a, member = e.Album, e.Member
 		local row = self._rows[a.Id .. ":" .. member.Key]
 		if not row then
 			continue
 		end
 		local owners = self._owners[a.Id]
-		local isBias = biasArtist == artist and biasMember == member.Key
-		row.Member.Text = escape(string.upper(member.Name)) .. (if isBias then ` <font color="#FF5A4E" size="14">♥</font>` else "")
-		row.Bias.Visible = isBias
+		local isBias = biasArtist == artist and biasMember == (member.Base or member.Key)
+		-- (a Photocards card is numbered under its member's bar, which carries the bias heart)
+		row.Member.Text = if e.Gifted then escape(string.upper(a.Name)) elseif a.Specials then `No. {member.Version or 1}` else escape(string.upper(member.Name)) .. (if isBias then ` <font color="#FF5A4E" size="14">♥</font>` else "")
+		row.Bias.Visible = isBias and not a.Specials and not e.Gifted
 		row.Bias.Text = `BIAS · {AlbumConstants.BIAS_PULL_WEIGHT}× PULLS`
 		local mine = 0
 		for k, rarity in RARITIES do
@@ -1160,6 +1358,8 @@ function BinderController:_fillPage()
 			end
 			local id = Albums.CardId(a.Id, member.Key, rarity.Key)
 			local copies = owned[id] or 0
+			-- (a gifted card's row shows only the rarities you were given: there's nothing to find)
+			slot.Visible = copies > 0 or not e.Gifted
 			local unique = slot:FindFirstChild("Unique")
 			if copies > 0 then
 				mine += 1
@@ -1189,7 +1389,7 @@ function BinderController:_fillPage()
 		end
 		-- (in an event set, a group's member says which act: "MIYEON & MINNIE · 1 / 7")
 		local act = if event and #a.Members > 1 then `{string.upper(a.Artist)} · ` else ""
-		row.Count.Text = `{act}{mine} / {#RARITIES} cards`
+		row.Count.Text = if e.Gifted then "GIFT" elseif a.Specials then `{mine} / {#RARITIES}` else `{act}{mine} / {#RARITIES} cards`
 		if not asked[a.Id] then
 			asked[a.Id] = true
 			self:_askOwners(a.Id)
@@ -1558,8 +1758,10 @@ function BinderController:_fillPreview()
 	levels.Gold.Text = `Gold · {goldAt}`
 	levels.Rainbow.Text = if copies < rainbowAt then `Rainbow · {rainbowAt} ({rainbowAt - copies} more)` else `Rainbow · {rainbowAt}`
 
-	-- earnings: the rarity's rate × level (× bias)
-	local earn = Albums.EarnPerHour(id, copies, b)
+	-- earnings: the rarity's rate × level (× bias) × your boosts (the pin pass, Payout upgrades),
+	-- the same as the pins row and the header count it
+	local boosts = boost()
+	local earn = Albums.EarnPerHour(id, copies, b) * boosts
 	col.Earns.Value.Amount.Text = `{rateText(earn)} an hour`
 	col.Earns.Title.Text = if table.find(pins(), id) then "Earning (pinned)" else "Earns when pinned"
 	local why = {}
@@ -1568,6 +1770,11 @@ function BinderController:_fillPreview()
 	end
 	if isBias then
 		table.insert(why, `bias {AlbumConstants.BIAS_EARN}`)
+	end
+	if boosts ~= 1 then
+		-- (two decimals: a Payout level adds 2%, so "2.04", not a rounded "2.0")
+		local text = if boosts % 1 == 0 then tostring(boosts) else (string.format("%.2f", boosts):gsub("0$", ""))
+		table.insert(why, `boosts {text}`)
 	end
 	col.Earns.Value.Why.Visible = #why > 0
 	col.Earns.Value.Why.Text = `({rateText(rarity.Earn)} × {table.concat(why, " × ")})`
@@ -1611,7 +1818,8 @@ function BinderController:_fillPreview()
 	end
 	local sellNote
 	if not price then
-		sellNote = `A {rarity.Name} can't be sold. It's the only one in the game.`
+		local gift = info and info.Album.Exclusive
+		sellNote = if gift then "A gift-only card: it can't be sold or traded." else `A {rarity.Name} can't be sold to the game. It's the only one in the game: list it on the Market instead.`
 	elseif not numbered then
 		sellNote = if copies > 1 then `Selling gives up 1 of your {copies} copies.` else "Selling gives up your only copy."
 	elseif pending > 0 then
@@ -1749,7 +1957,8 @@ function BinderController:_showSwap()
 	local sheet = self._frame.Detail.Window.Panel.Swap
 	local owned = cards()
 	local b = bias()
-	local mine = Albums.EarnPerHour(id, owned[id] or 1, b)
+	local boosts = boost() -- (the same boosted rates as the pins row)
+	local mine = Albums.EarnPerHour(id, owned[id] or 1, b) * boosts
 	sheet.Gain.Text = `{info.Member.Name} earns +{rateText(mine)}/hr`
 	local list = pins()
 	local slots = Albums.PinSlots(lv())
@@ -1757,7 +1966,7 @@ function BinderController:_showSwap()
 	for i = 1, slots do
 		local pinId = list[i]
 		if pinId then
-			local r = Albums.EarnPerHour(pinId, owned[pinId] or 0, b)
+			local r = Albums.EarnPerHour(pinId, owned[pinId] or 0, b) * boosts
 			if r < weakestRate then
 				weakest, weakestRate = i, r
 			end
@@ -1773,7 +1982,7 @@ function BinderController:_showSwap()
 		local pinInfo = pinId and Albums.Card(pinId)
 		if i <= slots and pinInfo then
 			local copies = owned[pinId] or 0
-			local r = Albums.EarnPerHour(pinId, copies, b)
+			local r = Albums.EarnPerHour(pinId, copies, b) * boosts
 			fillSlot(holder.Card, pinId, math.max(copies, 1), false)
 			holder.Empty.Visible = false
 			item.Member.Text = string.upper(pinInfo.Member.Name)
@@ -1877,7 +2086,7 @@ function BinderController:_onBinder(packet)
 		if packet.Action == "Pin" then
 			Sounds.Play("Pin")
 			local info = Albums.Card(packet.Card)
-			local earn = Albums.EarnPerHour(packet.Card, cards()[packet.Card] or 0, bias())
+			local earn = Albums.EarnPerHour(packet.Card, cards()[packet.Card] or 0, bias()) * boost()
 			self:_toast(`Pinned {info and info.Member.Name or "it"}: +{rateText(earn)} coins an hour`)
 		else
 			Sounds.Play("Unpin")
@@ -1958,7 +2167,7 @@ function BinderController:Initialize(interface)
 
 	-- every built button but the templates (their clones are hooked as they're made)
 	for _, b in f:GetDescendants() do
-		if b:IsA("GuiButton") and not b:FindFirstAncestor("Template") and b.Name ~= "Template" and b.Name ~= "Scrim" then
+		if b:IsA("GuiButton") and not b:FindFirstAncestor("Template") and b.Name ~= "Template" and b.Name ~= "Scrim" and b.Name ~= "MemberHead" then
 			ButtonScale.Apply(b)
 		end
 	end
@@ -2198,7 +2407,7 @@ function BinderController:Activate(opts: any?)
 	if group then
 		self._group = group
 		self._album = 1
-		for i, album in Albums.PullAlbums(group) do
+		for i, album in shownAlbums(group) do
 			if album.Id == opts.Album then
 				self._album = i
 			end

@@ -125,5 +125,20 @@ return {
 				["IU"] = "rbxassetid://129966933081833",
 			},
 		},
+		{
+			Id = "iu-lilac",
+			Name = "LILAC",
+			Year = 2021,
+			Colour = "D7C4FF",
+			Cover = "rbxassetid://89854645638893",
+			Songs = { "LILAC", "Celebrity" },
+			Members = { "IU" },
+			Art = {
+				["IU"] = "rbxassetid://99660033684340",
+				["IU 2"] = "rbxassetid://107998022678781",
+				["IU 3"] = "rbxassetid://71487355164560",
+			},
+			Versions = 5,
+		},
 	},
 }

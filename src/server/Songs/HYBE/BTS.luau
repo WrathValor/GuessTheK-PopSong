@@ -164,6 +164,22 @@ return {
 			TimePosition = 1,
 			ChorusPosition = 96,
 		},
+		{
+			Name = "SWIM",
+			Year = 2026,
+			MusicId = "rbxassetid://137968770726791",
+			PlaybackSpeed = 0.43,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+		{
+			Name = "HOOLIGAN",
+			Year = 2026,
+			MusicId = "rbxassetid://78331474114032",
+			PlaybackSpeed = 0.53,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -191,7 +207,7 @@ return {
 			Year = 2026,
 			Colour = "F2BAC4",
 			Cover = "rbxassetid://97370816480960",
-			Songs = {},
+			Songs = { "SWIM", "HOOLIGAN" },
 			Members = { "J-HOPE", "JIMIN", "JIN", "JUNGKOOK", "RM", "SUGA", "V" },
 			Art = {
 				["J-HOPE"] = "rbxassetid://85216565852991",
@@ -209,7 +225,7 @@ return {
 			Year = 2020,
 			Colour = "F3C2C8",
 			Cover = "rbxassetid://137527559110973",
-			Songs = { "Black Swan" },
+			Songs = { "Black Swan", "Boy With Luv", "Mikrokosmos" },
 			Members = { "J-HOPE", "JIMIN", "JIN", "JUNGKOOK", "RM", "SUGA", "V" },
 			Art = {
 				["J-HOPE"] = "rbxassetid://82195623023997",

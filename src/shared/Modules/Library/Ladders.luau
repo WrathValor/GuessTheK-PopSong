@@ -143,9 +143,10 @@ local function members(): { [string]: { string } }
 				out[artist] = out[artist] or {}
 				seen[artist] = seen[artist] or {}
 				for _, member in album.Members do
-					if not seen[artist][member.Key] then
-						seen[artist][member.Key] = true
-						table.insert(out[artist], member.Key)
+					local key = member.Base or member.Key -- (a Specials card counts as its person)
+					if not seen[artist][key] then
+						seen[artist][key] = true
+						table.insert(out[artist], key)
 					end
 				end
 			end
@@ -164,7 +165,8 @@ local function cardStats(cards: { [string]: number }, artist: string): ({ [strin
 			if info and info.Album.Artist == artist then
 				count += 1
 				local rank = Albums.RarityRank(info.Rarity.Key)
-				best[info.Member.Key] = math.max(best[info.Member.Key] or 0, rank)
+				local key = info.Member.Base or info.Member.Key
+				best[key] = math.max(best[key] or 0, rank)
 			end
 		end
 	end

@@ -2,7 +2,7 @@
 -- Builds Interface.Frames.Binder: the K-POPPED! binder, full screen (design board "27 · Binder ·
 -- full screen (one group a page)"). Run once in Studio Edit mode from the command bar, then save
 -- the place:
---   require(game.StarterPlayer.StarterPlayerScripts.Client.InterfaceController.Controllers.BinderController.Build).Build(game.StarterGui.Interface.Frames)
+--   require(game.StarterPlayer.StarterPlayerScripts.Client.InterfaceController.Controllers.BinderController.Build).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- Safe to run again: it replaces the old frame.
 -- BinderController finds everything by name and fills lists by cloning the hidden templates.
 --
@@ -1003,7 +1003,7 @@ end
 --   Page.Ended        the dark "this event is over" ribbon under the header
 --   Detail…Info.Chips.Event   the card detail's event chip, next to its rarity
 --   every slot's Empty.Lock (the row template's): a card that can't be got any more
---   Build.EventBits(game.StarterGui.Interface.Frames.Binder)
+--   Build.EventBits(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
 local SNOWFLAKE = "rbxassetid://76169455721527" -- assets/ui/Events/Snowflake.png
 function Build.EventBits(binder: Instance)
 	local scroll = binder.Binder.Groups.List
@@ -1094,7 +1094,7 @@ end
 -- The Snowflakes your pinned event cards have earned (LiveEvents Binder): a small pill above
 -- COLLECT ("EventCollect": Icon + Amount), shown by BinderController while there's any to
 -- collect; COLLECT pays it with the coins. Edit mode:
---   Build.EventCollect(game.StarterGui.Interface.Frames.Binder)
+--   Build.EventCollect(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
 function Build.EventCollect(binder: Instance)
 	local old = binder:FindFirstChild("EventCollect")
 	if old then
@@ -1114,7 +1114,7 @@ end
 -- My Pins' rate line (Pins.Rate: Icon + Amount, then EventIcon + EventAmount) and the card
 -- detail's Earns row (Value: Icon, Amount, Why, then EventGap, EventIcon, EventAmount).
 -- BinderController shows them only for the live event's cards. Edit mode:
---   Build.EventEarnBits(game.StarterGui.Interface.Frames.Binder)
+--   Build.EventEarnBits(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
 function Build.EventEarnBits(binder: Instance)
 	local function add(row: Instance, start: number, iconSize: number)
 		for _, n in { "EventGap", "EventIcon", "EventAmount" } do
@@ -1144,7 +1144,7 @@ end
 
 -- The pin on pinned cards in All cards (the grid's Template: Pin, top right of the card, like
 -- the group pages and My Pins). Edit mode:
---   Build.AllPin(game.StarterGui.Interface.Frames.Binder)
+--   Build.AllPin(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
 function Build.AllPin(binder: Instance)
 	local template = binder.All.Page.Grid.Template
 	local old = template:FindFirstChild("Pin")
@@ -1158,7 +1158,7 @@ end
 -- The card detail's rarity chip, dressed up for a One of One: a spinning rainbow rim on its
 -- outline (UIStroke.Rim) and a gold light sweeping over the night-ink chip (Shine, a white
 -- band under a gradient), both off until BinderController turns them on. Edit mode:
---   Build.OneOfOneChip(game.StarterGui.Interface.Frames.Binder)
+--   Build.OneOfOneChip(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
 function Build.OneOfOneChip(binder: Instance)
 	local chip = binder.Detail.Window.Panel.Info.Chips.Rarity
 	local outline = chip:FindFirstChildOfClass("UIStroke")
@@ -1177,6 +1177,49 @@ function Build.OneOfOneChip(binder: Instance)
 	local shine = new("Frame", { Name = "Shine", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C("FFF1B8"), BorderSizePixel = 0, Visible = false, ZIndex = chip.ZIndex }, chip)
 	corner(shine, 6)
 	new("UIGradient", { Name = "Band", Rotation = 20, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.42, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(0.58, 1), NumberSequenceKeypoint.new(1, 1) }) }, shine)
+end
+
+-- A Photocards page's member bar (design board "Specials C · collapsible member sections"): the
+-- Rows' MemberHead, cloned per member by BinderController. Tap to open that member's cards under
+-- it (Bar turns yellow, Shadow shows, Chevron turns down), with the rarity columns (the Rows'
+-- MemberColumns, one, moved under the open bar) heading them. Edit mode:
+--   Build.MemberHead(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
+function Build.MemberHead(binder: Instance)
+	local rows = binder.Binder.Page.Rows
+	for _, name in { "MemberHead", "MemberColumns" } do
+		local old = rows:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	local w = PAGE_W - 54
+	local head = new("TextButton", { Name = "MemberHead", Size = UDim2.fromOffset(PAGE_W - 10, 52), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false }, rows)
+	local shadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(24, 10), Size = UDim2.fromOffset(w + 1, 41), BackgroundColor3 = INK, Visible = false }, head)
+	corner(shadow, 11)
+	local bar = new("Frame", { Name = "Bar", Position = UDim2.fromOffset(20, 6), Size = UDim2.fromOffset(w, 40), BackgroundColor3 = WHITE }, head)
+	corner(bar, 11)
+	stroke(bar, 2.5)
+	-- the chevron: two short strokes, pointing right (the controller turns it down when open)
+	local chevron = new("Frame", { Name = "Chevron", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(20, 20), Size = UDim2.fromOffset(12, 12), BackgroundTransparency = 1 }, bar)
+	for i, r in { 45, -45 } do
+		local leg = new("Frame", { Name = "Leg" .. i, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(6, if i == 1 then 3.5 else 8.5), Size = UDim2.fromOffset(8, 2.6), Rotation = r, BackgroundColor3 = INK, BorderSizePixel = 0 }, chevron)
+		corner(leg, 2)
+	end
+	local name = text(bar, "Member", { Position = UDim2.fromOffset(38, 0), Size = UDim2.fromOffset(170, 40), FontFace = HEAD, TextSize = 15, Text = "MINA", RichText = true, TextTruncate = Enum.TextTruncate.AtEnd })
+	new("UITextSizeConstraint", { MaxTextSize = 15, MinTextSize = 10 }, name)
+	text(bar, "Count", { Position = UDim2.fromOffset(214, 0), Size = UDim2.fromOffset(160, 40), TextSize = 13, TextColor3 = MUTED, Text = "14 photocards" })
+	text(bar, "Have", { Position = UDim2.fromOffset(w - 14 - 120 - 12 - 90, 0), Size = UDim2.fromOffset(90, 40), TextSize = 13, Text = "9 / 98", TextXAlignment = Enum.TextXAlignment.Right })
+	local track = new("Frame", { Name = "Track", Position = UDim2.fromOffset(w - 14 - 120, 16), Size = UDim2.fromOffset(120, 8), BackgroundColor3 = INK, BackgroundTransparency = 0.88, BorderSizePixel = 0 }, bar)
+	corner(track, 4)
+	local fill = new("Frame", { Name = "Fill", Size = UDim2.fromScale(0.1, 1), BackgroundColor3 = INK, BorderSizePixel = 0 }, track)
+	corner(fill, 4)
+
+	-- the open member's rarity columns (the page's own Columns hide on a Photocards page)
+	local cols = new("Frame", { Name = "MemberColumns", Size = UDim2.fromOffset(PAGE_W - 10, 26), BackgroundTransparency = 1, Visible = false }, rows)
+	local page = binder.Binder.Page.Columns:Clone()
+	page.Name = "Columns"
+	page.Position = UDim2.fromOffset(SLOT_X - 22, 6)
+	page.Parent = cols
 end
 
 function Build.Build(frames: Instance): Frame
@@ -1200,6 +1243,7 @@ function Build.Build(frames: Instance): Frame
 	Build.EventEarnBits(root)
 	Build.AllPin(root)
 	Build.OneOfOneChip(root)
+	Build.MemberHead(root)
 	return root
 end
 

@@ -52,7 +52,7 @@ local function decodeGradient(keys): ColorSequence?
 	return ColorSequence.new(points)
 end
 
-local ALBUM_FIELDS = { "Id", "Name", "Year", "Colour", "Songs", "Members", "Keys", "Versions", "Art", "Cover", "Generation", "GroupType", "PackArt", "Event" }
+local ALBUM_FIELDS = { "Id", "Name", "Year", "Colour", "Songs", "Members", "Keys", "Versions", "Art", "Cover", "Generation", "GroupType", "PackArt", "Event", "Exclusive", "Specials" }
 
 local function publish(entries, albums)
 	local groups, order = {}, {}

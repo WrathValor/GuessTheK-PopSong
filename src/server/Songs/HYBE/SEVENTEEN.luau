@@ -129,7 +129,7 @@ return {
 			Year = 2024,
 			Colour = "D9DCE8",
 			Cover = "rbxassetid://123772346899401",
-			Songs = {},
+			Songs = { "MAESTRO" },
 			Members = { "DINO", "DK", "HOSHI", "JEONGHAN", "JOSHUA", "JUN", "MINGYU", "S.COUPS", "SEUNGKWAN", "THE8", "VERNON", "WONWOO", "WOOZI" },
 			Art = {
 				["DINO"] = "rbxassetid://78704925171167",

@@ -7,7 +7,7 @@
 -- Instance method) and an Add tile on an empty one; tapping a slot (Hit) picks its card in the
 -- Index (IndexController).
 -- Run once in Studio (an existing frame is kept as ServerStorage.Profile_Legacy):
---   require(<this module>).Build(game.StarterGui.Interface.Frames)
+--   require(<this module>).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- ProfileController finds everything by name. SongCard() is shared with the player card
 -- (PlayerCardController/Build); Modules/UI/SongCard paints them.
 
@@ -372,7 +372,7 @@ end
 -- on a shelf, Modules/UI/Photocard), five stat tiles and your SETS (completed albums; ALL-KILL
 -- = every member at Gold). Edit mode (no tint) shows Slot / Hit / Unpin / Add per slot
 -- but a slot's card is picked in the Picker sheet here (owned cards, best first).
---   require(<this module>).BuildFullScreen(game.StarterGui.Interface.Frames)
+--   require(<this module>).BuildFullScreen(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 
 local CREAM_TEXT = CREAM
 local PINK = C("FF9EC4")
@@ -709,7 +709,7 @@ end
 -- each slot gets "Wear" (tap to put it on) and a red ✕ TAKE OFF (the one you're wearing), the
 -- header a ✕ TAKE OFF beside what you're wearing, and the page a Tip ("EXO-L · Silver · Cards")
 -- shown over a hovered badge. Safe to run again on a built Titles tab:
---   require(<this module>).WearExtras(game.StarterGui.Interface.Frames.Profile.Panel.TitlesPage)
+--   require(<this module>).WearExtras(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Profile.Panel.TitlesPage)
 local function takeOff(parent: Instance, props: { [string]: any }): TextButton
 	local old = parent:FindFirstChild("TakeOff")
 	if old then
@@ -762,7 +762,7 @@ function Build.WearExtras(page: Instance)
 end
 
 -- Rebuilds just the Titles tab (board 49) on an existing Profile frame, in Edit mode:
---   require(<this module>).RebuildTitles(game.StarterGui.Interface.Frames)
+--   require(<this module>).RebuildTitles(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 function Build.RebuildTitles(frames: Instance)
 	local outer = frames.Profile.Panel
 	local old = outer:FindFirstChild("TitlesPage")
@@ -857,7 +857,7 @@ end
 -- so the cream title stays readable); the player card and panel sit over its faded bottom.
 -- And the photocard skin on the player card (Skin / Bg / Deco, SeasonArt). Safe to run again;
 -- Edit mode:
---   require(<this module>).ProfileBanner(game.StarterGui.Interface.Frames)
+--   require(<this module>).ProfileBanner(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 function Build.ProfileBanner(frames: Instance)
 	local root = frames:FindFirstChild("Profile")
 	if not root then

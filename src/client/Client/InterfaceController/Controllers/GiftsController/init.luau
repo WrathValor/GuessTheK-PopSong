@@ -21,6 +21,7 @@ local Promise = require(ReplicatedStorage.Packages.promise)
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
+local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local FrameTransition = require(ReplicatedStorage.Modules.UI.Animations.FrameTransition)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -51,6 +52,7 @@ local KIND_COLOURS = {
 	StyleSet = "FFE4EF",
 	Banner = "FFE4EF",
 	Photocard = "FFE4EF",
+	Card = "D6F0FC",
 }
 
 -- --------------------------------- Helpers -------------------------------- --
@@ -160,6 +162,10 @@ function Gifts:_paintRow(row: Frame, gift)
 			item.Big.Visible = true
 			item.Big.Text = pass and pass.Icon or "★"
 		end
+	elseif kind == "Card" then
+		-- a binder photocard: the member's photo
+		local card = Albums.Card(gift.ItemId or "")
+		item.Icon.Image = if card and card.Member.Art ~= "" then card.Member.Art else GIFT_ICON
 	else
 		item.Icon.Image = GIFT_ICON
 	end

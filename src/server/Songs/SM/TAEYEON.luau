@@ -22,6 +22,14 @@ return {
 			TimePosition = 1,
 			ChorusPosition = 138.9,
 		},
+		{
+			Name = "INVU",
+			Year = 2022,
+			MusicId = "rbxassetid://74927261049583",
+			PlaybackSpeed = 0.89,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
 	},
 	Albums = {
 		{
@@ -30,7 +38,7 @@ return {
 			Year = 2022,
 			Colour = "EDC7C0",
 			Cover = "rbxassetid://139646568236961",
-			Songs = {}, -- (title track: INVU)
+			Songs = { "INVU" },
 			Members = { "TAEYEON" },
 			Art = {
 				["TAEYEON"] = "rbxassetid://72013508133942",

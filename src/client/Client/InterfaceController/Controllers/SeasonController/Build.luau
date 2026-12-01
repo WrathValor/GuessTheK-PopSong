@@ -17,7 +17,7 @@
 --     (Season bar: tier, SP change, progress, Stars, PROMOTED sticker) and the HUD (tier chip
 --     under Roll / UGC that opens the Season screen)
 -- Run once in Studio, Edit mode (safe to run again: each part replaces its own instances):
---   require(<this module>).BuildAll(game.StarterGui.Interface)
+--   require(<this module>).BuildAll(game.ReplicatedStorage.Assets.ClientGui.Interface)
 -- SeasonController / BannersController and the screens' own controllers fill them by name.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -562,7 +562,7 @@ end
 -- heading (Panel.PageHead: the tab's name + Owned) and the pager. Only what you own is listed
 -- (BannersController). Run once in Edit, after Build.Banners (again = same result):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("SeasonController", true).Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).BannersFullScreen(game.StarterGui.Interface.Frames); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).BannersFullScreen(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 
 local FS_DARK_TOP, FS_DARK_MID, FS_DARK_LOW = C("3B2F66"), C("2A2340"), C("221C36")
 local FS_PREVIEW = { 40, 128, 380, 552 } -- x, y, w, h
@@ -1363,7 +1363,7 @@ end
 -- small lilac "+n" tab on its bottom edge; tapping it drops the Wallet card (over Roll / UGC)
 -- with a row each: icon, count, name. Tap a row to use it (HUDController). Hidden at 0.
 -- The coins card's wallet tab (HUDController paints <Id>.Count and turns the Chevron).
--- Safe to run again on its own: require(this).WalletTab(game.StarterGui.Interface.HUD.TopLeft.Coins)
+-- Safe to run again on its own: require(this).WalletTab(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD.TopLeft.Coins)
 function Build.WalletTab(coins: Instance)
 	clear(coins, "WalletTab")
 	local tab = new("TextButton", { Name = "WalletTab", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, 3), Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C("DCD3FF"), AutoButtonColor = false, Text = "", ZIndex = 3 }, coins)
@@ -1455,7 +1455,7 @@ end
 -- and Preview.Spot: the real 3D duel spot (Modules/UI/CosmeticView "Spot": stage + mic + your
 -- avatar), shown in place of the inspect card on these tabs. Run once in Edit on a built page:
 --   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
---   require(c).StyleCosmetics(game.StarterGui.Interface.Frames); c:Destroy()
+--   require(c).StyleCosmetics(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
 function Build.StyleCosmetics(frames: Instance)
 	local panel = frames.Banners.Panel
 	local tabs = panel.Header.Tabs

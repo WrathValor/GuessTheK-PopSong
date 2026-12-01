@@ -13,11 +13,11 @@
 --           the level card.
 -- The Season bar moves into the Level card's place; ResultsController shows one or the other
 -- (SeasonConstants.ENABLED). Run once in Studio, Edit mode (safe to run again):
---   require(<this module>).Build(game.StarterGui.Interface.Frames.Results)
+--   require(<this module>).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Results)
 -- Only the auto-next bar on REMATCH (ResultsController's countdown), on a frame built before it:
---   require(<this module>).AutoFill(game.StarterGui.Interface.Frames.Results.Panel.Winner.Rematch)
+--   require(<this module>).AutoFill(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Results.Panel.Winner.Rematch)
 -- Only the loss layout's extra bits (design canvas, board 84), on a frame built before them:
---   require(<this module>).LossBits(game.StarterGui.Interface.Frames.Results.Panel.Winner)
+--   require(<this module>).LossBits(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Results.Panel.Winner)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)

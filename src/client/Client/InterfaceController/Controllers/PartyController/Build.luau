@@ -400,7 +400,7 @@ end
 
 -- the Songs row's Winter button (Christmas event, design board 88): one tap makes the pool
 -- the Winter Songs theme. Hidden unless the theme is live (PartyController). Run on its own:
---   B.WinterButton(game.StarterGui.Interface.Frames.Party.Settings)
+--   B.WinterButton(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Party.Settings)
 function Build.WinterButton(settings: Instance)
 	local songs = settings:FindFirstChild("SongsRow")
 	if not songs then

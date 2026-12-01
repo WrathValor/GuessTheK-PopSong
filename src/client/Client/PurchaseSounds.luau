@@ -1,6 +1,6 @@
 --| PurchaseSounds
 -- Plays the "Success" sound whenever a Robux purchase goes through, wherever it was prompted
--- from (Shop coins + passes, Save Streak, the UGC tab / reveal / results). Coin buys, claims
+-- from (Shop coins + passes, Save Streak). Coin buys, claims
 -- and the tutorial gift play it from their own controllers when the server says OK.
 
 local MarketplaceService = game:GetService("MarketplaceService")

@@ -6,7 +6,6 @@
 --   Highlights  recent moments: ENCORE comebacks, Signed Polaroid / One of One pulls, win streaks
 --   Top         the most wins on this server since it started
 --   Pulls       the last Lucky Draw-and-up photocard pulls (the gacha machine's ticker)
---   Merch       the merch pop-up's featured UGC item
 --   Daily       today's Daily Song number + how everyone did, and yesterday's answer
 --               (Engine/DailySongService.Today; never today's song)
 --   Showcase    the SHOWCASE slide (design board "69b"): the SHOWCASE_SHOWN best flex cards of the
@@ -90,23 +89,6 @@ local function topWins()
 	return out
 end
 
-local function merch()
-	local ok, UGCService = pcall(require, script.Parent.UGCService)
-	if not ok or not UGCService.Items or #UGCService.Items == 0 then
-		return nil
-	end
-	local dances = {}
-	for _, item in UGCService.Items do
-		if item.Kind == "Dance" then
-			table.insert(dances, item)
-		end
-	end
-	local pool = if #dances > 0 then dances else UGCService.Items
-	local week = math.floor(os.time() / Constants.MERCH_SECONDS)
-	local item = pool[(week % #pool) + 1]
-	return { Id = item.Id, Name = item.Name, Artist = item.Artist, Price = item.Price, Count = #UGCService.Items }
-end
-
 -- this week's new songs, or the newest releases in the library (the library may still be
 -- loading when the service starts, so this runs until it finds some)
 local function loadNewSongs()
@@ -180,7 +162,6 @@ local function publish()
 		Highlights = highlights,
 		Top = topWins(),
 		Pulls = pulls,
-		Merch = merch(),
 		Daily = daily(),
 		Showcase = showcase(),
 		Takeover = takeovers,

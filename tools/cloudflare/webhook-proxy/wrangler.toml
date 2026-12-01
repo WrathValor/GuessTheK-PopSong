@@ -1,0 +1,5 @@
+# K-POPPED! webhook proxy + pull card pictures (Cloudflare Worker "pullswebhook").
+# Deploy from this folder:  npm install  then  npx wrangler login (once)  then  npx wrangler deploy
+name = "pullswebhook"
+main = "worker.js"
+compatibility_date = "2025-06-01"

@@ -1,5 +1,6 @@
 {
   "name": "GuessTheK-PopSong",
+  "globIgnorePaths": ["**/node_modules", "**/node_modules/**", "**/.wrangler/**", "tools/cloudflare/**"],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {

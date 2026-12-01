@@ -297,13 +297,12 @@ end
 function Interface.Start(self: Self)
 	self.PlayerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 	local interfaceGui = self.PlayerGui:FindFirstChild("Interface")
-	if interfaceGui and interfaceGui:IsA("ScreenGui") then
-		-- Keep modal headers below Roblox's mobile top bar and device safe area.
-		interfaceGui.IgnoreGuiInset = false
-		-- …but let full-screen pieces (scrims, the nudge + guide dims) reach past the safe area
-		-- into a phone's notch strips: the layout still keeps to it (ScreenInsets)
-		interfaceGui.ClipToDeviceSafeArea = false
-	end
+	-- (The Interface keeps its Studio settings: IgnoreGuiInset on, ClipToDeviceSafeArea off.
+	-- This used to switch IgnoreGuiInset off, but while the Interface came from StarterGui it
+	-- usually arrived after this ran, so the switch rarely happened and the layout (Interface's
+	-- AutoScale, which measures the whole screen and clears the topbar itself) is tuned to it
+	-- on. Now that Client/init copies the Interface in first, the switch always happened and
+	-- dropped the bottom of the HUD by the topbar's height.)
 
 	for _, controller in script.Controllers:GetChildren() do
 		if controller.Name == "TemplateController" then

@@ -3,7 +3,7 @@
 -- Roblox bar, and the two hidden templates Modules/UI/Notify clones. Run once in Studio Edit
 -- mode (an existing one is replaced), then save the place:
 --   local m = game.ReplicatedStorage.Modules.UI.Notify.Build
---   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.StarterGui.Interface); c:Destroy()
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.ReplicatedStorage.Assets.ClientGui.Interface); c:Destroy()
 --   Notify            full-screen, transparent, over everything (ZIndex 60)
 --     Stack           top centre: a UIListLayout (newest on top) + UIScale "Scale"
 --     Templates       a hidden Frame

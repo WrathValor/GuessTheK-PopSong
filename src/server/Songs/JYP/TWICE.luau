@@ -235,6 +235,14 @@ return {
             ChorusPosition = 105,
             Draft = false, -- future update
         },
+		{
+			Name = "THIS IS FOR",
+			Year = 2025,
+			MusicId = "rbxassetid://73500931189217",
+			PlaybackSpeed = 0.51,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -264,7 +272,7 @@ return {
 			Year = 2025,
 			Colour = "EDC0C1",
 			Cover = "rbxassetid://89795493843015",
-			Songs = {},
+			Songs = { "THIS IS FOR" },
 			Members = { "CHAEYOUNG", "JEONGYEON", "JIHYO", "MINA", "MOMO", "NAYEON", "SANA", "TZUYU" },
 			Art = {
 				["CHAEYOUNG"] = "rbxassetid://134525028700557",
@@ -276,6 +284,33 @@ return {
 				["SANA"] = "rbxassetid://119222576159215",
 				["TZUYU"] = "rbxassetid://79826367411698",
 			},
+		},
+		-- a single One of One that no pack rolls: given, never pulled (Exclusive)
+		{
+			Id = "twice-mina-for-you",
+			Name = "For You",
+			Year = 2026,
+			Colour = "C9E8F7",
+			Songs = {},
+			Members = { "MINA" },
+			Art = {
+				["MINA"] = "rbxassetid://121085058627732",
+			},
+			Exclusive = true,
+		},
+		-- standalone photocards, not tied to an era: add as many per member as you like,
+		-- ["MINA"], ["MINA 2"] … each live once it has art (Specials, Songs/init.luau)
+		{
+			Id = "twice-photocards",
+			Name = "Photocards",
+			Year = 2026,
+			Colour = "FFD1E3",
+			Songs = {},
+			Members = { "NAYEON", "JEONGYEON", "MOMO", "SANA", "JIHYO", "MINA", "DAHYUN", "CHAEYOUNG", "TZUYU" },
+			Art = {
+				-- ["MINA"] = "rbxassetid://…", ["MINA 2"] = "rbxassetid://…", …
+			},
+			Specials = true,
 		},
 	},
 }

@@ -11,7 +11,16 @@ return {
 	Colour = "BFE3FF", -- card art + roll glow (pastel hex)
 	PackArt = "rbxassetid://136031162682478", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Status = "Active",
-	Songs = {},
+	Songs = {
+		{
+			Name = "plot twist",
+			Year = 2024,
+			MusicId = "rbxassetid://74765781306381",
+			PlaybackSpeed = 0.53,
+			TimePosition = 0, -- TODO: tune (Song Tuner)
+			ChorusPosition = 0,
+		},
+	},
 	Albums = {
 		{
 			Id = "tws-sparkling-blue",
@@ -19,7 +28,7 @@ return {
 			Year = 2024,
 			Colour = "B7D4F5",
 			Cover = "rbxassetid://81334541574057",
-			Songs = {}, -- (title track: plot twist)
+			Songs = { "plot twist" },
 			Members = { "SHINYU", "DOHOON", "YOUNGJAE", "HANJIN", "JIHOON", "KYUNGMIN" },
 			Art = {
 				["DOHOON"] = "rbxassetid://72122025835300",

@@ -171,7 +171,8 @@ local function rankOn(board: string, userId: number?): number?
 	return nil
 end
 
--- (owned card count, all cards) over every album you can collect
+-- (owned card count, all cards) over every album you can collect, plus gift-only cards you own
+-- (an Exclusive album's: they count once they're yours, the same as the binder's total)
 local function cardCount(owned: { [string]: number }): (number, number)
 	local have, total = 0, 0
 	for _, artist in Albums.PullArtists() do
@@ -186,6 +187,16 @@ local function cardCount(owned: { [string]: number }): (number, number)
 			end
 		end
 	end
+	for _, album in Albums.AllExclusives() do
+		for _, member in album.Members do
+			for _, rarity in AlbumConstants.RARITIES do
+				if (owned[Albums.CardId(album.Id, member.Key, rarity.Key)] or 0) > 0 then
+					have += 1
+					total += 1
+				end
+			end
+		end
+	end
 	return have, total
 end
 
@@ -195,8 +206,8 @@ local function biasName(value: string?): string?
 	if group and key then
 		for _, album in Albums.ForArtist(group) do
 			for _, member in album.Members do
-				if member.Key == key then
-					return member.Name
+				if (member.Base or member.Key) == key then
+					return member.Person or member.Name
 				end
 			end
 		end

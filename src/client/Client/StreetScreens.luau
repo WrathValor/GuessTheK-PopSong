@@ -22,7 +22,6 @@
 --       SongRoll   (Map.StreetMachines.SongRoll, by the PC Room: the gacha machine) recent
 --                  Lucky Draw-and-up photocard pulls on the lower screen's ticker; the window
 --                  is a Display SurfaceGui                                    → Packs (Albums)
---       Merch      (Map.StreetMachines.Merch) this week's featured UGC item     → UGC
 --       PhotoBooth (Map.StreetMachines.PhotoBooth) YOUR card: photo, title, level, stats
 --                  (each player sees their own)                                → Profile
 --       Daily Song (Map.DailySongBooth, the listening booth on the south paving by the spawn)
@@ -660,24 +659,6 @@ local function songRoll(machine: Model)
 	end)
 end
 
-local function merch(machine: Model, feed)
-	local panel = machine:WaitForChild("Screen"):WaitForChild("Screen"):WaitForChild("Panel")
-	local item = feed and feed.Merch
-	if not item then
-		panel.ItemName.Text = "New merch soon"
-		panel.Artist.Text = ""
-		panel.Price.Text = "UGC shop"
-		panel.More.Text = ""
-		panel.Thumb.Image = ""
-		return
-	end
-	panel.ItemName.Text = item.Name
-	panel.Artist.Text = item.Artist or ""
-	panel.Price.Text = `{commas(item.Price or 0)} Robux`
-	panel.More.Text = if (item.Count or 0) > 1 then `+ {item.Count - 1} more in the UGC shop` else "In the UGC shop"
-	panel.Thumb.Image = `rbxthumb://type=Asset&id={item.Id}&w=150&h=150`
-end
-
 local function booth(machine: Model)
 	local panel = machine:WaitForChild("Screen"):WaitForChild("Screen"):WaitForChild("Panel")
 	prompt(machine:WaitForChild("Body"), "Check your card", "Photo Booth", "Profile")
@@ -807,18 +788,6 @@ function StreetScreens.Start()
 			local b = machines:FindFirstChild("PhotoBooth")
 			if b then
 				task.spawn(booth, b)
-			end
-			local m = machines:FindFirstChild("Merch")
-			if m then
-				prompt(m:WaitForChild("Counter"), "Browse merch", "Merch Pop-up", "UGC")
-				merch(m, StreetScreens.Feed)
-				local previous = StreetScreens.OnFeed
-				StreetScreens.OnFeed = function(feed)
-					if previous then
-						previous(feed)
-					end
-					merch(m, feed)
-				end
 			end
 		end)
 

@@ -4,7 +4,7 @@
 -- TICKETS), a line saying what's short, a coins bar (have → price; hidden for tickets), the
 -- pack that covers it with its Robux price, and Not now / See all packs.
 -- Run once in Studio (an existing one is replaced):
---   require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.ShortOfferController.Build).Build(game.StarterGui.Interface.Frames)
+--   require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.ShortOfferController.Build).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- ShortOfferController finds everything by name, fills it in and lays out the tickets version.
 
 local C = Color3.fromHex

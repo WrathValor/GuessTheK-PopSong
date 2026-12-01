@@ -4,7 +4,7 @@
 -- RAINBOW CARD!), a star badge, "Add the game to your favourites?", a line on why, and
 -- Not now / FAVOURITE (FAVOURITE opens Roblox's own favourite pop-up).
 -- Run once in Studio (an existing one is replaced):
---   require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.FavouriteAskController.Build).Build(game.StarterGui.Interface.Frames)
+--   require(game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.FavouriteAskController.Build).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
 -- FavouriteAskController finds everything by name.
 
 local C = Color3.fromHex

@@ -121,7 +121,7 @@ function HUDController.new()
 	self.State = "Inactive" :: UITypes.ControllerState
 
 	self._interface = nil :: any
-	self._hud = nil :: typeof(game.StarterGui.Interface.HUD)?
+	self._hud = nil :: typeof(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD)?
 	self._janitor = Janitor.new()
 
 	return (self :: any) :: UITypes.Controller
@@ -130,7 +130,7 @@ end
 function HUDController.Initialize(self: Self, interface: any)
 	self._interface = interface
 	local screenGui = interface.PlayerGui:WaitForChild("Interface")
-	local hud = screenGui:WaitForChild("HUD") :: typeof(game.StarterGui.Interface.HUD)
+	local hud = screenGui:WaitForChild("HUD") :: typeof(game.ReplicatedStorage.Assets.ClientGui.Interface.HUD)
 	self._hud = hud
 
 	ButtonScale.ApplyToDescendants(hud)
@@ -742,14 +742,6 @@ function HUDController._bindButtons(self: Self)
 	self._janitor:Add(menu.Coins.Activated:Connect(function()
 		self:_open("Shop", "Coins")
 	end))
-	-- the group's UGC (top right in the K-POPPED! layout)
-	local ugc = hud.Buttons:FindFirstChild("UGC") or hud.TopLeft:FindFirstChild("UGC")
-	if ugc then
-		self._janitor:Add(ugc.Activated:Connect(function()
-			ugc.New.Visible = false -- the NEW sticker goes once you've looked
-			self:_open("UGC")
-		end))
-	end
 	local profile = hud.Buttons:FindFirstChild("Profile")
 	if profile then
 		self._janitor:Add(profile.Activated:Connect(function()

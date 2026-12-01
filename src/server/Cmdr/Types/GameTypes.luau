@@ -3,6 +3,8 @@
 --   shopStage / shopMic / shopSet / shopPass – ShopCatalog ids ("all" for every one)
 --   song / pack                              – CmdrKeys ("all" for every song / pack)
 --   soloTheme                                – Themes ids (All, 2010s, Gen4, Pack…)
+--   giftKind                                 – what the gift command sends (Coins … Card)
+--   giftSet / giftStage / giftMic / giftStyle / giftCard – one item of that kind (no "all")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -25,4 +27,10 @@ return function(registry)
 	registry:RegisterType("song", Util.MakeEnumType("Song", with(CmdrKeys.SongKeys(), "all")))
 	registry:RegisterType("pack", Util.MakeEnumType("Pack", with(CmdrKeys.PackKeys(), "all")))
 	registry:RegisterType("soloTheme", Util.MakeEnumType("SoloTheme", CmdrKeys.ThemeIds()))
+	registry:RegisterType("giftKind", Util.MakeEnumType("GiftKind", { "Coins", "Tickets", "Set", "Stage", "Mic", "StyleSet", "Banner", "Photocard", "Pass", "Card" }))
+	registry:RegisterType("giftSet", Util.MakeEnumType("Set", CmdrKeys.SetIds()))
+	registry:RegisterType("giftStage", Util.MakeEnumType("Stage", CmdrKeys.StageIds()))
+	registry:RegisterType("giftMic", Util.MakeEnumType("Mic", CmdrKeys.MicIds()))
+	registry:RegisterType("giftStyle", Util.MakeEnumType("Style", CmdrKeys.StyleIds()))
+	registry:RegisterType("giftCard", Util.MakeEnumType("Card", CmdrKeys.CardIds()))
 end

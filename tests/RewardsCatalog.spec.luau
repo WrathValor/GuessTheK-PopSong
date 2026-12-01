@@ -82,7 +82,7 @@ describe("daily login", function()
 
 	it("labels the day cards", function()
 		expect({ RewardsCatalog.DailyLabel({ Coins = 100 }) }).toEqual({ "100", "coins" })
-		expect({ RewardsCatalog.DailyLabel({ Tickets = 1 }) }).toEqual({ "1", "roll ticket" })
+		expect({ RewardsCatalog.DailyLabel({ Tickets = 1 }) }).toEqual({ "1", "pack ticket" })
 		expect({ RewardsCatalog.DailyLabel({ XPBoost = 30 }) }).toEqual({ "30 min", "2× XP potion" })
 		expect({ RewardsCatalog.DailyLabel({ Coins = 300, Tickets = 1 }) }).toEqual({ "300 + 1", "coins + ticket" })
 		expect({ RewardsCatalog.DailyLabel({ Coins = 750, CoinsBoost = 120 }) }).toEqual({ "750 + 2 h", "coins + 2× Coins potion" })

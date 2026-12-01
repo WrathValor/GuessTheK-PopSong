@@ -9,7 +9,10 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Songs = require(ReplicatedStorage.Modules.Library.Songs)
 local Packs = require(ReplicatedStorage.Modules.Library.Packs)
 local Themes = require(ReplicatedStorage.Modules.Library.Themes)
+local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
+local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
+local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 
 local CmdrKeys = {}
 
@@ -75,6 +78,41 @@ function CmdrKeys.PassIds(): { string }
 end
 function CmdrKeys.ThemeIds(): { string }
 	return ids(Themes.List)
+end
+
+-- the shop's banner / photocard styles (ShopCatalog.GetStyle: gift StyleSet, Banner, Photocard)
+function CmdrKeys.StyleIds(): { string }
+	local out = {}
+	for _, spec in SeasonConstants.BANNERS do
+		if ShopCatalog.GetStyle(spec.Id) then
+			table.insert(out, spec.Id)
+		end
+	end
+	return out
+end
+
+-- every binder card id (album:member:rarity), Exclusive albums' (gift-only) first
+local cardIds: { string }? = nil
+function CmdrKeys.CardIds(): { string }
+	if cardIds then
+		return cardIds
+	end
+	local out = {}
+	local function add(album)
+		for _, member in album.Members do
+			for _, rarity in AlbumConstants.RARITIES do
+				table.insert(out, Albums.CardId(album.Id, member.Key, rarity.Key))
+			end
+		end
+	end
+	for _, album in Albums.AllExclusives() do
+		add(album)
+	end
+	for _, album in Albums.All() do
+		add(album)
+	end
+	cardIds = out
+	return out
 end
 
 return CmdrKeys

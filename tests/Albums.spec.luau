@@ -75,9 +75,9 @@ describe("Rarities", function()
 		end
 	end)
 
-	it("earn 1 a minute for a Standard up to 100 for a One of One", function()
-		expect(Albums.Rarity("standard").Earn).toBe(1)
-		expect(Albums.Rarity("oneofone").Earn).toBe(100)
+	it("earn 6 an hour for a Standard up to 475 for a One of One", function()
+		expect(Albums.Rarity("standard").Earn).toBe(6)
+		expect(Albums.Rarity("oneofone").Earn).toBe(475)
 	end)
 end)
 
@@ -97,8 +97,8 @@ describe("Pins", function()
 		local a, b = id(1, "standard"), id(2, "selca")
 		local cards = { [a] = 1, [b] = 1 }
 		expect(Albums.Rate(cards, nil, "")).toBe(0)
-		expect(Albums.Rate(cards, nil, a)).toBe(Albums.EarnPerMinute(a, 1, nil))
-		expect(Albums.Rate({ [b] = 1 }, nil, a .. "|" .. b)).toBe(Albums.EarnPerMinute(b, 1, nil))
+		expect(Albums.Rate(cards, nil, a)).toBe(Albums.EarnPerHour(a, 1, nil))
+		expect(Albums.Rate({ [b] = 1 }, nil, a .. "|" .. b)).toBe(Albums.EarnPerHour(b, 1, nil))
 	end)
 
 	it("only the unlocked slots count", function()
@@ -110,7 +110,7 @@ describe("Pins", function()
 		end
 		local expected = 0
 		for i = 1, AlbumConstants.PIN_SLOTS do
-			expected += Albums.EarnPerMinute(list[i], 1, nil)
+			expected += Albums.EarnPerHour(list[i], 1, nil)
 		end
 		expect(Albums.Rate(cards, nil, Albums.PinValue(list))).toBe(expected)
 	end)
@@ -219,21 +219,21 @@ describe("Roll", function()
 end)
 
 describe("Binder clock", function()
-	it("earns the rate a minute", function()
-		local coins = Albums.Waiting(0, 0, 10, 60)
+	it("earns the rate an hour", function()
+		local coins = Albums.Waiting(0, 0, 10, 3600)
 		expect(coins).toBe(10)
 	end)
 
 	it("stops at the cap", function()
 		local cap = AlbumConstants.BINDER_CAP_SECONDS
 		local coins = Albums.Waiting(0, 0, 10, cap * 3)
-		expect(coins).toBe(10 * cap / 60)
+		expect(coins).toBe(10 * cap / 3600)
 	end)
 
 	it("adds the bank, in hundredths, but never past the cap", function()
-		expect((Albums.Waiting(250, 100, 10, 100))).toBe(19) -- 2.5 banked + 10 × 100 s / 60 = 19.2
+		expect((Albums.Waiting(250, 100, 10, 100 + 3600))).toBe(12) -- 2.5 banked + 10 × 1 h = 12.5
 		local cap = AlbumConstants.BINDER_CAP_SECONDS
-		expect((Albums.Waiting(10 ^ 9, 0, 10, 60))).toBe(10 * cap / 60)
+		expect((Albums.Waiting(10 ^ 9, 0, 10, 60))).toBe(10 * cap / 3600)
 	end)
 
 	it("never goes negative when the clock is ahead", function()
@@ -243,7 +243,7 @@ end)
 
 describe("Group pulls", function()
 	it("have odds that add up to 1 for every group", function()
-		for _, artist in Albums.Artists() do
+		for _, artist in Albums.PullArtists() do
 			local total = 0
 			for _, album in Albums.GroupOdds(artist, nil) do
 				for _, row in album do
@@ -258,7 +258,7 @@ describe("Group pulls", function()
 
 	it("only give cards from the group's own albums", function()
 		local rng = Random.new(11)
-		for _, artist in Albums.Artists() do
+		for _, artist in Albums.PullArtists() do
 			for _ = 1, 50 do
 				local album, member, rarity = Albums.RollGroup(artist, nil, rng)
 				expect(album.Artist).toBe(artist)
@@ -289,7 +289,7 @@ describe("Gen packs", function()
 	end)
 
 	it("with no gen, can come from any group", function()
-		expect(#Albums.ArtistsInGen(nil)).toBe(#Albums.Artists())
+		expect(#Albums.ArtistsInGen(nil)).toBe(#Albums.PullArtists())
 	end)
 end)
 
@@ -341,7 +341,7 @@ describe("Mixes", function()
 		for _, artist in Albums.ArtistsIn("Boy") do
 			expect(Albums.GroupType(artist)).toBe("Boy")
 		end
-		expect(#Albums.ArtistsIn("All")).toBe(#Albums.Artists())
+		expect(#Albums.ArtistsIn("All")).toBe(#Albums.PullArtists())
 		expect(#Albums.ArtistsIn("Girl")).toBeGreaterThan(0)
 	end)
 end)
@@ -369,7 +369,7 @@ describe("Group pack rotation", function()
 	end)
 
 	it("always includes your bias's group", function()
-		local artist = Albums.Artists()[1]
+		local artist = Albums.PullArtists()[1]
 		expect(Albums.InRotation(artist, Albums.BiasValue(artist, "x"), 0)).toBe(true)
 	end)
 end)
@@ -378,8 +378,8 @@ describe("Free pack clock", function()
 	local period, cap = AlbumConstants.FREE_PACK_SECONDS, AlbumConstants.FREE_PACK_CAP
 
 	it("refills one per period", function()
-		local packs, at, wait = Albums.FreePacks(1, 1000, 1000 + period * 2 + 30)
-		expect(packs).toBe(3)
+		local packs, at, wait = Albums.FreePacks(0, 1000, 1000 + period * 2 + 30)
+		expect(packs).toBe(2)
 		expect(at).toBe(1000 + period * 2)
 		expect(wait).toBe(period - 30)
 	end)
