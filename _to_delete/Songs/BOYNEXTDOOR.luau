@@ -1,5 +1,5 @@
 --| BOYNEXTDOOR
--- HYBE · 5th gen · boy group. In the game only through the Winter Special's Christmas Stage '26
+-- HYBE · 5th gen · boy group. In the game only through the Christmas '26
 -- set (Event = "winter26": Winter packs only, then kept under Events in the binder). No songs.
 
 return {
@@ -13,7 +13,7 @@ return {
 	Albums = {
 		{
 			Id = "xmas26-boynextdoor",
-			Name = "Christmas Stage '26",
+			Name = "Christmas '26",
 			Year = 2026,
 			Event = "winter26",
 			Songs = {},

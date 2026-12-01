@@ -12,6 +12,15 @@ return {
     PackArt = "rbxassetid://86078898835368", -- group art: pack sleeve + binder (assets/Photocards/Groups)
     Songs = {
         {
+            Name = "Christmas EveL",
+            Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+            Year = 2021,
+            MusicId = "rbxassetid://110435289681081",
+            PlaybackSpeed = 0.56,
+            TimePosition = 2,
+            ChorusPosition = 34.2,
+        },
+        {
             Name = "Back Door",
             Year = 2020,
             MusicId = "rbxassetid://127111541973309",

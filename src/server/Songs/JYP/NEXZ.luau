@@ -97,7 +97,8 @@ return {
 			Id = "nexz-ride-the-vibe",
 			Name = "Ride the Vibe",
 			Year = 2024,
-			Colour = "B9F0C2",
+			Colour = "C0C7ED",
+			Cover = "rbxassetid://131110777490199",
 			Songs = { "Ride the Vibe", "Keep on Moving" },
 			Members = { "TOMOYA", "YU", "HARU", "SO GEON", "SEITA", "HYUI", "YUKI" },
 			Art = {

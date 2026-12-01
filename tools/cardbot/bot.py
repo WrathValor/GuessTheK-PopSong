@@ -14,6 +14,11 @@ Slash commands (only the user ids in ALLOWED_USERS can use them):
   /addmember group album name      add a member to an album that already exists
   /packart group photo [album]     a group's cover art (square): its pack sleeve and binder header;
                                    with album, that album's own cover (its binder page) instead
+  /checkalbumart [group] [skip]    finds the covers of every album with no Cover (Spotify, iTunes,
+                                   Deezer), shows them, and uploads them on Upload
+
+/cards also looks up the album's cover when it has none (a new album always), shows it in the
+preview and uploads it with the cards ("Upload without art" leaves it out).
 
 /cards crops each photo to 720x900 and posts a preview with Upload / Cancel. Upload sends them
 to Roblox (group GROUP_ID) three at a time, waits for moderation, keeps the crops in
@@ -56,6 +61,8 @@ GROUP_ID = os.environ.get("ROBLOX_GROUP_ID", "430052409")
 ALLOWED = {int(x) for x in re.split(r"[,\s]+", os.environ.get("ALLOWED_USERS", "")) if x}
 GUILD_ID = int(os.environ["GUILD_ID"]) if os.environ.get("GUILD_ID", "").strip() else None
 REPO = Path(os.environ.get("REPO_ROOT") or HERE.parents[1]).resolve()
+SPOTIFY_ID = os.environ.get("SPOTIFY_CLIENT_ID", "").strip() or None  # optional: iTunes and Deezer need no key
+SPOTIFY_SECRET = os.environ.get("SPOTIFY_CLIENT_SECRET", "").strip() or None
 
 BATCH = 3  # uploads at a time
 BATCH_WAIT = 45  # seconds before checking a batch (and between batches)
@@ -63,6 +70,7 @@ POLL_EVERY = 10
 POLL_LIMIT = 300  # give up waiting on a batch after this many seconds
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 ZIP_LIMIT = 60  # photos read from one zip
+LOOKUP_WAIT = 1.5  # seconds between album art lookups (iTunes allows ~20 a minute)
 
 client = discord.Client(intents=discord.Intents.default())  # (slash commands need no privileged intents)
 tree = app_commands.CommandTree(client)
@@ -128,16 +136,26 @@ async def album_autocomplete(interaction: discord.Interaction, current: str) -> 
 
 
 class Confirm(discord.ui.View):
-    def __init__(self, author: int):
+    """Upload / Cancel. With `extra`, a third button between them: choice is then "extra"."""
+
+    def __init__(self, author: int, extra: str | None = None):
         super().__init__(timeout=900)
         self.author = author
-        self.choice: bool | None = None
+        self.choice: bool | str | None = None
         self.done = asyncio.Event()
+        if extra:
+            button = discord.ui.Button(label=extra, style=discord.ButtonStyle.primary, row=0)
+
+            async def pick_extra(interaction: discord.Interaction):
+                await self._pick(interaction, "extra")
+
+            button.callback = pick_extra
+            self.add_item(button)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return interaction.user.id == self.author
 
-    async def _pick(self, interaction: discord.Interaction, ok: bool):
+    async def _pick(self, interaction: discord.Interaction, ok: bool | str):
         self.choice = ok
         for child in self.children:
             child.disabled = True
@@ -155,6 +173,50 @@ class Confirm(discord.ui.View):
 
     async def on_timeout(self):
         self.done.set()
+
+
+# [[ Album art ]]
+
+async def lookup_cover(group: str, album: str, year: int | None) -> dict | None:
+    """The album's cover from Spotify / iTunes / Deezer (cards.find_album_art), or None."""
+    try:
+        return await asyncio.to_thread(cards.find_album_art, group, album, year, SPOTIFY_ID, SPOTIFY_SECRET)
+    except Exception as e:
+        print(f"[cardbot] album art lookup failed for {group} · {album}: {e}")
+        return None
+
+
+def cover_line(art: dict) -> str:
+    return f"*{art['title']}* by {art['artist']} ({art['source']})"
+
+
+async def wait_for(op: str) -> tuple[str, str | None]:
+    """Polls an upload until moderation decides (or POLL_LIMIT runs out: "Pending")."""
+    waited, state, asset = 0, "Pending", None
+    while waited <= POLL_LIMIT:
+        await asyncio.sleep(POLL_EVERY)
+        waited += POLL_EVERY
+        state, asset = await asyncio.to_thread(cards.poll_operation, API_KEY, op)
+        if state in ("Approved", "Rejected"):
+            break
+    return state, asset
+
+
+async def upload_cover(path: Path, group: str, album_id: str, album_title: str, art: bytes) -> tuple[str, str | None]:
+    """Keeps the cover in assets/Photocards/<Group>/<Album>/Cover.jpg, uploads it and, when it's
+    approved, writes the album's Cover. Returns (state, asset id)."""
+    out = cards.cover_path(REPO, group, album_title)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_bytes(art)
+    op = await asyncio.to_thread(cards.upload_image, API_KEY, GROUP_ID, art)
+    state, asset = await wait_for(op)
+    if state == "Approved" and asset:
+        write(path, cards.set_album_cover(path.read_text(encoding="utf-8"), album_id, asset))
+    return state, asset
+
+
+def has_cover(block: str) -> bool:
+    return re.search(r'^\s*Cover\s*=\s*"rbxassetid://\d+"', block, re.M) is not None
 
 
 # [[ /cards ]]
@@ -303,10 +365,24 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
     where = f"**{group} · {album['name'] if album else album_name}**" + ("" if album else " (new album)")
     replacing = [m for m, _ in crops if album and cards.has_art(text[album["start"]:album["end"]], m)]
     note = f"\nReplaces the art for: {', '.join(replacing)}" if replacing else ""
-    view = Confirm(interaction.user.id)
+
+    # the album's cover, when it has none yet (a new album always)
+    cover = None
+    files = [discord.File(io.BytesIO(sheet), "preview.png")]
+    if not album or not has_cover(text[album["start"]:album["end"]]):
+        album_year = year or (int(m.group(1)) if album and (m := re.search(r"Year\s*=\s*(\d{4})", text[album["start"]:album["end"]])) else None)
+        art = await lookup_cover(group, album["name"] if album else album_name, album_year)
+        if art:
+            cover = art["image"]
+            files.append(discord.File(io.BytesIO(cover), "album_art.jpg"))
+            note += f"\nAlbum art: {cover_line(art)}. It uploads with the cards; check it's the right one."
+        else:
+            note += "\nNo album art found on Spotify, iTunes or Deezer. Add it later with `/packart` (album:)."
+
+    view = Confirm(interaction.user.id, extra="Upload without art" if cover else None)
     preview = await interaction.followup.send(
         f"{where}: {len(crops)} card{'s' if len(crops) != 1 else ''}. Check the crops (run it again with `shift` to move one).{note}",
-        file=discord.File(io.BytesIO(sheet), "preview.png"),
+        files=files,
         view=view,
         wait=True,
     )
@@ -315,13 +391,15 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
     if not view.choice:
         await channel.send("Cancelled. Nothing was uploaded.", reference=preview)
         return
+    if view.choice == "extra":
+        cover = None
     if busy.locked():
         await channel.send("Another batch is uploading. This one starts when it's done.", reference=preview)
     async with busy:
-        await upload_batch(channel, preview, path, group, album_name, album, crops, year)
+        await upload_batch(channel, preview, path, group, album_name, album, crops, year, cover)
 
 
-async def upload_batch(channel, ref, path: Path, group: str, album_name: str, album: dict | None, crops, year: int | None):
+async def upload_batch(channel, ref, path: Path, group: str, album_name: str, album: dict | None, crops, year: int | None, cover: bytes | None = None):
     # (plain channel messages, not interaction follow-ups: those stop working after 15 minutes)
     text = path.read_text(encoding="utf-8")
     if not album:
@@ -378,7 +456,20 @@ async def upload_batch(channel, ref, path: Path, group: str, album_name: str, al
         if done < len(crops):
             await asyncio.sleep(10)
 
+    cover_state = None
+    if cover:
+        try:
+            cover_state, cover_asset = await upload_cover(path, group, album_id, album_title, cover)
+        except Exception as e:
+            cover_state = f"failed: {e}"
+
     lines = [f"**{group} · {album_title}** (`{album_id}`) done."]
+    if cover_state == "Approved":
+        lines.append(f"🖼️ Album art is in (`rbxassetid://{cover_asset}`).")
+    elif cover_state == "Rejected":
+        lines.append("🖼️ ❌ Moderation rejected the album art. Add another with `/packart` (album:).")
+    elif cover_state:
+        lines.append(f"🖼️ ⚠️ Album art didn't finish ({cover_state}). Try `/checkalbumart` later.")
     if approved:
         lines.append("✅ " + ", ".join(f"{m} `{a}`" for m, a in approved) + f"\nArt written to `{path.relative_to(REPO).as_posix()}`.")
     if rejected:
@@ -458,6 +549,134 @@ async def packart_command(interaction: discord.Interaction, group: str, photo: d
     except Exception as e:
         await interaction.followup.send(f"Something broke: `{type(e).__name__}: {e}`")
         raise
+
+
+# [[ /checkalbumart ]]
+
+def albums_without_cover(only_group: str | None) -> tuple[list[dict], int]:
+    """Every album with no Cover: [{ path, group, id, name, year }], plus how many game eras
+    ("Christmas '26") were left out."""
+    paths = [songs_file(only_group)] if only_group else sorted((REPO / "src/server/Songs").rglob("*.luau"))
+    out, eras = [], 0
+    for path in paths:
+        text = path.read_text(encoding="utf-8")
+        if not re.search(r'^\s*Group\s*=\s*"', text, re.M):
+            continue
+        group = cards.group_name(text)
+        for a in cards._albums(text):
+            block = text[a["start"]:a["end"]]
+            if has_cover(block):
+                continue
+            if cards.NOT_RELEASED.match(a["name"]):
+                eras += 1
+                continue
+            y = re.search(r"Year\s*=\s*(\d{4})", block)
+            out.append({"path": path, "group": group, "id": a["id"], "name": a["name"], "year": int(y.group(1)) if y else None})
+    return out, eras
+
+
+async def send_long(channel, text: str, **kwargs):
+    """Sends text in pieces under Discord's 2000-character limit (kwargs go with the first)."""
+    chunk = ""
+    for line in text.split("\n"):
+        if len(chunk) + len(line) + 1 > 1900:
+            await channel.send(chunk, **kwargs)
+            kwargs = {}
+            chunk = ""
+        chunk += line + "\n"
+    if chunk.strip():
+        return await channel.send(chunk, **kwargs)
+
+
+@tree.command(name="checkalbumart", description="Find and upload the covers of albums that have none (Spotify, iTunes, Deezer)")
+@app_commands.describe(group="Only this group (leave it out for every album in the game)",
+                       skip="Album names to leave out, when a cover it found is wrong: Palette, DRIP")
+@app_commands.autocomplete(group=group_autocomplete)
+async def checkalbumart_command(interaction: discord.Interaction, group: str | None = None, skip: str | None = None):
+    if not await allowed(interaction):
+        return
+    await interaction.response.defer(thinking=True)
+    try:
+        todo, eras = albums_without_cover(group)
+        skipped = {cards.slug(s) for s in (skip or "").split(",") if s.strip()}
+        todo = [a for a in todo if cards.slug(a["name"]) not in skipped and cards.slug(f"{a['group']} {a['name']}") not in skipped]
+        if not todo:
+            await interaction.followup.send("Every album has its art." + (f" ({eras} game eras like Christmas '26 have none to find.)" if eras else ""))
+            return
+        status = await interaction.followup.send(f"Looking up {len(todo)} album{'s' if len(todo) != 1 else ''} with no art…", wait=True)
+        found, missing = [], []
+        for i, a in enumerate(todo, 1):
+            art = await lookup_cover(a["group"], a["name"], a["year"])
+            (found if art else missing).append((a, art))
+            if i % 5 == 0 or i == len(todo):
+                await status.edit(content=f"Looking up album art… {i}/{len(todo)} · found {len(found)}")
+            if i < len(todo):
+                await asyncio.sleep(LOOKUP_WAIT)
+
+        channel = interaction.channel
+        lines = []
+        if found:
+            lines.append(f"**Found {len(found)}:**")
+            lines += [f"{n}. {a['group']} · {a['name']}: {cover_line(art)}" for n, (a, art) in enumerate(found, 1)]
+        if missing:
+            lines.append(f"**Not found ({len(missing)}):** " + ", ".join(f"{a['group']} · {a['name']}" for a, _ in missing)
+                         + "\nAdd these by hand with `/packart` (album:).")
+        if eras:
+            lines.append(f"({eras} game eras like Christmas '26 left out: there's no real album to find.)")
+        if not found:
+            await send_long(channel, "\n".join(lines), reference=status)
+            return
+        await send_long(channel, "\n".join(lines), reference=status)
+        sheet = await asyncio.to_thread(cards.cover_sheet, [(f"{n}. {a['group']} · {a['name']}", art["image"]) for n, (a, art) in enumerate(found, 1)])
+        view = Confirm(interaction.user.id)
+        preview = await channel.send(
+            f"Upload these {len(found)} covers? If one is wrong, Cancel and run it again with `skip:` (its album name).",
+            file=discord.File(io.BytesIO(sheet), "album_art.png"), view=view)
+        await view.done.wait()
+        if not view.choice:
+            await channel.send("Cancelled. Nothing was uploaded.", reference=preview)
+            return
+        if busy.locked():
+            await channel.send("Another batch is uploading. This one starts when it's done.", reference=preview)
+        async with busy:
+            await upload_covers(channel, preview, found)
+    except ValueError as e:
+        await interaction.followup.send(str(e))
+    except Exception as e:
+        await interaction.followup.send(f"Something broke: `{type(e).__name__}: {e}`")
+        raise
+
+
+async def upload_covers(channel, ref, found: list[tuple[dict, dict]]):
+    """Uploads covers BATCH at a time (like /cards), writing each album's Cover once approved."""
+    status = await channel.send(f"Uploading {len(found)} covers to Roblox, {BATCH} at a time…", reference=ref)
+    approved, rejected, failed = [], [], []
+    for start in range(0, len(found), BATCH):
+        batch = found[start:start + BATCH]
+        results = await asyncio.gather(*(upload_cover(a["path"], a["group"], a["id"], a["name"], art["image"]) for a, art in batch),
+                                       return_exceptions=True)
+        for (a, _), result in zip(batch, results):
+            label = f"{a['group']} · {a['name']}"
+            if isinstance(result, Exception):
+                failed.append((label, str(result)))
+            elif result[0] == "Approved":
+                approved.append(label)
+            elif result[0] == "Rejected":
+                rejected.append(label)
+            else:
+                failed.append((label, "still in review"))
+        done = start + len(batch)
+        await status.edit(content=f"Uploading covers… {done}/{len(found)} · ✅ {len(approved)} · ❌ {len(rejected)}" + (f" · ⚠️ {len(failed)}" if failed else ""))
+        if done < len(found):
+            await asyncio.sleep(BATCH_WAIT)
+    lines = [f"Album art done: ✅ {len(approved)}" + (f" · ❌ {len(rejected)}" if rejected else "") + (f" · ⚠️ {len(failed)}" if failed else "")]
+    if rejected:
+        lines.append("❌ Rejected by moderation: " + ", ".join(rejected) + ". Add another image with `/packart` (album:).")
+    if failed:
+        lines.append("⚠️ Didn't finish: " + "; ".join(f"{m}: {e}" for m, e in failed) + ". `/checkalbumart` again picks them up.")
+    if len(rejected) >= 2:
+        lines.append("Several rejections in one go: give it a while before the next batch.")
+    await send_long(channel, "\n".join(lines), reference=status)
 
 
 # [[ /albums, /addmember ]]

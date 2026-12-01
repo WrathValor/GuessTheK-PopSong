@@ -134,6 +134,8 @@ function DuelController.Start()
 			call("Game", "SetOpen", packet.Open) -- open practice: the STAGE OPEN chip
 		elseif message == "Encore" then
 			call("Game", "OnEncore", packet) -- the final round's ENCORE sign
+		elseif message == "Winter" then
+			call("Game", "OnWinter", packet) -- the event's WINTER ROUND sign
 		elseif message == "Round" then
 			call("Game", "OnRound", packet)
 		elseif message == "RoundGo" then

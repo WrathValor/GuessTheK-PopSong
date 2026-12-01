@@ -150,7 +150,9 @@ local function button(parent: Instance, name: string, cx: number, cy: number, w:
 	corner(b, 12)
 	stroke(b, edge)
 	if icon then
-		local row = new("Frame", { Name = "Row", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, b)
+		-- centred, with a "Fit" UIScale the controller shrinks when a big number won't fit
+		local row = new("Frame", { Name = "Row", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, b)
+		new("UIScale", { Name = "Fit" }, row)
 		list(row, true, 8, { HorizontalAlignment = Enum.HorizontalAlignment.Center })
 		text(row, "Label", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, h), FontFace = HEAD, TextSize = size, Text = label, LayoutOrder = 1, ZIndex = 2 })
 		new("ImageLabel", { Name = "Icon", Size = UDim2.fromOffset(size + 6, size + 6), BackgroundTransparency = 1, Image = icon, ScaleType = Enum.ScaleType.Fit, LayoutOrder = 2, ZIndex = 2 }, row)
@@ -992,16 +994,17 @@ end
 
 -- [[ Entry points ]]
 
--- [[ Event sets (design boards "79e · Binder · Christmas Stage '26", "79f · … after it ends") ]]
+-- [[ Event sets (design boards "79e · Binder · Christmas '26", "79f · … after it ends") ]]
 -- An event's card set (Modules/Library/Albums "Event sets") is shown like a group: one page,
 -- a tab per act. This adds what it needs to a built binder (safe to run again):
 --   Groups.List: EventsHead / GroupsHead (the two section labels) and EventTemplate (an event's
 --                row: the group row with an icy Tint and a Chip, LIVE or ENDED)
 --   Page.Head.Event   the LIVE · 9d left / ENDED chip (where the ladder badge sits for a group)
 --   Page.Ended        the dark "this event is over" ribbon under the header
+--   Detail…Info.Chips.Event   the card detail's event chip, next to its rarity
 --   every slot's Empty.Lock (the row template's): a card that can't be got any more
 --   Build.EventBits(game.StarterGui.Interface.Frames.Binder)
-local SNOWFLAKE = "rbxassetid://119208551988683" -- assets/ui/Events/Snowflake.png
+local SNOWFLAKE = "rbxassetid://76169455721527" -- assets/ui/Events/Snowflake.png
 function Build.EventBits(binder: Instance)
 	local scroll = binder.Binder.Groups.List
 	for _, n in { "EventsHead", "GroupsHead", "EventTemplate" } do
@@ -1027,7 +1030,7 @@ function Build.EventBits(binder: Instance)
 	b.Icon.ScaleType = Enum.ScaleType.Fit
 	b.Icon.Initial.Visible = false
 	b.Label.TextColor3 = INK
-	b.Label.Text = "Christmas Stage '26"
+	b.Label.Text = "Christmas '26"
 	b.Count.Visible = false
 	b.Bar.BackgroundColor3 = INK
 	b.Bar.BackgroundTransparency = 0.85
@@ -1054,6 +1057,16 @@ function Build.EventBits(binder: Instance)
 	local ribbon = new("Frame", { Name = "Ended", Position = UDim2.fromOffset(0, 120), Size = UDim2.fromOffset(PAGE_W, 28), BackgroundColor3 = INK, BorderSizePixel = 0, Visible = false, ZIndex = 3 }, p)
 	text(ribbon, "Label", { Position = UDim2.fromOffset(22, 0), Size = UDim2.fromOffset(PAGE_W - 44, 28), TextSize = 13, TextColor3 = CREAM, Text = "This event is over: these cards don't drop any more. Everything you got is yours to keep, pin and sell.", ZIndex = 4 })
 
+	-- the card detail's event chip, next to the rarity one: "CHRISTMAS STAGE '26" on a set's card
+	local chips = binder.Detail.Window.Panel.Info.Chips
+	local oldChip = chips:FindFirstChild("Event")
+	if oldChip then
+		oldChip:Destroy()
+	end
+	local eventChip = chip(chips, "Event", "CHRISTMAS STAGE '26", WHITE, 12, { LayoutOrder = 2, Visible = false })
+	new("UIGradient", { Name = "Ice", Color = ColorSequence.new(C("CFEFFF"), C("FFE4EF")) }, eventChip)
+	chips.Numbered.LayoutOrder = 3
+
 	-- a lock in every empty slot of the member row template (for a card that's gone)
 	for _, slot in p.Rows.Template:GetChildren() do
 		local empty = slot:IsA("TextButton") and slot:FindFirstChild("Empty")
@@ -1078,6 +1091,94 @@ function Build.EventBits(binder: Instance)
 	end
 end
 
+-- The Snowflakes your pinned event cards have earned (LiveEvents Binder): a small pill above
+-- COLLECT ("EventCollect": Icon + Amount), shown by BinderController while there's any to
+-- collect; COLLECT pays it with the coins. Edit mode:
+--   Build.EventCollect(game.StarterGui.Interface.Frames.Binder)
+function Build.EventCollect(binder: Instance)
+	local old = binder:FindFirstChild("EventCollect")
+	if old then
+		old:Destroy()
+	end
+	local chip = new("Frame", { Name = "EventCollect", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(1104, 54), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), BackgroundColor3 = C("DFF3FF"), Visible = false, ZIndex = 3 }, binder)
+	corner(chip, 8)
+	stroke(chip, 2)
+	pad(chip, 8)
+	list(chip, true, 5, { VerticalAlignment = Enum.VerticalAlignment.Center })
+	new("ImageLabel", { Name = "Icon", Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Image = SNOWFLAKE, ScaleType = Enum.ScaleType.Fit, LayoutOrder = 1, ZIndex = 3 }, chip)
+	text(chip, "Amount", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), TextSize = 13, Text = "+3 Snowflakes", LayoutOrder = 2, ZIndex = 3 })
+	return chip
+end
+
+-- The event currency beside the coins (LiveEvents Binder: pinned event cards earn it too):
+-- My Pins' rate line (Pins.Rate: Icon + Amount, then EventIcon + EventAmount) and the card
+-- detail's Earns row (Value: Icon, Amount, Why, then EventGap, EventIcon, EventAmount).
+-- BinderController shows them only for the live event's cards. Edit mode:
+--   Build.EventEarnBits(game.StarterGui.Interface.Frames.Binder)
+function Build.EventEarnBits(binder: Instance)
+	local function add(row: Instance, start: number, iconSize: number)
+		for _, n in { "EventGap", "EventIcon", "EventAmount" } do
+			local old = row:FindFirstChild(n)
+			if old then
+				old:Destroy()
+			end
+		end
+		row.Icon.LayoutOrder = 1
+		row.Amount.LayoutOrder = 2
+		new("Frame", { Name = "EventGap", Size = UDim2.fromOffset(4, 4), BackgroundTransparency = 1, LayoutOrder = start, Visible = false }, row)
+		local icon = new("ImageLabel", { Name = "EventIcon", Size = UDim2.fromOffset(iconSize, iconSize), BackgroundTransparency = 1, Image = SNOWFLAKE, ScaleType = Enum.ScaleType.Fit, LayoutOrder = start + 1, Visible = false, ZIndex = row.Icon.ZIndex }, row)
+		local amount = row.Amount:Clone()
+		amount.Name = "EventAmount"
+		amount.Text = "4 an hour"
+		amount.LayoutOrder = start + 2
+		amount.Visible = false
+		amount.Parent = row
+		return icon, amount
+	end
+	add(binder.Binder.Groups.Pins.Rate, 3, 14)
+	local earns = binder:FindFirstChild("Earns", true)
+	if earns and earns:FindFirstChild("Value") then
+		add(earns.Value, 4, 16)
+	end
+end
+
+-- The pin on pinned cards in All cards (the grid's Template: Pin, top right of the card, like
+-- the group pages and My Pins). Edit mode:
+--   Build.AllPin(game.StarterGui.Interface.Frames.Binder)
+function Build.AllPin(binder: Instance)
+	local template = binder.All.Page.Grid.Template
+	local old = template:FindFirstChild("Pin")
+	if old then
+		old:Destroy()
+	end
+	-- (the Face is 260 wide at 0.38 from x 2: its right edge is ~101)
+	pinBadge(template, UDim2.fromOffset(112, -8), 40)
+end
+
+-- The card detail's rarity chip, dressed up for a One of One: a spinning rainbow rim on its
+-- outline (UIStroke.Rim) and a gold light sweeping over the night-ink chip (Shine, a white
+-- band under a gradient), both off until BinderController turns them on. Edit mode:
+--   Build.OneOfOneChip(game.StarterGui.Interface.Frames.Binder)
+function Build.OneOfOneChip(binder: Instance)
+	local chip = binder.Detail.Window.Panel.Info.Chips.Rarity
+	local outline = chip:FindFirstChildOfClass("UIStroke")
+	if outline then
+		local old = outline:FindFirstChild("Rim")
+		if old then
+			old:Destroy()
+		end
+		new("UIGradient", { Name = "Rim", Enabled = false, Rotation = 45, Color = RAINBOW }, outline)
+	end
+	local old = chip:FindFirstChild("Shine")
+	if old then
+		old:Destroy()
+	end
+	chip.ClipsDescendants = true
+	local shine = new("Frame", { Name = "Shine", Size = UDim2.fromScale(1, 1), BackgroundColor3 = C("FFF1B8"), BorderSizePixel = 0, Visible = false, ZIndex = chip.ZIndex }, chip)
+	corner(shine, 6)
+	new("UIGradient", { Name = "Band", Rotation = 20, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.42, 1), NumberSequenceKeypoint.new(0.5, 0.55), NumberSequenceKeypoint.new(0.58, 1), NumberSequenceKeypoint.new(1, 1) }) }, shine)
+end
+
 function Build.Build(frames: Instance): Frame
 	local old = frames:FindFirstChild("Binder")
 	if old then
@@ -1095,6 +1196,10 @@ function Build.Build(frames: Instance): Frame
 	pad(toast, 16)
 	stroke(toast, 2, CREAM, 0.6)
 	root.Parent = frames
+	Build.EventCollect(root)
+	Build.EventEarnBits(root)
+	Build.AllPin(root)
+	Build.OneOfOneChip(root)
 	return root
 end
 

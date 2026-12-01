@@ -47,6 +47,9 @@ local LIBRARY = {
 	Coins = { Id = 135483737426662, Volume = 0.55 },
 	Perfect = { Id = 134464238316794, Volume = 0.55 },
 	Encore = { Id = 126615573673174, Volume = 0.5 }, -- "Crowd Cheering": the ENCORE sign lights up before the final round
+	-- the WINTER ROUND sign before the Christmas event's round (GameController/WinterIntro)
+	WinterRound = { Id = 131334185382648, Volume = 0.5 }, -- whoosh, sleigh bells, celesta motif (assets/Audio/UI/WinterRound.mp3)
+	WinterPop = { Id = 115499450947583, Volume = 0.5 }, -- a pop + one small sleigh bell as each sticker lands (assets/Audio/UI/WinterPop.mp3)
 	Rematch = { Id = 9119669160, Volume = 0.5 }, -- the Rematch button popping in at the end of the results reveal
 
 	-- photocard packs (AlbumsController + its Reveal). Made for K-POPPED and uploaded to group

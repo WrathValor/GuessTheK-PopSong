@@ -12,6 +12,24 @@ return {
 	PackArt = "rbxassetid://121282817229778", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Doughnut",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, Christmas lobby music
+			Year = 2021,
+			MusicId = "rbxassetid://105456147039519",
+			PlaybackSpeed = 0.49,
+			TimePosition = 0.6,
+			ChorusPosition = 104,
+		},
+		{
+			Name = "Merry & Happy",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2017,
+			MusicId = "rbxassetid://134141614178518",
+			PlaybackSpeed = 0.60,
+			TimePosition = 1,
+			ChorusPosition = 64.5,
+		},
+		{
 			Name = "Feel Special",
 			Year = 2019,
 			MusicId = "rbxassetid://135973002053138",
@@ -92,7 +110,7 @@ return {
         {
             Name = "Fancy",
             Year = 2019,
-            MusicId = "rbxassetid://134163185063939",
+            MusicId = "rbxassetid://104587831471956",
             AnimationId = "rbxassetid://11866717848",
             PlaybackSpeed = 0.67,
             TimePosition = 1,
@@ -224,7 +242,7 @@ return {
 			Id = "twice-with-youth",
 			Name = "With YOU-th",
 			Year = 2024,
-			Colour = "FFC9A8",
+			Colour = "F8BCB5",
 			Cover = "rbxassetid://136805624717003",
 			Songs = { "ONE SPARK" },
 			Members = { "NAYEON", "JEONGYEON", "MOMO", "SANA", "JIHYO", "MINA", "DAHYUN", "CHAEYOUNG", "TZUYU" },
@@ -244,7 +262,7 @@ return {
 			Id = "twice-this-is-for",
 			Name = "This Is For",
 			Year = 2025,
-			Colour = "FFC9A8",
+			Colour = "EDC0C1",
 			Cover = "rbxassetid://89795493843015",
 			Songs = {},
 			Members = { "CHAEYOUNG", "JEONGYEON", "JIHYO", "MINA", "MOMO", "NAYEON", "SANA", "TZUYU" },

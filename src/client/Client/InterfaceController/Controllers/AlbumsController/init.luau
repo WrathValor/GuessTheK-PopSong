@@ -40,6 +40,7 @@ local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local MarketplaceService = game:GetService("MarketplaceService")
 local RunService = game:GetService("RunService")
+local ContentProvider = game:GetService("ContentProvider")
 
 -- --------------------------------- Imports -------------------------------- --
 local Janitor = require(ReplicatedStorage.Packages.janitor)
@@ -298,6 +299,13 @@ local function fillFace(face: Instance, cardId: string, copies: number, isNew: b
 	end
 	CardDecor.Paint(face, card, cardId, copies, { Serial = serial, Date = os.time() }) -- just rolled
 	face.New.Visible = isNew == true
+	-- an event set's card: the set's name on its chip (Build.EventChips)
+	local ev = face:FindFirstChild("Event")
+	if ev then
+		local event = album.Event and LiveEvents.Get(album.Event)
+		ev.Visible = event ~= nil
+		ev.Text = if event then string.upper(event.Set or event.Name) else ""
+	end
 	return info
 end
 
@@ -713,9 +721,8 @@ function AlbumsController:_fillShop()
 	main.Favs.Empty.Visible = #favourites < AlbumConstants.FAVOURITES_MAX
 	main.Favs.Empty.LayoutOrder = 99
 	self:_groupRow(main.Today, rotation, paint)
-	local grid = main:FindFirstChild("AllGroups")
-	if grid then
-		self:_groupRow(grid, Albums.PullArtists(), paint)
+	if main:FindFirstChild("AllGroups") then
+		self._allPaint = paint -- (the pool paints its tiles as they come into view: _renderAll)
 		self:_hookAllFilters()
 		self:_filterAll()
 	end
@@ -784,6 +791,23 @@ function AlbumsController:_fillShop()
 		end
 		showWithShadow(eventRow, "Open", allowed and eventPacks > 0)
 	end
+	-- the red count after "Unopened" (Build.UnopenedCount): every pack waiting in the box
+	local countChip = unopened:FindFirstChild("Count")
+	if countChip then
+		local n = tickets + genPacks
+		if eventRow and eventRow.Visible then
+			n += Currencies.Count(player, "EventPacks")
+		end
+		countChip.Visible = n > 0
+		countChip.Text = if n > 99 then "99+" else tostring(n)
+	end
+	self._unopenedCount = if countChip then (tonumber(countChip.Text) or 99) * (if countChip.Visible then 1 else 0) else 0
+	self:_fitUnopenedNudge()
+	task.delay(0.2, function() -- (again once the page has laid out)
+		if self._frame then
+			self:_fitUnopenedNudge()
+		end
+	end)
 
 	self:_fillRotation()
 	self:_balance()
@@ -811,27 +835,28 @@ local function newestYear(artist: string): number
 	return best
 end
 
-function AlbumsController:_groupTile(row: Instance, name: string): GuiButton
-	local tile = row:FindFirstChild(name)
-	if tile and tile:IsA("GuiButton") then
-		return tile
-	end
-	tile = row.Template:Clone()
-	tile.Name = name
-	tile.Visible = true
-	self:_dressSleeve(tile.Pack.Sleeve, name)
-	tile.Label.Text = name
+-- the group a tile shows (an All groups tile is pooled: it changes group as the grid scrolls)
+local function tileGroup(tile: Instance): string
+	return tile:GetAttribute("Group") or tile.Name
+end
+
+-- a fresh tile from the row's Template, hidden, its buttons hooked to whatever group it shows
+function AlbumsController:_newGroupTile(row: Instance): GuiButton
+	local tile = row.Template:Clone()
+	tile.Visible = false
 	tile.Parent = row
 	ButtonScale.Apply(tile.Buy)
 	tile.Activated:Connect(function()
 		Sounds.Play("Click")
-		self._shopGroup = name
+		self._shopGroup = tileGroup(tile)
 	end)
 	tile.Buy.Activated:Connect(function()
+		local name = tileGroup(tile)
 		self._shopGroup = name
 		self:_open("Group", self._count, name)
 	end)
 	tile.Pin.Activated:Connect(function()
+		local name = tileGroup(tile)
 		local favourites = Albums.Favourites(PlayerData.Inventory.FavGroups.Get())
 		if not table.find(favourites, name) and #favourites >= AlbumConstants.FAVOURITES_MAX then
 			Sounds.Play("Wrong")
@@ -842,8 +867,66 @@ function AlbumsController:_groupTile(row: Instance, name: string): GuiButton
 		Sounds.Play("Click")
 		AlbumRemote:Fire({ Action = "Star", Group = name })
 	end)
-	self:_hookOdds(tile.Odds, "Group", name)
+	self:_hookOdds(tile.Odds, "Group", function()
+		return tileGroup(tile)
+	end)
 	return tile
+end
+
+-- puts `name` on a tile (its sleeve and label); nothing to do if it already shows it
+function AlbumsController:_setTileGroup(tile: GuiButton, name: string)
+	if tile:GetAttribute("Group") == name then
+		return
+	end
+	if self._oddsLink and self._oddsLink:IsDescendantOf(tile) then
+		self:_hideOdds()
+	end
+	tile:SetAttribute("Group", name)
+	tile.Name = name
+	self:_dressSleeve(tile.Pack.Sleeve, name)
+	tile.Label.Text = name
+end
+
+function AlbumsController:_groupTile(row: Instance, name: string): GuiButton
+	local tile = row:FindFirstChild(name)
+	if tile and tile:IsA("GuiButton") then
+		return tile
+	end
+	tile = self:_newGroupTile(row)
+	self:_setTileGroup(tile, name)
+	tile.Visible = true
+	return tile
+end
+
+-- a tile's price, deal, pin and buy state for `name`
+function AlbumsController:_paintGroupTile(tile: GuiButton, name: string, paint: { [string]: any })
+	local full = AlbumConstants.GROUP_PACK_COST * self._count
+	tile.Bias.Visible = name == paint.Bias
+	local pinned = table.find(paint.Favourites, name) ~= nil
+	tile.Pin.Visible = name ~= paint.Bias
+	tile.Pin.Text = if pinned then "PINNED" else "+ PIN"
+	tile.Pin.BackgroundColor3 = if pinned then C("FFE07A") else C("1E1B2E")
+	tile.Pin.TextColor3 = if pinned then C("1E1B2E") else CREAM
+	tile.Pin.Size = UDim2.fromOffset(if pinned then 60 else 46, 22)
+	-- Today's picks: TODAY_DISCOUNT off, a red tag, the full price struck through
+	local cost = Albums.GroupPackCost(name, paint.Now) * self._count
+	local pick = cost < full
+	tile.Price.Amount.Text = fmt(cost)
+	local was = tile.Price:FindFirstChild("Was")
+	if was then
+		was.Visible = pick
+		was.Text = `<s>{fmt(full)}</s>`
+	end
+	local deal = tile:FindFirstChild("Deal")
+	if deal then
+		deal.Visible = pick
+		deal.Text = `-{math.floor(AlbumConstants.TODAY_DISCOUNT * 100 + 0.5)}%`
+	end
+	tile.BackgroundColor3 = if pick then C("FFE07A") else CREAM
+	tile.BackgroundTransparency = if pick then 0.86 else 0.94
+	tile.Buy.Text = "BUY" .. paint.X
+	tile.Buy.BackgroundColor3 = if name == paint.Bias then C("A7E9B8") else C("FFE07A")
+	showWithShadow(tile, "Buy", paint.Allowed)
 end
 
 -- a row of group tiles in this order (tiles for groups that left it are removed)
@@ -860,36 +943,112 @@ function AlbumsController:_groupRow(row: Instance, names: { string }, paint: { [
 			child:Destroy()
 		end
 	end
-	local full = AlbumConstants.GROUP_PACK_COST * self._count
 	for order, name in names do
 		local tile = self:_groupTile(row, name)
 		tile.LayoutOrder = order
-		tile.Bias.Visible = name == paint.Bias
-		local pinned = table.find(paint.Favourites, name) ~= nil
-		tile.Pin.Visible = name ~= paint.Bias
-		tile.Pin.Text = if pinned then "PINNED" else "+ PIN"
-		tile.Pin.BackgroundColor3 = if pinned then C("FFE07A") else C("1E1B2E")
-		tile.Pin.TextColor3 = if pinned then C("1E1B2E") else CREAM
-		tile.Pin.Size = UDim2.fromOffset(if pinned then 60 else 46, 22)
-		-- Today's picks: TODAY_DISCOUNT off, a red tag, the full price struck through
-		local cost = Albums.GroupPackCost(name, paint.Now) * self._count
-		local pick = cost < full
-		tile.Price.Amount.Text = fmt(cost)
-		local was = tile.Price:FindFirstChild("Was")
-		if was then
-			was.Visible = pick
-			was.Text = `<s>{fmt(full)}</s>`
+		self:_paintGroupTile(tile, name, paint)
+	end
+end
+
+-- [[ All groups: a pool of tiles ]]
+-- Only the rows in view, and one row either side, have tiles; scrolling hands the tiles of rows
+-- that leave the view to the rows coming in (every group used to keep its own tile: ~60 tiles
+-- built, filled and laid out whether seen or not). The cell size and spacing come from the
+-- grid's UIGridLayout in Studio; the pool places the tiles itself, so that layout is taken out
+-- once the sizes are read. _filterAll sets the list, _renderAll fills the rows in view.
+
+function AlbumsController:_allGrid(): Frame?
+	local main = self._frame.Shop.Main
+	local grid = main:FindFirstChild("AllGroups")
+	if not grid or self._allCols then
+		return grid
+	end
+	local layout = grid:FindFirstChildOfClass("UIGridLayout")
+	local cell = if layout then layout.CellSize else UDim2.fromOffset(134, 236)
+	local pad = if layout then layout.CellPadding else UDim2.fromOffset(6, 16)
+	self._allCell = Vector2.new(cell.X.Offset, cell.Y.Offset)
+	self._allPad = Vector2.new(pad.X.Offset, pad.Y.Offset)
+	self._allCols = if layout and layout.FillDirectionMaxCells > 0 then layout.FillDirectionMaxCells else 6
+	if layout then
+		layout:Destroy() -- (the pool places the tiles: _renderAll)
+	end
+	self._allList = {}
+	self._allTiles = {} -- group name → the tile showing it
+	self._allFree = {} -- hidden tiles waiting for a row
+	main:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		self:_renderAll(false)
+	end)
+	main:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:_renderAll(false)
+	end)
+	-- the groups' pack art, fetched now so a recycled tile doesn't flash empty on a fast scroll
+	task.spawn(function()
+		local arts = {}
+		for _, name in Albums.PullArtists() do
+			local album = Albums.ForArtist(name)[1]
+			if album and album.PackArt and album.PackArt ~= "" then
+				table.insert(arts, album.PackArt)
+			end
 		end
-		local deal = tile:FindFirstChild("Deal")
-		if deal then
-			deal.Visible = pick
-			deal.Text = `-{math.floor(AlbumConstants.TODAY_DISCOUNT * 100 + 0.5)}%`
+		pcall(ContentProvider.PreloadAsync, ContentProvider, arts)
+	end)
+	return grid
+end
+
+-- gives the rows in view (and one either side) their tiles; force = repaint every tile shown
+-- (the list, prices, pins or ×N changed), otherwise only when the rows in view change
+function AlbumsController:_renderAll(force: boolean)
+	local grid = self:_allGrid()
+	if not grid or not self._allCols then
+		return
+	end
+	local main = self._frame.Shop.Main
+	local list, cols = self._allList, self._allCols
+	local cell, pad = self._allCell, self._allPad
+	local rowH = cell.Y + pad.Y
+	local k = grid.AbsoluteSize.X / math.max(1, grid.Size.X.Offset) -- screen px per canvas px
+	if k <= 0 then
+		return -- (not laid out yet: the next scroll or resize does it)
+	end
+	-- the view, in the grid's own px from its top
+	local top = (main.AbsolutePosition.Y - grid.AbsolutePosition.Y) / k
+	local bottom = top + main.AbsoluteSize.Y / k
+	local rows = math.ceil(#list / cols)
+	local first = math.max(1, math.floor(top / rowH)) -- (one row above the first in view)
+	local last = math.min(rows, math.floor(bottom / rowH) + 2) -- (and one below the last)
+	if not force and first == self._allFirst and last == self._allLast then
+		return
+	end
+	self._allFirst, self._allLast = first, last
+	local want = {} -- group name → its place in the list
+	for i = (first - 1) * cols + 1, math.min(#list, last * cols) do
+		want[list[i]] = i
+	end
+	for name, tile in self._allTiles do
+		if not want[name] then
+			self._allTiles[name] = nil
+			if self._oddsLink and self._oddsLink:IsDescendantOf(tile) then
+				self:_hideOdds()
+			end
+			tile.Visible = false
+			table.insert(self._allFree, tile)
 		end
-		tile.BackgroundColor3 = if pick then C("FFE07A") else CREAM
-		tile.BackgroundTransparency = if pick then 0.86 else 0.94
-		tile.Buy.Text = "BUY" .. paint.X
-		tile.Buy.BackgroundColor3 = if name == paint.Bias then C("A7E9B8") else C("FFE07A")
-		showWithShadow(tile, "Buy", paint.Allowed)
+	end
+	local paint = self._allPaint
+	for name, i in want do
+		local tile = self._allTiles[name]
+		local fresh = tile == nil
+		if fresh then
+			tile = table.remove(self._allFree) or self:_newGroupTile(grid)
+			self:_setTileGroup(tile, name)
+			self._allTiles[name] = tile
+		end
+		tile.Position = UDim2.fromOffset(((i - 1) % cols) * (cell.X + pad.X), ((i - 1) // cols) * rowH)
+		tile.LayoutOrder = i
+		if paint and (fresh or force) then
+			self:_paintGroupTile(tile, name, paint)
+		end
+		tile.Visible = true
 	end
 end
 
@@ -934,7 +1093,7 @@ end
 -- shows the All groups tiles that match the bar, in its order; sizes the grid and the page
 function AlbumsController:_filterAll()
 	local main = self._frame.Shop.Main
-	local grid = main:FindFirstChild("AllGroups")
+	local grid = self:_allGrid()
 	local bar = main:FindFirstChild("AllFilters")
 	if not grid or not bar then
 		return
@@ -976,16 +1135,7 @@ function AlbumsController:_filterAll()
 			return a:lower() < b:lower()
 		end)
 	end -- (A–Z: PullArtists is already A–Z)
-	local order = {}
-	for i, name in list do
-		order[name] = i
-	end
-	for _, tile in grid:GetChildren() do
-		if tile:IsA("GuiButton") and tile.Name ~= "Template" then
-			tile.Visible = order[tile.Name] ~= nil
-			tile.LayoutOrder = order[tile.Name] or 0
-		end
-	end
+	self._allList = list
 	grid.None.Visible = #list == 0
 	local rows = math.ceil(#list / 6)
 	local h = if rows == 0 then 60 else rows * 236 + (rows - 1) * 16
@@ -998,6 +1148,7 @@ function AlbumsController:_filterAll()
 		end
 	end
 	bar.Sort.Text = `Sort: {q.Sort}`
+	self:_renderAll(true)
 end
 
 -- [[ The odds popover: hover (or tap) a pack's Odds link ]]
@@ -1107,6 +1258,40 @@ function AlbumsController:_hookOdds(link: GuiButton, kind: string, target: strin
 	end)
 end
 
+-- the "8 unopened packs · SHOW" pill (Build.UnopenedNudge): while you have some and the
+-- Unopened box is out of sight below the sidebar's bottom edge
+function AlbumsController:_fitUnopenedNudge()
+	local page = self._frame.Shop
+	local nudge = page:FindFirstChild("UnopenedNudge")
+	if not nudge then
+		return
+	end
+	local side, box = page.Side, page.Side.Unopened
+	local n = self._unopenedCount or 0
+	local hidden = box.AbsolutePosition.Y + 60 > side.AbsolutePosition.Y + side.AbsoluteSize.Y
+	nudge.Visible = n > 0 and hidden
+	nudge.Button.Count.Text = if n > 99 then "99+" else tostring(n)
+	nudge.Button.Label.Text = if n == 1 then "unopened pack" else "unopened packs"
+end
+
+-- scrolls the sidebar down so the Unopened box is in view, and gives it a pop
+function AlbumsController:_showUnopened()
+	local page = self._frame.Shop
+	local side, box = page.Side, page.Side.Unopened
+	local scale = side.AbsoluteSize.Y / math.max(1, side.Size.Y.Offset)
+	if scale <= 0 then
+		return
+	end
+	local maxY = math.max(0, (side.AbsoluteCanvasSize.Y - side.AbsoluteWindowSize.Y))
+	local target = side.CanvasPosition.Y + (box.AbsolutePosition.Y + box.AbsoluteSize.Y - side.AbsolutePosition.Y - side.AbsoluteSize.Y) + 12 * scale
+	TweenService:Create(side, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		CanvasPosition = Vector2.new(0, math.clamp(target, 0, maxY)),
+	}):Play()
+	task.delay(0.45, function()
+		Juice.Pop(box, 0.06)
+	end)
+end
+
 -- "New groups in 5h 12m"; refills the page when the rotation turns over
 function AlbumsController:_fillRotation()
 	local ends = self._rotationEnds or 0
@@ -1116,6 +1301,28 @@ function AlbumsController:_fillRotation()
 		return
 	end
 	self._frame.Shop.Main.TodayHead.NewGroups.Label.Text = `New picks in {clock(left)}`
+end
+
+-- an event pack's sleeve: its own art (LiveEvents Pack.Art) over everything the gen look set
+function AlbumsController:_dressEventSleeve(sleeve: Instance)
+	local live = LiveEvents.Get(ReplicatedStorage:GetAttribute("LiveEvent") or "")
+	local art = live and live.Pack.Art or ""
+	if art == "" then
+		return
+	end
+	sleeve.BackgroundColor3 = Color3.new(1, 1, 1)
+	sleeve.Photo.Image = art
+	sleeve.Photo.Visible = true
+	sleeve.Stripes.Visible = false
+	sleeve.Band.Visible = false
+	local look = sleeve:FindFirstChild("Look")
+	if look then
+		look.Visible = false
+	end
+	local tone = sleeve:FindFirstChild("Tone")
+	if tone then
+		tone.Enabled = false
+	end
 end
 
 -- a sleeve for a pack: a group's colour (and photo, when it has PackArt), a gen's or mix's, or
@@ -1542,6 +1749,9 @@ function AlbumsController:_startPull(packet)
 	local pack = page.Pack
 	local sleeve = pack.Sleeve
 	self:_dressSleeve(sleeve, packet.Group, packet.Gen, packet.Pack)
+	if packet.Kind == "Event" then
+		self:_dressEventSleeve(sleeve)
+	end
 	-- (only several packs at once get the sticker: every pack is 5 cards, the shop says so)
 	sleeve.Sticker.Visible = p.Packs > 1
 	sleeve.Sticker.Count.Text = `{p.Packs}\nPACKS`
@@ -1688,6 +1898,12 @@ function AlbumsController:_nextBack()
 	holder.Face.Visible = true
 	fillFace(holder.Face, pull.Card, pull.Copies, pull.New, pull.Serial)
 	holder.Face.New.Visible = false -- (it pokes out over the back; it pops in after the flip)
+	local evChip = holder.Face:FindFirstChild("Event")
+	local isEvent = evChip ~= nil and evChip.Visible
+	if evChip then
+		evChip.Visible = false -- (the same: it pops in with the flip)
+	end
+	pull.EventCard = isEvent
 	CardDecor.ShowEdges(holder.Face, holder.Face.Card, false) -- (the stars, glow and ribbon too)
 	-- (the binder page tag waits for the flip: it would give the group away)
 	page.Page.Visible = false
@@ -1768,6 +1984,15 @@ function AlbumsController:_landFace(info, pull)
 		local tag = page.Page
 		tag.Visible = true
 		tag.Swatch.BackgroundColor3 = hex(album.Colour, "FF9EC4")
+		-- the album's art: its own cover, else its group's (an event act's: its photo; Build.PageCover)
+		local cover = tag.Swatch:FindFirstChild("Cover")
+		if cover then
+			local art = if album.Cover and album.Cover ~= "" then album.Cover
+				elseif album.PackArt and album.PackArt ~= "" then album.PackArt
+				else groupArt(album.Artist)
+			cover.Image = art
+			cover.Visible = art ~= ""
+		end
 		tag.Album.Text = album.Name
 		tag.Line.Text = `{album.Artist} · binder page`
 		tag.Count.Text = `{have} / {#album.Members}`
@@ -1831,6 +2056,11 @@ function AlbumsController:_landFace(info, pull)
 	if pull.New then
 		Juice.Pop(page.Holder.Face.New, 0.3)
 	end
+	local evChip = page.Holder.Face:FindFirstChild("Event")
+	if evChip and pull.EventCard then
+		evChip.Visible = true
+		Juice.Pop(evChip, 0.3)
+	end
 	-- XP: a first-ever copy, a duplicate towards the stars (more for the 2nd and all 3), and the
 	-- card that filled an album's page
 	local gained = 0
@@ -1879,6 +2109,12 @@ function AlbumsController:_toTray()
 		mini.LayoutOrder = p.Index
 		mini.Visible = true
 		fillFace(mini.Face, pull.Card, pull.Copies, false, pull.Serial)
+		-- at 70 px the album line and the rarity chip can't shrink with the card (phones round
+		-- text up to a readable minimum), so they ran into each other: the tray keeps the photo,
+		-- the name and the card's own colour / foil, which already say the rarity
+		local miniCard = mini.Face.Card
+		miniCard.Album.Visible = false
+		miniCard.Rarity.Visible = false
 		mini.Parent = tray
 		Juice.Pop(mini, 0.2)
 		local left = if p.Size > 1 then (p.Size - (p.Index - 1) % p.Size - 1) else p.Count - p.Index
@@ -2370,6 +2606,18 @@ function AlbumsController:Initialize(interface)
 			end))
 			self:_hookOdds(card.Odds, "Premium", pack.Key)
 		end
+	end
+	-- the unopened pill: scrolling shows or hides it; a tap scrolls to the box
+	local nudge = shopPage:FindFirstChild("UnopenedNudge")
+	if nudge then
+		ButtonScale.Apply(nudge.Button)
+		j:Add(nudge.Button.Activated:Connect(function()
+			Sounds.Play("Click")
+			self:_showUnopened()
+		end))
+		j:Add(shopPage.Side:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+			self:_fitUnopenedNudge()
+		end))
 	end
 	j:Add(shopPage.Side.Unopened.Tickets.Open.Activated:Connect(function()
 		self:_open("Ticket", 1)

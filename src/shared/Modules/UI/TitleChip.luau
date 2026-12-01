@@ -13,6 +13,11 @@
 -- Paint() styles a chip that was built in Studio instead (a TextLabel with a UIStroke and a
 -- "Rainbow" UIGradient): the Index's set reward and the roll reveal's title panel.
 --   TitleChip.Paint(label, "CARAT", "Gold")   -- tier nil = locked (greyed, 🔒)
+-- A few titles have a look all their own, whatever the tier (TITLE_LOOKS): First Snow, the
+-- Christmas '26 set title (board 79h, A · Midnight Snowfall): night blue with an icy inner rim,
+-- white letters, a cold glow, a slow shine, two glints and snow drifting down through it, a
+-- snowflake in front. It is drawn with the group badges' pieces (BuildFx), so any chip that can
+-- show a badge can show it.
 -- Group badges (Modules/Library/Ladders) come as tier "Rung:Bronze" … "Rung:Diamond" / "Rung:Legend"
 -- with an icon ("Cards" = the photocard, "Songs" = the vinyl) and just the fandom's name: the
 -- rung is the chip's look (board 64 · Badges · tier looks; see "Group badges" below). The icon
@@ -146,7 +151,8 @@ end
 -- by TierShine (still with Low effects on). Name tags (new(): the "Street" attribute) keep
 -- Bronze, Silver and Gold still: in a full server only the rare ones move.
 local SPARKLE = "rbxassetid://112483120350596" -- 4-point ✦ (assets/UI/Cards/Sparkle.png)
-local RUNG_RANK = { Bronze = 1, Silver = 2, Gold = 3, Platinum = 4, Diamond = 5, Legend = 6 }
+local RUNG_RANK = { Bronze = 1, Silver = 2, Gold = 3, Platinum = 4, Diamond = 5, Legend = 6, FirstSnow = 7 }
+local SNOWFLAKE = "rbxassetid://76169455721527" -- the event's snowflake (assets/ui/Events/Snowflake.png)
 local function seq(stops: { { any } }): ColorSequence
 	local keys = {}
 	for _, s in stops do
@@ -161,7 +167,12 @@ local RUNG_LOOK = {
 	Platinum = { Foil = seq({ { 0, "E9FBFF" }, { 0.25, "9BE6F2" }, { 0.5, "D8F7FF" }, { 0.75, "6FD0E2" }, { 1, "E9FBFF" } }), Rotation = 30, Shift = true, Sweep = 4, Rim = true, Glow = C("6EDCEB") },
 	Diamond = { Foil = seq({ { 0, "5E86FF" }, { 0.45, "C9D8FF" }, { 0.6, "7FA0FF" }, { 1, "3F5FE6" } }), Rotation = 35, Sweep = 1.9, Sparks = 3, Facets = true, Glow = C("5A82FF"), Text = C("14123A") },
 	Legend = { Ink = true, Sweep = 3, SweepAlpha = 0.55, Spin = true, Dust = true, Glow = C("FFE07A"), Text = Ladders.LEGEND_TEXT },
+	-- titles with their own look (TITLE_LOOKS)
+	FirstSnow = { Foil = seq({ { 0, "34489A" }, { 0.6, "1F2A66" }, { 1, "18204F" } }), Rotation = 90, Sweep = 4.2, SweepAlpha = 0.5, Rim = true, RimColour = C("BFE6FB"), Glow = C("9ED8F5"), Sparks = 2, Snow = true, Text = C("FFFFFF"), Icon = SNOWFLAKE, Upper = true, Solid = C("25337A") },
 }
+-- title → its own look (a RUNG_LOOK key), worn instead of its tier's
+local TITLE_LOOKS = { ["First Snow"] = "FirstSnow" }
+TitleChip.TITLE_LOOKS = TITLE_LOOKS
 local LEGEND_RIM = seq({ { 0, "FF5A4E" }, { 0.2, "FFE07A" }, { 0.4, "A7E9B8" }, { 0.6, "9ED8F5" }, { 0.8, "B9A6FF" }, { 1, "FF9EC4" } })
 
 -- the chip's look pieces, all hidden until a badge shows. Each is a direct child of the chip
@@ -360,8 +371,11 @@ local function paintRung(gui: GuiObject, label: TextLabel, gradient: UIGradient?
 		gradient:SetAttribute("Rung", rung)
 		gradient:SetAttribute("Shine", "Static") -- (TierShine's own loop leaves it alone)
 		gradient.Offset = Vector2.zero
-		gradient.Enabled = not look.Ink
-		if not look.Ink then
+		-- (on a Studio chip the label is the chip: a gradient would tint its white letters too,
+		-- so a light-lettered look goes solid there)
+		local solid = look.Solid ~= nil and gui:IsA("TextLabel")
+		gradient.Enabled = not look.Ink and not solid
+		if not look.Ink and not solid then
 			gradient.Color = look.Foil
 			gradient.Rotation = look.Rotation
 			if look.Shift and not still then
@@ -369,7 +383,9 @@ local function paintRung(gui: GuiObject, label: TextLabel, gradient: UIGradient?
 			end
 		end
 	end
-	gui.BackgroundColor3 = if look.Ink or not gradient then (if look.Ink then INK else Ladders.COLOURS[rung]) else C("FFFFFF")
+	gui.BackgroundColor3 = if look.Solid and (gui:IsA("TextLabel") or not gradient) then look.Solid
+		elseif look.Ink or not gradient then (if look.Ink then INK else Ladders.COLOURS[rung])
+		else C("FFFFFF")
 	-- the outline: ink, or Legend's turning rainbow rim
 	if line then
 		line.Color = if look.Spin and sheen then C("FFFFFF") else INK
@@ -403,6 +419,11 @@ local function paintRung(gui: GuiObject, label: TextLabel, gradient: UIGradient?
 		end
 		gui.FxFacets.Visible = look.Facets == true
 		gui.FxRim.Visible = look.Rim == true
+		local rimLine = gui.FxRim:FindFirstChildOfClass("UIStroke")
+		if rimLine then
+			rimLine.Color = look.RimColour or C("FFFFFF")
+			rimLine.Transparency = if look.RimColour then 0.35 else 0.1
+		end
 		for i = 1, 3 do
 			local g = gui:FindFirstChild("FxGlow" .. i) :: Frame?
 			if g then
@@ -424,20 +445,26 @@ local function paintRung(gui: GuiObject, label: TextLabel, gradient: UIGradient?
 			end
 			local d = gui:FindFirstChild("FxDust" .. i) :: Frame?
 			if d then
-				d.Visible = look.Dust == true
+				d.Visible = look.Dust == true or look.Snow == true
+				d.BackgroundColor3 = if look.Snow then C("FFFFFF") else C("FFE7A0")
 				if look.Dust then
 					TierShine.AddFx(d, "Rise")
+				elseif look.Snow then
+					-- snow: each flake its own pace, from where fitFx put it
+					d:SetAttribute("BaseX", d.Position.X.Offset)
+					d:SetAttribute("Period", 2.6 + i * 0.5)
+					TierShine.AddFx(d, "Fall")
 				end
 			end
 		end
 	end
 	label.RichText = false
 	label.TextColor3 = look.Text or INK
-	local image = iconKind and Ladders.ICONS[iconKind]
+	local image = look.Icon or (iconKind and Ladders.ICONS[iconKind])
 	if icon and pad then
 		icon.Visible = image ~= nil
 		icon.Image = image or ""
-		icon.ImageColor3 = if look.Ink then Ladders.LEGEND_TEXT else C("FFFFFF")
+		icon.ImageColor3 = if look.Ink and not look.Icon then Ladders.LEGEND_TEXT else C("FFFFFF")
 		local left = pad:GetAttribute("BaseLeft") + (if image then icon.Size.X.Offset + 3 else 0)
 		pad.PaddingLeft = UDim.new(0, left)
 		local x = if icon.Parent == label then 4 - left else 4
@@ -529,8 +556,12 @@ end
 function TitleChip.Set(chip: Instance, title: string?, tier: string?, icon: string?)
 	local label0 = chip:FindFirstChild("Title") :: TextLabel
 	local gui = chip :: GuiObject
+	local own = title and TITLE_LOOKS[title]
+	if own then
+		tier = "Rung:" .. own -- (a title with its own look wears it whatever the tier)
+	end
 	if paintRung(gui, label0, chip:FindFirstChild("Rainbow") :: UIGradient?, tier, icon) then
-		label0.Text = title or ""
+		label0.Text = if own and RUNG_LOOK[own].Upper then string.upper(title :: string) else title or ""
 		gui.Visible = title ~= nil and title ~= ""
 		return
 	end
@@ -550,8 +581,12 @@ end
 local LOCKED_BG, LOCKED_TEXT, LOCKED_LINE = C("ECE6DA"), C("8A8398"), C("A39A8C")
 
 function TitleChip.Paint(label: TextLabel, title: string, tier: string?, icon: string?)
+	local own = TITLE_LOOKS[title]
+	if own and tier ~= nil then
+		tier = "Rung:" .. own -- (unlocked: its own look; locked stays greyed)
+	end
 	if paintRung(label, label, label:FindFirstChild("Rainbow") :: UIGradient?, tier, icon) then
-		label.Text = title -- (paintRung set the border: ink, or Legend's gold)
+		label.Text = if own and RUNG_LOOK[own].Upper and tier ~= nil then string.upper(title) else title -- (paintRung set the border: ink, or Legend's gold)
 		return
 	end
 	local locked = tier == nil or TIER_COLOURS[tier] == nil

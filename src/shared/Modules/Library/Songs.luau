@@ -26,7 +26,7 @@ local Songs = {}
 
 --| Catalog
 -- JSON, one entry per group: { C = company, A = artist, T = group type, G = generation,
--- S = status, K = colour, R = gradient { { time, hex }, … }, L = { { name, year }, … },
+-- S = status, K = colour, R = gradient { { time, hex }, … }, L = { { name, year, winter? }, … },
 -- B = albums { { Id, Name, Year, Colour, Songs, Members, Keys, Versions, Art, Cover, Generation, PackArt }, … } (only groups
 -- with albums; a group whose songs are all drafts still comes through for its albums) }
 
@@ -73,7 +73,7 @@ local function publish(entries, albums)
 			groups[key] = group
 			table.insert(order, group)
 		end
-		table.insert(group.L, { song.Name, song.Year })
+		table.insert(group.L, if song.Winter then { song.Name, song.Year, 1 } else { song.Name, song.Year })
 	end
 	for _, album in albums do
 		local key = `{album.Company}/{album.Artist}`
@@ -125,6 +125,7 @@ local function readCatalog()
 				Status = group.S,
 				Colour = group.K,
 				Gradient = gradient,
+				Winter = if pair[3] == 1 then true else nil,
 			})
 		end
 		for _, album in group.B or {} do
@@ -182,6 +183,24 @@ end
 Songs.All = All
 Songs.Albums = albums
 
+-- Winter songs (Winter = true in a group module): the Christmas event's guessing side
+-- (Constants/LiveEvents Winter / Advent). In Studio, while the library has none yet, the first
+-- STUDIO_WINTER_STANDINS songs stand in for them so the winter round, theme and advent can be
+-- played (never on a live server).
+local STUDIO_WINTER_STANDINS = 30
+local Winter = {}
+for _, song in All do
+	if song.Winter then
+		table.insert(Winter, song)
+	end
+end
+if #Winter == 0 and RunService:IsStudio() and RunService:IsRunning() then
+	for i = 1, math.min(STUDIO_WINTER_STANDINS, #All) do
+		All[i].Winter = true
+		table.insert(Winter, All[i])
+	end
+end
+
 --| Functions
 
 function Songs.GetAllSongs()
@@ -190,6 +209,11 @@ end
 
 function Songs.GetById(id: string)
 	return ById[id]
+end
+
+-- every winter song (see Winter above)
+function Songs.Winter(): { any }
+	return Winter
 end
 
 -- A random song from `pool`. `weight(song)` (optional) makes some songs likelier: a song
@@ -344,7 +368,7 @@ end
 
 -- What the client needs to show an option. Never includes clip assets.
 function Songs.Public(song)
-	return { Id = song.Id, Name = song.Name, Artist = song.Artist, Generation = song.Generation, Year = song.Year, Colour = song.Colour }
+	return { Id = song.Id, Name = song.Name, Artist = song.Artist, Generation = song.Generation, Year = song.Year, Colour = song.Colour, Winter = song.Winter }
 end
 
 return Songs

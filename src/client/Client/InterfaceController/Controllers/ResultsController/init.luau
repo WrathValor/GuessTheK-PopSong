@@ -2,6 +2,10 @@
 -- per-round table, the total bar and your all-time record against this rival on the left;
 -- the winner's banner + photocard, what you earned (coins, XP, streak), your level and
 -- CONTINUE / REMATCH on the right.
+-- After a 1v1 or ghost loss the right side is about you instead (design canvas, board 84):
+-- your card under a GOOD TRY! ribbon, who beat you and your best round (LossNote), right
+-- answers in the third tile, how many wins the next level reward is, a streak row with SAVE
+-- STREAK when a 2+ streak just ended (the offer still pops up by itself too), BACK TO STREET.
 -- Solo practice swaps the copied "rival" for its own layout: a GUESSED AT column (how much of
 -- the clip you needed), a rank stamp and personal best, Play again and Find a rival.
 -- Auto next: once the reveal is done, REMATCH / PLAY AGAIN counts down AUTO_NEXT seconds (its
@@ -193,6 +197,26 @@ local function nextReward(level: number): string?
 	return nil
 end
 
+-- after a loss: how close the next level is in wins (a win's XP plus a few right answers
+-- each), then the next level reward: "LV 9 in about 3 wins · LV 10 Rookie title" (the next
+-- level is always close; the reward can be a long way off, so it isn't counted in wins)
+local WIN_XP_GUESS = DuelConstants.XP_WIN + 3 * DuelConstants.XP_CORRECT
+local function nextRewardWins(totalXP: number): string?
+	local level, into, need = Levels.FromXP(totalXP)
+	if level >= Levels.MAX_LEVEL then
+		return nil
+	end
+	local wins = math.max(1, math.ceil((need - into) / WIN_XP_GUESS))
+	local soon = `LV {level + 1} in about {wins} win{if wins == 1 then "" else "s"}`
+	for _, r in RewardsCatalog.LEVEL_REWARDS do
+		if r.Level > level then
+			local what = if r.Reward.Title then `{r.Reward.Title} title` else RewardsCatalog.RewardText(r.Reward)
+			return if r.Level == level + 1 then `{soon} · {what}` else `{soon} · LV {r.Level} {what}`
+		end
+	end
+	return soon
+end
+
 -- the Level card: "Lv n", XP into the level, the bar (lilac = what you had, yellow = this
 -- match) and the next level reward
 local function fillLevel(card, before: number?, gained: number)
@@ -323,6 +347,27 @@ function Results:Initialize(interface)
 	self._rematch, self._leave = rematch, leave
 	self._janitor:Add(w.Rematch.Activated:Connect(rematch))
 	self._janitor:Add(w.Leave.Activated:Connect(leave))
+
+	-- the loss layout's streak row: SAVE STREAK opens the Save Streak offer again (it pops up by
+	-- itself after the reveal; this is for someone who closed it), and a save marks the row
+	local function streakSaved()
+		local row = w:FindFirstChild("StreakRow")
+		if row then
+			row.Label.Text = "Streak saved!"
+			row.Note.Text = "It carries on from your next win"
+			row.Save.Visible = false
+		end
+	end
+	self._streakSaved = streakSaved -- handed to the Save Streak controller in Show
+	local row = w:FindFirstChild("StreakRow")
+	if row then
+		self._janitor:Add(row.Save.Activated:Connect(function()
+			local s = self._interface:GetController("SaveStreak")
+			if s and (self._lostStreak or 0) >= 2 then
+				s:Show(self._lostStreak)
+			end
+		end))
+	end
 
 	-- the 2× Coins row: its price (once), and BUY opens Roblox's pass prompt
 	task.spawn(function()
@@ -482,11 +527,29 @@ function Results:Show(packet, info)
 
 	self:_season(packet)
 
-	-- winner card: their banner + photocard (yours on a draw or in solo), name, title
+	-- a 1v1 or ghost game you lost: the panel is about you (see the header)
+	local lost = not solo and not packet.Draw and not packet.Party and not packet.Tutorial
+		and packet.Winner ~= nil and packet.Winner ~= LOCAL_PLAYER.UserId
+	local mineEarly = packet.Rewards[ME] or {}
+	self._lostStreak = if lost then (mineEarly.StreakLost or 0) else 0
+
+	-- right answers this game, and your best round (the most points you took from one)
+	local rightCount, bestRound, bestPoints = 0, nil, 0
+	for _, round in packet.Rounds do
+		local pick = round.Picks and round.Picks[ME]
+		if pick and pick.Correct then
+			rightCount += 1
+			if (pick.Points or 0) > bestPoints then
+				bestRound, bestPoints = round, pick.Points
+			end
+		end
+	end
+
+	-- winner card: their banner + photocard (yours on a draw, in solo or after a loss), name, title
 	local winnerId = packet.Winner
-	local showId = winnerId or LOCAL_PLAYER.UserId
+	local showId = if lost then LOCAL_PLAYER.UserId else winnerId or LOCAL_PLAYER.UserId
 	local name
-	if packet.Solo then
+	if packet.Solo or lost then
 		name = LOCAL_PLAYER.DisplayName
 	elseif packet.Draw then
 		name = "It's a draw!"
@@ -497,7 +560,7 @@ function Results:Show(packet, info)
 	end
 	w:FindFirstChild("Name").Text = name
 	w.Ribbon.Visible = not packet.Draw
-	w.Ribbon.Label.Text = if packet.Solo then "SOLO" else "WINNER"
+	w.Ribbon.Label.Text = if packet.Solo then "SOLO" elseif lost then "GOOD TRY!" else "WINNER"
 	local shown = Players:GetPlayerByUserId(showId) -- nil if they've already left
 	local _, _, bannerId, photocardId = SeasonArt.Of(shown)
 	-- (BannerClip.BannerShape.Banner: only its top-right corner is round, see ./Build)
@@ -505,7 +568,16 @@ function Results:Show(packet, info)
 	SeasonArt.PaintBanner(banner, bannerId)
 	SeasonArt.PaintPhotocard(w.Card, photocardId)
 	local title = shown and shown:GetAttribute("Title")
-	w.Title.Visible = type(title) == "string" and title ~= "" and not packet.Draw
+	w.Title.Visible = type(title) == "string" and title ~= "" and not packet.Draw and not lost
+	local lossNote = w:FindFirstChild("LossNote")
+	if lossNote then
+		lossNote.Visible = lost
+		if lost then
+			local theirs = if rivalKey then packet.Scores[rivalKey] or 0 else 0
+			local best = if bestRound then `Your best: {bestRound.Name}, +{bestPoints}` else "No right answers this time"
+			lossNote.Text = `Lost to {rivalName} · {packet.Scores[ME] or 0}–{theirs}\n{best}`
+		end
+	end
 	if w.Title.Visible then
 		TitleChip.Paint(w.Title, title, shown:GetAttribute("TitleTier") or "Normal", shown:GetAttribute("TitleIcon"))
 	end
@@ -522,14 +594,33 @@ function Results:Show(packet, info)
 	w.Coins.Value.Text = `+{mine.Coins or 0}`
 	w.Coins.Detail.Text = mine.CoinsDetail or ""
 	w.XP.Value.Text = `+{mine.XP or 0}`
+	local xpDetail = w.XP:FindFirstChild("Detail")
+	if xpDetail then
+		-- duels: what the right answers paid (DuelConstants.XP_CORRECT each)
+		xpDetail.Text = if not solo and rightCount > 0 then `{rightCount} right · +{rightCount * DuelConstants.XP_CORRECT}` else ""
+	end
 	if solo then
 		w.Streak.Label.Text = "SCORE"
 		w.Streak.Value.Text = `{myScore} / {self._max}`
+	elseif lost then
+		-- the streak has its own row now (StreakRow); this tile says what went right
+		w.Streak.Label.Text = "RIGHT"
+		w.Streak.Value.Text = `{rightCount} / {#packet.Rounds}`
 	else
 		w.Streak.Label.Text = "STREAK"
 		w.Streak.Value.Text = if (mine.Streak or 0) > 0 then `{mine.Streak} win{if mine.Streak == 1 then "" else "s"}` else "Reset"
 	end
 	fillLevel(w.Level, mine.XPBefore, mine.XP or 0)
+	if lost and mine.XPBefore then
+		local wins = nextRewardWins(mine.XPBefore + (mine.XP or 0))
+		if wins then
+			w.Level.Next.Text = wins
+		end
+	end
+	local leaveLabel = w.Leave:FindFirstChild("Label")
+	if leaveLabel then
+		leaveLabel.Text = if lost then "BACK TO STREET" else "CONTINUE"
+	end
 
 	-- solo: rank stamp, personal best and how far the next rank is
 	if solo and not packet.Tutorial then
@@ -589,8 +680,31 @@ function Results:Show(packet, info)
 	local likes = tonumber(ReplicatedStorage:GetAttribute(LikeGoalConstants.ATTRIBUTE)) or -1
 	local reached = tonumber(ReplicatedStorage:GetAttribute(LikeGoalConstants.REACHED)) or 0
 	local goal = LikeGoalConstants.State(reached)
+	-- a 2+ streak that just ended: its row (with SAVE STREAK) takes the line's spot
+	local streakRow = w:FindFirstChild("StreakRow")
+	local streakLost = self._lostStreak >= 2
+	if streakRow then
+		streakRow.Visible = streakLost
+		if streakLost then
+			local saver = self._interface:GetController("SaveStreak")
+			if saver then
+				saver.OnSaved = self._streakSaved
+			end
+			local n = self._lostStreak
+			local bonus
+			for _, pair in DuelConstants.STREAK_MULTIPLIERS do
+				if n >= pair[1] then
+					bonus = pair[2]
+					break
+				end
+			end
+			streakRow.Label.Text = `Your {n}-win streak ends here`
+			streakRow.Note.Text = if bonus then `Save it to keep the {bonus}× coin bonus` else "Save it and keep building"
+			streakRow.Save.Visible = true
+		end
+	end
 	local played = not packet.Party and not packet.Tutorial and not (solo and mine.LevelUp ~= nil)
-	local liked = played and not doubled and goal ~= nil and likes >= 0
+	local liked = played and not doubled and not streakLost and goal ~= nil and likes >= 0
 	w.LikeLine.Visible = liked
 	if liked and goal then
 		fillLikeLine(w.LikeLine, likes, goal)

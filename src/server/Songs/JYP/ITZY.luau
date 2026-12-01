@@ -12,6 +12,15 @@ return {
 	PackArt = "rbxassetid://118012274800437", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Snowy",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2022,
+			MusicId = "rbxassetid://117118159723297",
+			PlaybackSpeed = 0.83,
+			TimePosition = 0.5,
+			ChorusPosition = 125,
+		},
+		{
 			Name = "DALLA DALLA",
 			Year = 2019,
 			MusicId = "rbxassetid://75017814473212",
@@ -171,7 +180,8 @@ return {
 			Id = "itzy-gold",
 			Name = "GOLD",
 			Year = 2024,
-			Colour = "FF9EB0",
+			Colour = "F6E2B0",
+			Cover = "rbxassetid://111072949823679",
 			Songs = {},
 			Members = { "YEJI", "LIA", "RYUJIN", "CHAERYEONG", "YUNA" },
 			Art = {
@@ -180,6 +190,22 @@ return {
 				["RYUJIN"] = "rbxassetid://102276654471065",
 				["CHAERYEONG"] = "rbxassetid://121605476551605",
 				["YUNA"] = "rbxassetid://115792437433727",
+			},
+		},
+		{
+			Id = "itzy-cheshire",
+			Name = "Cheshire",
+			Year = 2022,
+			Colour = "C0EDE5",
+			Cover = "rbxassetid://121650884483929",
+			Songs = {},
+			Members = { "CHAERYEONG", "LIA", "RYUJIN", "YEJI", "YUNA" },
+			Art = {
+				["CHAERYEONG"] = "rbxassetid://83283543382197",
+				["LIA"] = "rbxassetid://120559436536828",
+				["RYUJIN"] = "rbxassetid://95573818975353",
+				["YEJI"] = "rbxassetid://124969342123526",
+				["YUNA"] = "rbxassetid://99607728620648",
 			},
 		},
 	},

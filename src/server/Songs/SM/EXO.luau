@@ -12,6 +12,51 @@ return {
 	PackArt = "rbxassetid://111442422043957", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Christmas Day",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2013,
+			MusicId = "rbxassetid://129598937381563",
+			PlaybackSpeed = 0.84,
+			TimePosition = 2,
+			ChorusPosition = 51.7,
+		},
+		{
+			Name = "The First Snow",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2013,
+			MusicId = "rbxassetid://85097842036549",
+			PlaybackSpeed = 0.53,
+			TimePosition = 0.5,
+			ChorusPosition = 25.1,
+		},
+		{
+			Name = "Miracles in December",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2013,
+			MusicId = "rbxassetid://94822730481642",
+			PlaybackSpeed = 0.96,
+			TimePosition = 1,
+			ChorusPosition = 119.6,
+		},
+		{
+			Name = "Universe",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2017,
+			MusicId = "rbxassetid://91326370193420",
+			PlaybackSpeed = 0.60,
+			TimePosition = 1,
+			ChorusPosition = 83.4,
+		},
+		{
+			Name = "Unfair",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2015,
+			MusicId = "rbxassetid://74737226096047",
+			PlaybackSpeed = 0.92,
+			TimePosition = 1,
+			ChorusPosition = 37.1,
+		},
+		{
 			Name = "Monster",
 			Year = 2016,
 			MusicId = "rbxassetid://101024672072100",
@@ -106,7 +151,7 @@ return {
 			Id = "exo-exact",
 			Name = "EX'ACT",
 			Year = 2016,
-			Colour = "BFE7D9",
+			Colour = "D9DCE8",
 			Cover = "rbxassetid://138913652123717",
 			Songs = { "Monster" },
 			Members = { "XIUMIN", "SUHO", "LAY", "BAEKHYUN", "CHEN", "CHANYEOL", "D.O.", "KAI", "SEHUN" },
@@ -126,9 +171,9 @@ return {
 			Id = "exo-obsession",
 			Name = "Obsession",
 			Year = 2019,
-			Colour = "CFD5E6",
+			Colour = "D9DCE8",
 			Cover = "rbxassetid://92499028013907",
-			Songs = {},
+			Songs = { "Obsession" },
 			Members = { "BAEKHYUN", "CHANYEOL", "CHEN", "KAI", "SEHUN", "SUHO" },
 			Art = {
 				["BAEKHYUN"] = "rbxassetid://86172412327755",

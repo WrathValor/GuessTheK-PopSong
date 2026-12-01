@@ -14,7 +14,9 @@ local ChangeHistoryService = game:GetService("ChangeHistoryService")
 local SoundService = game:GetService("SoundService")
 local RunService = game:GetService("RunService")
 
--- tabs = the company folders under ServerScriptService.Songs (read when the widget opens; ↻ re-reads)
+-- tabs = the company folders under ServerScriptService.Songs (read when the widget opens; ↻ re-reads),
+-- plus a Winter tab: every song marked Winter = true (the Christmas event's songs), from any company
+local WINTER_TAB = "Winter"
 local TIERS = { 0.1, 0.5, 2, 8, 15 }
 
 -- --------------------------------- Theme ---------------------------------- --
@@ -453,16 +455,29 @@ local function loadFile(name: string)
 	end
 	songButtons = {}
 	songs = {}
-	local folder = companyFolder()
-	if not folder then
-		setStatus(`Couldn't find ServerScriptService.Songs.{name}`, BAD)
-		return
+	local winterOnly = name == WINTER_TAB
+	local folders = {}
+	if winterOnly then
+		for _, f in (songsFolder() and songsFolder():GetChildren() or {}) do
+			if f:IsA("Folder") then
+				table.insert(folders, f)
+			end
+		end
+	else
+		local folder = companyFolder()
+		if not folder then
+			setStatus(`Couldn't find ServerScriptService.Songs.{name}`, BAD)
+			return
+		end
+		folders = { folder }
 	end
-	-- every song of every group in this company; each remembers its module + position
+	-- every song of every group in this company (or every winter song); each remembers its module + position
 	local modules = {}
-	for _, m in folder:GetChildren() do
-		if m:IsA("ModuleScript") then
-			table.insert(modules, m)
+	for _, folder in folders do
+		for _, m in folder:GetChildren() do
+			if m:IsA("ModuleScript") then
+				table.insert(modules, m)
+			end
 		end
 	end
 	table.sort(modules, function(a, b)
@@ -474,6 +489,9 @@ local function loadFile(name: string)
 		end)
 		if ok and type(group) == "table" and type(group.Songs) == "table" then
 			for i, song in group.Songs do
+				if winterOnly and not song.Winter then
+					continue
+				end
 				local entry = table.clone(song)
 				entry.Artist = group.Group or m.Name
 				entry.Module = m
@@ -518,6 +536,7 @@ local function buildTabs()
 		end
 	end
 	table.sort(names)
+	table.insert(names, WINTER_TAB)
 	for i, name in names do
 		local b = textButton(tabs, name, 0, nil, i)
 		b.AutomaticSize = Enum.AutomaticSize.X

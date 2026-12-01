@@ -26,7 +26,8 @@ return {
 			Id = "stayc-staydom",
 			Name = "STAYDOM",
 			Year = 2021,
-			Colour = "FFC2D1",
+			Colour = "F9F6B4",
+			Cover = "rbxassetid://101196843810073",
 			Songs = { "ASAP" },
 			Members = { "SUMIN", "SIEUN", "ISA", "SEEUN", "YOON", "J" },
 			Art = {

@@ -201,7 +201,9 @@ function HUDController.SetXP(self: Self, totalXP: number)
 end
 
 -- [[ Coins ]]
--- Menu.Coins: the amount + coin on the dark band over Quick Play (tap: Shop › Coins)
+-- Menu.Coins: the dark band over Quick Play (tap: Shop › Coins): your coins, always, in the
+-- middle (Main), and either side every other currency you have at least 1 of (Left / Right:
+-- Cur_<Id>, BuildV3.MenuCurrencies: pack tickets, the event's Snowflakes).
 
 function HUDController._bindCurrency(self: Self)
 	local band = self._hud.Menu.Coins
@@ -219,9 +221,63 @@ function HUDController._bindCurrency(self: Self)
 		Juice.Pop(card, if value > old then 0.1 else 0.05)
 	end
 
+	-- coins always show, in the middle; Left and Right sit against them and the band widens to
+	-- cover everything (the canvas is scaled: sizes are read back in canvas pixels)
+	local main = band.Main
+	local function fitBand()
+		local scale = band.AbsoluteSize.Y / math.max(1, band.Size.Y.Offset)
+		if scale <= 0 then
+			return
+		end
+		local half = main.AbsoluteSize.X / scale / 2
+		local gap = 14
+		-- how far the row reaches either side of the coins; the whole row is centred, so with
+		-- only one side showing (just tickets, say) the pair sits evenly in the band
+		local leftReach = half + (if band.Left.Visible then gap + band.Left.AbsoluteSize.X / scale else 0)
+		local rightReach = half + (if band.Right.Visible then gap + band.Right.AbsoluteSize.X / scale else 0)
+		local shift = (leftReach - rightReach) / 2
+		main.Position = UDim2.new(0.5, shift, 0.5, 0)
+		band.Left.Position = UDim2.new(0.5, shift - (half + gap), 0.5, 0)
+		band.Right.Position = UDim2.new(0.5, shift + half + gap, 0.5, 0)
+		band.Size = UDim2.fromOffset(math.max(300, math.floor(leftReach + rightReach + 140)), band.Size.Y.Offset)
+	end
+	for _, f in { main, band.Left, band.Right } do
+		self._janitor:Add(f:GetPropertyChangedSignal("AbsoluteSize"):Connect(fitBand))
+	end
 	self._janitor:Add(PlayerData.Currencies.Won.Observe(function(coins: number)
-		animateNumber("Coins", band, band.Amount, coins)
+		animateNumber("Coins", band, main.Amount, coins)
+		fitBand()
 	end))
+	-- the rest, from the attributes the server mirrors (Constants/Currencies): each only at 1+
+	for _, side in { band.Left, band.Right } do
+		local function sideVisible()
+			local any = false
+			for _, g in side:GetChildren() do
+				if g:IsA("GuiObject") and g.Visible then
+					any = true
+				end
+			end
+			side.Visible = any
+		end
+		for _, group in side:GetChildren() do
+			local c = string.sub(group.Name, 1, 4) == "Cur_" and Currencies.Get(string.sub(group.Name, 5)) or nil
+			if c then
+				local function update()
+					local n = Currencies.Count(Players.LocalPlayer, c.Id)
+					group.Visible = n > 0
+					if n > 0 then
+						animateNumber(c.Id, band, group.Amount, n)
+					else
+						shown[c.Id] = nil
+					end
+					sideVisible()
+					fitBand()
+				end
+				self._janitor:Add(Players.LocalPlayer:GetAttributeChangedSignal(c.Attribute):Connect(update))
+				update()
+			end
+		end
+	end
 
 	-- the Shop's red count: coin upgrades you can afford right now (not maxed)
 	local function shopBadge()
@@ -467,6 +523,7 @@ function HUDController._bindEvents(self: Self)
 			end
 			local today = ev.Day.Get() == LiveEvents.Day(workspace:GetServerTimeNow())
 			local daily, total = ev.Daily.Get() or {}, ev.Total.Get() or {}
+			local cards = PlayerData.Inventory.Cards.Get() or {}
 			local dailyClaimed, claimed = {}, {}
 			for _, id in ev.DailyClaimed.Get() or {} do
 				dailyClaimed[id] = true
@@ -483,7 +540,8 @@ function HUDController._bindEvents(self: Self)
 				end
 			end
 			for _, m in event.Missions do
-				if not claimed[m.Id] and (total[m.Stat] or 0) >= m.Goal then
+				local have, goal = LiveEvents.Progress(event, m, total, cards)
+				if not claimed[m.Id] and have >= goal then
 					n += 1
 				end
 			end
@@ -494,16 +552,16 @@ function HUDController._bindEvents(self: Self)
 	local function paint()
 		local id = ReplicatedStorage:GetAttribute("LiveEvent")
 		local event = if type(id) == "string" and id ~= "" then LiveEvents.Get(id) else nil
-		tile.Visible = event ~= nil
+		-- always shown: with no event live the screen shows what's coming (EventsController)
+		tile.Visible = true
 		if shadow then
-			shadow.Visible = event ~= nil
+			shadow.Visible = true
 		end
-		-- no event: Gifts closes the gap
 		if gifts and giftsAt then
-			gifts.Position = if event then giftsAt else tile.Position
+			gifts.Position = giftsAt
 		end
-		if giftsShadow and giftsShadowAt and shadow then
-			giftsShadow.Position = if event then giftsShadowAt else shadow.Position
+		if giftsShadow and giftsShadowAt then
+			giftsShadow.Position = giftsShadowAt
 		end
 		if count then
 			local n = if event then ready(event) else 0
@@ -522,6 +580,15 @@ function HUDController._bindEvents(self: Self)
 		if ok and conn then
 			self._janitor:Add(conn)
 		end
+	end
+	-- (the set mission counts your cards)
+	local okCards, cardsConn = pcall(function()
+		return PlayerData.Inventory.Cards.Observe(function()
+			task.defer(paint)
+		end)
+	end)
+	if okCards and cardsConn then
+		self._janitor:Add(cardsConn)
 	end
 	self._janitor:Add(tile.Activated:Connect(function()
 		self:_open("Events")
@@ -791,12 +858,17 @@ function HUDController._bindKPopped(self: Self)
 		end
 		biasButton.Card.Art.Image = art
 	end
-	-- the badges: free packs ready on Packs (the red count), coins waiting on the Binder ("+412")
+	-- the badges: every pack you can open right now on Packs (the red count: free packs ready,
+	-- pack tickets, gen packs and the live event's packs), coins waiting on the Binder ("+412")
 	local function fillBadges()
 		if packs and packs:FindFirstChild("Count") then
 			local free = Albums.FreePacks(PlayerData.Inventory.FreePacks.Get() or 0, PlayerData.Inventory.FreePackAt.Get() or 0, os.time(), Upgrades.Levels(PlayerData))
-			packs.Count.Visible = free > 0
-			packs.Count.Text = if free > 9 then "9+" else tostring(free)
+			local n = free + Currencies.Count(LOCAL_PLAYER, "Tickets") + Currencies.Count(LOCAL_PLAYER, "GenPacks")
+			if ReplicatedStorage:GetAttribute("LiveEvent") then
+				n += Currencies.Count(LOCAL_PLAYER, "EventPacks")
+			end
+			packs.Count.Visible = n > 0
+			packs.Count.Text = if n > 9 then "9+" else tostring(n)
 		end
 		if binderTile and binderTile:FindFirstChild("Waiting") then
 			local coins = waiting()
@@ -814,6 +886,11 @@ function HUDController._bindKPopped(self: Self)
 	for _, field in { PlayerData.Inventory.Cards, PlayerData.Inventory.Pins, PlayerData.Inventory.Bias, PlayerData.Inventory.FreePacks, PlayerData.Rewards.BinderAt } do
 		self._janitor:Add(field.Observe(all))
 	end
+	-- (unopened packs are attributes the server mirrors: Constants/Currencies)
+	for _, id in { "Tickets", "GenPacks", "EventPacks" } do
+		self._janitor:Add(LOCAL_PLAYER:GetAttributeChangedSignal(Currencies.Get(id).Attribute):Connect(fillBadges))
+	end
+	self._janitor:Add(ReplicatedStorage:GetAttributeChangedSignal("LiveEvent"):Connect(fillBadges))
 	-- the coins waiting tick up; the free-pack clock refills
 	local ticker = task.spawn(function()
 		while true do

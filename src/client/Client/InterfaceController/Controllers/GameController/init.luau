@@ -31,6 +31,10 @@ local PadBinds = require(ReplicatedStorage.Modules.UI.PadBinds)
 local PackTag = require(script.PackTag)
 local RevealOwner = require(script.RevealOwner)
 local OpenChip = require(script.OpenChip) -- open practice: STAGE OPEN / RIVAL WAITING
+local TimingStrip = require(script.TimingStrip) -- reveal: who guessed on which snippet
+local WinterTag = require(script.WinterTag) -- the WINTER ROUND chip (Christmas event)
+local WinterIntro = require(script.WinterIntro) -- the WINTER ROUND sign before that round
+local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 
 -- -------------------------------- Variables ------------------------------- --
 local LOCAL_PLAYER = Players.LocalPlayer
@@ -116,6 +120,7 @@ function Game:Initialize(interface)
 	local controls = self._frame.Controls
 	self.Loader = LoadingCard.new(self._frame, controls.PlayButton)
 	self.Encore = EncoreBanner.new(self._frame)
+	self.WinterIntro = WinterIntro.new(self._frame)
 	self.OpenChip = OpenChip.new(self._frame)
 
 	self._janitor:Add(controls.PlayButton.Activated:Connect(function()
@@ -216,8 +221,17 @@ function Game:OnEncore(packet)
 	self.Encore:Play(packet)
 end
 
+-- The event's winter round moment (./WinterIntro): the server waits WINTER_INTRO seconds
+-- after sending this before the round starts.
+function Game:OnWinter(packet)
+	self:_revealAnswers(false)
+	self._frame.Reveal.Visible = false
+	self.WinterIntro:Play(packet)
+end
+
 function Game:OnRound(packet)
 	self.Encore:Hide()
+	self.WinterIntro:Hide()
 	self._round:Cleanup()
 	self:_dropSnippet()
 	local controls = self._frame.Controls
@@ -238,12 +252,13 @@ function Game:OnRound(packet)
 		OwnedTag = packet.OwnedTag, -- who owns the song: shown on the reveal (./RevealOwner)
 	}
 	self.Scoreboard.Rounds = packet.Rounds
-	self.Scoreboard:UpdateRound(packet.Round, packet.Multiplier)
+	self.Scoreboard:UpdateRound(packet.Round, packet.Multiplier, packet.Winter ~= nil)
 	if self.FFA then
 		self.FFA.Rounds = packet.Rounds
 		self.FFA:UpdateRound(packet.Round)
 		self.FFA:SetAll("Listening…")
 	end
+	WinterTag.Set(self._frame, packet.Winter) -- the event's double-points Christmas round
 	PackTag.Set(self._frame, nil, packet.Theme) -- ownership shows on the reveal now, not during the round
 	-- open practice: the STAGE OPEN chip has the spot under the scoreboard, so the theme tag
 	-- drops below it
@@ -263,7 +278,7 @@ function Game:OnRound(packet)
 	self.Snippet = snippet
 	controls.Interactable = false
 	self.Loader:HideReady()
-	self.Loader:ShowLoading(packet.Round, packet.Mode, packet.Multiplier)
+	self.Loader:ShowLoading(packet.Round, packet.Mode, packet.Multiplier, packet.Winter ~= nil)
 	if packet.Swapped then
 		self.Loader:SetText("Loading audio…", "That clip wouldn't load, so here's another song")
 	end
@@ -546,6 +561,11 @@ function Game:OnRoundEnd(packet)
 
 	local mine = packet.Picks[ME]
 	Sounds.Play(if mine and mine.Correct then "Correct" else "Wrong")
+	WinterTag.Set(self._frame, nil)
+	local flakes = packet.WinterFlakes and packet.WinterFlakes[ME]
+	if flakes and flakes > 0 then
+		Notify.Show("Success", `+{flakes} Snowflakes`, "First right on the Winter Round", { Silent = true })
+	end
 	local rivalKey, rivalPick
 	for k, pick in packet.Picks do
 		if k ~= ME then
@@ -572,7 +592,9 @@ function Game:OnRoundEnd(packet)
 		end
 	end
 	PickChips.Show(controls.Answers, r and r.Options, packet.Picks, chipOrder)
-	self:_revealLayout(self.FFA ~= nil)
+	-- 1v1 duels and ghost games: the "who guessed when" strip under the pick cards
+	local timing = not self.FFA and not self.Solo and rivalPick ~= nil
+	self:_revealLayout(self.FFA ~= nil, timing)
 
 	local function describe(pick, tiers)
 		if not pick or not pick.Picked then
@@ -597,7 +619,7 @@ function Game:OnRoundEnd(packet)
 	reveal.Points.BackgroundColor3 = if got < 0 then STICKER.Minus else STICKER.Plus
 	-- the caption is narrow (124 px): ENCORE says so instead of the breakdown
 	reveal.Points.Detail.Text = if got == 0 then "No points this round"
-		elseif mult > 1 then `ENCORE ×{mult}`
+		elseif mult > 1 then (if packet.Winter then `WINTER ×{mult}` else `ENCORE ×{mult}`)
 		elseif got < 0 then "Wrong too early"
 		elseif mine and mine.First then `{got - 1} + first bonus`
 		else `{got} points`
@@ -613,6 +635,11 @@ function Game:OnRoundEnd(packet)
 		card.Mark.Icon.ImageRectOffset = look.Rect
 	end
 	fillPick(reveal.Picks.You, mine, "You")
+	if timing then
+		TimingStrip.Show(reveal, r and r.Tiers, mine, rivalPick, self.Me, self.Rival)
+	else
+		TimingStrip.Hide(reveal)
+	end
 	task.spawn(function()
 		local ok, img = pcall(Players.GetUserThumbnailAsync, Players, LOCAL_PLAYER.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
 		if ok then
@@ -693,9 +720,11 @@ end
 
 -- The reveal's own layout: the pick cards sit a little higher and "Next round in …" goes
 -- between them and the answer row (clear of the pick chips). A duel has both cards side by
--- side; FFA centres yours. Each element remembers its Studio spot.
+-- side; FFA centres yours. Each element remembers its Studio spot. With the timing strip
+-- (./TimingStrip) up, the cards go up a touch and "Next round in …" moves above the answer card.
 local FFA_PICKS_Y, FFA_NEXT_Y = 432, 524 -- (every mode now, not just FFA)
-function Game:_revealLayout(ffa: boolean)
+local TIMING_PICKS_Y, TIMING_NEXT_Y = 424, 172
+function Game:_revealLayout(ffa: boolean, timing: boolean?)
 	local reveal = self._frame.Reveal
 	local picks = reveal.Picks
 	local function base(inst: GuiObject): UDim2
@@ -707,7 +736,7 @@ function Game:_revealLayout(ffa: boolean)
 		return saved
 	end
 	local pb = base(picks)
-	picks.Position = UDim2.new(pb.X.Scale, pb.X.Offset, 0, FFA_PICKS_Y)
+	picks.Position = UDim2.new(pb.X.Scale, pb.X.Offset, 0, if timing then TIMING_PICKS_Y else FFA_PICKS_Y)
 	local you, youShadow = picks.You, picks:FindFirstChild("YouShadow")
 	local dx = if ffa then math.floor((picks.Size.X.Offset - you.Size.X.Offset) / 2) - base(you).X.Offset else 0
 	you.Position = base(you) + UDim2.fromOffset(dx, 0)
@@ -716,7 +745,7 @@ function Game:_revealLayout(ffa: boolean)
 	end
 	local nextRound = reveal.NextRound
 	local nb = base(nextRound)
-	nextRound.Position = UDim2.new(nb.X.Scale, nb.X.Offset, 0, FFA_NEXT_Y)
+	nextRound.Position = UDim2.new(nb.X.Scale, nb.X.Offset, 0, if timing then TIMING_NEXT_Y else FFA_NEXT_Y)
 end
 
 -- [[ Open practice ]]
@@ -769,6 +798,7 @@ function Game:Deactivate()
 	self._frame.Controls.Interactable = true
 	self.Loader:HideAll()
 	self.Encore:Destroy()
+	self.WinterIntro:Hide()
 	self.OpenChip:Hide()
 	self._open = false
 	self.Round = nil
@@ -785,6 +815,9 @@ function Game:Destroy()
 	end
 	if self.Encore then
 		self.Encore:Destroy()
+	end
+	if self.WinterIntro then
+		self.WinterIntro:Destroy()
 	end
 	self._round:Destroy()
 	self._janitor:Destroy()

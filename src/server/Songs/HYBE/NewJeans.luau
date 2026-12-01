@@ -32,6 +32,7 @@ return {
 		},
 		{
 			Name = "Ditto",
+			Winter = true, -- Christmas event (its winter MV)
 			Year = 2022,
 			MusicId = "rbxassetid://121654592163956",
 			Volume = 1.8,
@@ -107,7 +108,8 @@ return {
 			Id = "newjeans-new-jeans",
 			Name = "New Jeans",
 			Year = 2022,
-			Colour = "BFE3F7",
+			Colour = "C0C6ED",
+			Cover = "rbxassetid://97214760703443",
 			Songs = { "Attention", "Hype Boy", "Cookie" },
 			Members = { "MINJI", "HANNI", "DANIELLE", "HAERIN", "HYEIN" },
 			Art = { -- assets/Photocards/NewJeans/New Jeans/<member>

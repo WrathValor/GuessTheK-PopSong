@@ -106,7 +106,8 @@ return {
 			Id = "meovv-meow",
 			Name = "MEOW",
 			Year = 2024,
-			Colour = "D9D0F5",
+			Colour = "F9E4B4",
+			Cover = "rbxassetid://83457792112860",
 			Songs = { "MEOW", "TOXIC", "BODY" },
 			Members = { "SOOIN", "GAWON", "ANNA", "NARIN", "ELLA" },
 			Art = {

@@ -704,6 +704,26 @@ function Purchased:Initialize(interface)
 		})
 	end), "Disconnect")
 
+	-- when each roll currency last went up (os.clock). The grant usually lands before
+	-- PromptProductPurchaseFinished does, so a "before" read then never saw it rise and the
+	-- reveal sat out the whole GRANT_WAIT (the same as bundles, below)
+	local rolledUp: { [string]: number } = {}
+	local seen: { [string]: boolean } = {}
+	for _, bundle in ShopCatalog.RollBundles do
+		local c = Currencies.Get(bundle.Currency)
+		if c and not seen[bundle.Currency] then
+			seen[bundle.Currency] = true
+			local last = Currencies.Count(LOCAL_PLAYER, bundle.Currency)
+			j:Add(LOCAL_PLAYER:GetAttributeChangedSignal(c.Attribute):Connect(function()
+				local now = Currencies.Count(LOCAL_PLAYER, bundle.Currency)
+				if now > last then
+					rolledUp[bundle.Currency] = os.clock()
+				end
+				last = now
+			end))
+		end
+	end
+
 	-- Robux: the Debut Pack, coin bundles, roll ticket + card upgrade bundles
 	j:Add(MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, purchased)
 		if userId ~= LOCAL_PLAYER.UserId then
@@ -792,9 +812,11 @@ function Purchased:Initialize(interface)
 		for _, bundle in ShopCatalog.RollBundles do
 			if bundle.ProductId == productId then
 				local c = Currencies.Get(bundle.Currency)
-				local before = Currencies.Count(LOCAL_PLAYER, bundle.Currency)
+				local asked = os.clock()
 				waitFor(function()
-					return Currencies.Count(LOCAL_PLAYER, bundle.Currency) > before
+					-- went up in the last few seconds (already granted) or since now
+					local at = rolledUp[bundle.Currency]
+					return at ~= nil and at > asked - 5
 				end):andThen(function()
 					self:Show({
 						Banner = "YOU GOT!",

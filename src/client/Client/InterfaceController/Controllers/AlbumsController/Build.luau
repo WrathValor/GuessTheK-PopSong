@@ -229,6 +229,69 @@ function Build.UnopenedRows(unopened: Instance)
 	end
 end
 
+-- A red count after the Unopened box's title (Shop.Side.Unopened.Count): how many unopened
+-- packs you have (AlbumsController; hidden at 0). Safe to run again:
+--   Build.UnopenedCount(game.StarterGui.Interface.Frames.Albums.Shop.Side.Unopened)
+function Build.UnopenedCount(unopened: Instance)
+	local old = unopened:FindFirstChild("Count")
+	if old then
+		old:Destroy()
+	end
+	local b = text(unopened, "Count", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromOffset(128, 27), Size = UDim2.fromOffset(24, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = RED, FontFace = HEAD, TextSize = 13, TextColor3 = WHITE, Text = "3", TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = (unopened :: GuiObject).ZIndex + 2 })
+	b:SetAttribute("FitTextSkip", true)
+	corner(b, 12)
+	stroke(b, 2.5)
+	pad(b, 5)
+end
+
+-- A yellow pill at the bottom of the sidebar (Shop.UnopenedNudge): "8 unopened packs · SHOW",
+-- shown while you have unopened packs and the Unopened box is scrolled out of sight; tapping it
+-- scrolls the sidebar down to the box (AlbumsController). Button: Count, Label, Go. Safe to run
+-- again:
+--   Build.UnopenedNudge(game.StarterGui.Interface.Frames.Albums.Shop)
+function Build.UnopenedNudge(shopPage: Instance)
+	local old = shopPage:FindFirstChild("UnopenedNudge")
+	if old then
+		old:Destroy()
+	end
+	local side = shopPage.Side :: GuiObject
+	local w, h = 296, 44
+	local cx = side.Position.X.Offset + side.Size.X.Offset / 2
+	local holder = new("Frame", { Name = "UnopenedNudge", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(cx, 706), Size = UDim2.fromOffset(w + 6, h + 6), BackgroundTransparency = 1, Visible = false, ZIndex = 20 }, shopPage)
+	local sh = new("Frame", { Name = "ButtonShadow", Position = UDim2.fromOffset(5, 5), Size = UDim2.fromOffset(w + 1, h + 1), BackgroundColor3 = INK, ZIndex = 20 }, holder)
+	corner(sh, 14)
+	local b = new("TextButton", { Name = "Button", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(w / 2, h / 2), Size = UDim2.fromOffset(w, h), BackgroundColor3 = YELLOW, Text = "", AutoButtonColor = false, ZIndex = 21 }, holder)
+	corner(b, 14)
+	stroke(b, 3)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, b)
+	local count = text(b, "Count", { LayoutOrder = 1, Size = UDim2.fromOffset(26, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = RED, FontFace = HEAD, TextSize = 13, TextColor3 = WHITE, Text = "8", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 22 })
+	count:SetAttribute("FitTextSkip", true)
+	corner(count, 13)
+	stroke(count, 2.5)
+	pad(count, 6)
+	local label = text(b, "Label", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, FontFace = BODY, TextSize = 16, TextColor3 = INK, Text = "unopened packs", ZIndex = 22 })
+	label:SetAttribute("FitTextSkip", true)
+	local go = text(b, "Go", { LayoutOrder = 3, Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = INK, FontFace = HEAD, TextSize = 12, TextColor3 = YELLOW, Text = "SHOW", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 22 })
+	go:SetAttribute("FitTextSkip", true)
+	corner(go, 8)
+	pad(go, 9)
+end
+
+-- The pull page's binder page tag (Pull.Page) shows the album's art in its Swatch: a Cover image
+-- (the album's own cover, else its group's PackArt; AlbumsController), over the album's colour
+-- when there's none. Safe to run again:
+--   Build.PageCover(game.StarterGui.Interface.Frames.Albums.Pull)
+function Build.PageCover(pull: Instance)
+	local swatch = pull.Page.Swatch
+	local old = swatch:FindFirstChild("Cover")
+	if old then
+		old:Destroy()
+	end
+	swatch.ClipsDescendants = true
+	local img = new("ImageLabel", { Name = "Cover", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, Image = "", Visible = false, ZIndex = (swatch :: GuiObject).ZIndex + 1 }, swatch)
+	corner(img, 8)
+end
+
 -- A third Unopened row for the live event's packs (Constants/LiveEvents: the Winter pack), shown
 -- only while you have one (AlbumsController). Grows the box (and the sidebar's canvas) to fit.
 -- Safe to run again:
@@ -265,6 +328,7 @@ end
 local DOT = "rbxassetid://133556938627126" -- one dot in a 64px tile (assets/UI/Cards/Dot.png)
 local STAR = "rbxassetid://139700917749751" -- white star, ink outline (assets/UI/Cards/Star.png)
 local SPARKLE = "rbxassetid://112483120350596" -- 4-point ✦ (assets/UI/Cards/Sparkle.png)
+local RIDGE = "rbxassetid://118253614101322" -- one seal ridge in a 9 px tile (assets/UI/Cards/Ridge.png)
 
 local function kp(t: number, v: number): NumberSequenceKeypoint
 	return NumberSequenceKeypoint.new(t, v)
@@ -286,10 +350,8 @@ local function sealStrip(sleeve: Frame, name: string, top: boolean)
 	-- (corners matching the sleeve's at the outer edge, square at the seam)
 	corner(strip, 6)
 	new("Frame", { Name = "Square", Position = if top then UDim2.new(0, 0, 1, -8) else UDim2.new(), Size = UDim2.new(1, 0, 0, 8), BackgroundColor3 = WHITE, BackgroundTransparency = 0.72, BorderSizePixel = 0, ZIndex = 2 }, strip)
-	local ridges = new("Frame", { Name = "Ridges", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 2 }, strip)
-	for x = 7, 243, 9 do
-		new("Frame", { Name = "Ridge", Position = UDim2.fromOffset(x, 3), Size = UDim2.new(0, 3, 1, -6), BackgroundColor3 = INK, BackgroundTransparency = 0.7, BorderSizePixel = 0, ZIndex = 2 }, ridges)
-	end
+	-- the ridges: one tiled image (a 3 px bar every 9 px from x 7, 27 of them), not 27 frames
+	new("ImageLabel", { Name = "Ridges", Position = UDim2.fromOffset(7, 3), Size = UDim2.new(0, 237, 1, -6), BackgroundTransparency = 1, Image = RIDGE, ImageColor3 = INK, ImageTransparency = 0.7, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.new(0, 9, 1, 0), ZIndex = 2 }, strip)
 	new("Frame", { Name = "Seam", Position = if top then UDim2.new(0, 0, 1, -2) else UDim2.new(0, 0, 0, -2), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = INK, BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 2 }, strip)
 	return strip
 end
@@ -354,10 +416,16 @@ local function motifs(look: Frame)
 	end
 end
 
--- the gen / mix look over a sleeve (hidden until _dressSleeve shows it)
-local function packLook(sleeve: Frame)
+-- the gen / mix look over a sleeve (hidden until _dressSleeve shows it). A group tile
+-- (withLook false) only gets the Tone and the bottom seal: it always shows a group, so the Look
+-- (~66 instances, never shown there) was dead weight on every tile cloned from its Template
+local function packLook(sleeve: Frame, withLook: boolean)
 	clear(sleeve, { "Look", "Tone", "Crimp" })
 	new("UIGradient", { Name = "Tone", Rotation = 110, Enabled = false }, sleeve)
+	if not withLook then
+		sealStrip(sleeve, "Crimp", false)
+		return
+	end
 	local look = new("Frame", { Name = "Look", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, sleeve)
 	local dots = new("ImageLabel", { Name = "Dots", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = DOT, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.fromOffset(24, 24), ImageColor3 = WHITE, ImageTransparency = 0.45, ZIndex = 2 }, look)
 	corner(dots, 6)
@@ -409,7 +477,11 @@ local function packSleeve(root: Frame)
 	clear(sleeve, { "Tear" })
 	sealStrip(sleeve, "Tear", true)
 	sleeve.Sticker.Visible = false
-	packLook(sleeve)
+	-- the group rows' tiles (Shop.Main.Favs / Today / AllGroups .Template) never show a gen look
+	local tile = root.Parent
+	local groupTile = tile ~= nil and tile.Name == "Template" and tile.Parent ~= nil
+		and (tile.Parent.Name == "Favs" or tile.Parent.Name == "Today" or tile.Parent.Name == "AllGroups")
+	packLook(sleeve, not groupTile)
 end
 
 -- [ premium packs ]
@@ -611,9 +683,8 @@ function Build.TearStrip(page: Instance)
 	new("UIGradient", { Name = "Tone", Rotation = 110, Enabled = false }, back)
 	new("ImageLabel", { Name = "Photo", Size = UDim2.fromOffset(300, 300), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, Image = "", Visible = false }, strip)
 	new("Frame", { Name = "Glaze", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.72, BorderSizePixel = 0 }, strip)
-	for k = 0, 26 do
-		new("Frame", { Name = "Ridge", Position = UDim2.new((7 + k * 9) / 250, 0, 0.12, 0), Size = UDim2.new(3 / 250, 0, 0.76, 0), BackgroundColor3 = INK, BackgroundTransparency = 0.7, BorderSizePixel = 0 }, strip)
-	end
+	-- the ridges, as on the sleeve's own strip (one tiled image), in the strip's 250 px scale
+	new("ImageLabel", { Name = "Ridges", Position = UDim2.new(7 / 250, 0, 0.12, 0), Size = UDim2.new(237 / 250, 0, 0.76, 0), BackgroundTransparency = 1, Image = RIDGE, ImageColor3 = INK, ImageTransparency = 0.7, ScaleType = Enum.ScaleType.Tile, TileSize = UDim2.new(9 / 237, 0, 1, 0) }, strip)
 	new("Frame", { Name = "Seam", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0.15, 0), BackgroundColor3 = INK, BackgroundTransparency = 0.45, BorderSizePixel = 0 }, strip)
 	return strip
 end
@@ -704,7 +775,29 @@ local function sleeveArt(parent: Instance, name: string): Frame
 	return root
 end
 
--- A photocard face, 260×380. The controller fills Photo, Member, Album, Rarity, Bias, Level, New,
+-- an event set's card: the set's name on a chip over the photo's bottom-left (clear of the stars
+-- up top and the name below)
+local function eventChip(root: Instance): TextLabel
+	local new = root:FindFirstChild("New")
+	return chip(root, "Event", "CHRISTMAS '26", BLUE, 14, { AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromOffset(24, 290), FontFace = HEAD, Rotation = 0, Visible = false, ZIndex = if new then new.ZIndex else 3 })
+end
+
+-- Adds the Event chip to the Pull page's card faces built before it existed (the big card, the
+-- tray and summary templates). Safe to run again:
+--   Build.EventChips(game.StarterGui.Interface.Frames.Albums.Pull)
+function Build.EventChips(pull: Instance)
+	for _, face in pull:GetDescendants() do
+		if face.Name == "Face" and face:FindFirstChild("New") and face:FindFirstChild("Card") then
+			local old = face:FindFirstChild("Event")
+			if old then
+				old:Destroy()
+			end
+			eventChip(face)
+		end
+	end
+end
+
+-- A photocard face, 260×380. The controller fills Photo, Member, Album, Rarity, Bias, Level, New, Event,
 -- the serial (Photo.Serial) and the rarity look (Foil, Stamp, Signature, Shine).
 local function cardFace(parent: Instance, name: string): Frame
 	local root = new("Frame", { Name = name, Size = UDim2.fromOffset(260, 380), BackgroundTransparency = 1 }, parent)
@@ -733,6 +826,7 @@ local function cardFace(parent: Instance, name: string): Frame
 	text(c, "Album", { Position = UDim2.new(0, 14, 1, -38), Size = UDim2.new(1, -120, 0, 22), TextSize = 12, Text = "BTS · Love Yourself", TextTruncate = Enum.TextTruncate.AtEnd })
 	chip(c, "Rarity", "LUCKY DRAW", INK, 10, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 1, -36), TextColor3 = CREAM })
 	chip(root, "New", "NEW", MINT, 15, { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 10, 0, -12), FontFace = HEAD, Rotation = 10, Visible = false })
+	eventChip(root)
 	CardDecor.Build(root, c, photo) -- the v2 rarity looks + level stars
 	return root
 end

@@ -391,12 +391,14 @@ local function shadow(world: WorldModel, radius: number)
 	disc.Parent = world
 end
 
--- a copy of a cosmetic for the preview (queryable, so standOn's raycast can find the pad)
+-- a copy of a cosmetic for the preview (queryable, so standOn's raycast can find the pad).
+-- Invisible helper parts (a set's snow emitter, hit boxes) stay out of the raycast, or the
+-- avatar ends up standing on thin air above the pad.
 local function copyOf(source: Model): Model
 	local copy = source:Clone()
 	for _, d in copy:GetDescendants() do
 		if d:IsA("BasePart") then
-			d.CanQuery = true
+			d.CanQuery = d.Transparency < 0.95
 		end
 	end
 	return copy

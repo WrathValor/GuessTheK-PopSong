@@ -17,7 +17,8 @@ return {
 			Id = "gdragon-ubermensch",
 			Name = "Übermensch",
 			Year = 2025,
-			Colour = "E6E1F2",
+			Colour = "EDD0C0",
+			Cover = "rbxassetid://84774792381184",
 			Songs = {},
 			Members = { "G-DRAGON" },
 			Art = {

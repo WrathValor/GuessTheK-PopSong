@@ -7,6 +7,12 @@
 -- Resume() picks it back up from the same spot and fades in when the duel is over.
 -- The Background SoundGroup's volume follows Settings.MusicVolume (see Sounds.SetMusicVolume).
 --
+-- Christmas: while the event's winter songs are on (Themes.WinterLive), the playlist is
+-- SoundService.Background.Winter instead: one Sound per winter song (built in Studio from the
+-- Winter = true songs, each at its PlaybackSpeed), EXO's The First Snow first, then the rest
+-- shuffled for each player. The normal parts
+-- stay in the group and come back once the event is over.
+--
 -- Your own background music: a Rainbow card set from the Index (Profile.BgMusic, mirrored to
 -- the "BgMusic" attribute by Engine/ProfileService) plays on a loop instead of the playlist,
 -- through the same group (so the Music slider and mute cover it) and ducks the same way.
@@ -19,6 +25,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Songs = require(ReplicatedStorage.Modules.Library.Songs)
+local Themes = require(ReplicatedStorage.Modules.Library.Themes) -- WinterLive: the Christmas playlist
 local SongClips = require(ReplicatedStorage.Modules.SongClips) -- your song's audio, from the server
 
 local FADE_OUT = 0.8
@@ -198,15 +205,38 @@ function BackgroundMusic.Start()
 		warn("[BackgroundMusic] SoundService.Background not found")
 		return
 	end
-	for _, child in group:GetChildren() do
-		if child:IsA("Sound") then
-			table.insert(tracks, child)
+	local winter = group:FindFirstChild("Winter")
+	if winter and Themes.WinterLive() then
+		-- the Christmas playlist, in a different order for everyone
+		for _, child in winter:GetChildren() do
+			if child:IsA("Sound") then
+				table.insert(tracks, child)
+			end
 		end
+		local rng = Random.new()
+		for i = #tracks, 2, -1 do
+			local j = rng:NextInteger(1, i)
+			tracks[i], tracks[j] = tracks[j], tracks[i]
+		end
+		-- EXO's The First Snow always opens it (the event's namesake)
+		for i, sound in tracks do
+			if string.find(sound.Name, "The First Snow", 1, true) then
+				table.remove(tracks, i)
+				table.insert(tracks, 1, sound)
+				break
+			end
+		end
+	else
+		for _, child in group:GetChildren() do
+			if child:IsA("Sound") then
+				table.insert(tracks, child)
+			end
+		end
+		-- part01of14, part02of14 … (zero-padded names sort correctly)
+		table.sort(tracks, function(a, b)
+			return a.Name < b.Name
+		end)
 	end
-	-- part01of14, part02of14 … (zero-padded names sort correctly)
-	table.sort(tracks, function(a, b)
-		return a.Name < b.Name
-	end)
 	for _, sound in tracks do
 		volumes[sound] = sound.Volume
 		sound.Looped = false

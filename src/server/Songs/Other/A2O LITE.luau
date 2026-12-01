@@ -27,7 +27,8 @@ return {
 			Id = "a2olite-neon",
 			Name = "NEON",
 			Year = 2026,
-			Colour = "C2F5A8",
+			Colour = "D8F3BA",
+			Cover = "rbxassetid://99590919166117",
 			Songs = { "NEON" },
 			Members = { "YOUNG", "HIMEKI", "VORA", "XILI", "RADA", "MERCI", "AYUNE", "OA", "AIJING" },
 			Art = {

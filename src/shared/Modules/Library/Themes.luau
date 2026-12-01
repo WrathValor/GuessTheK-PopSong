@@ -4,6 +4,8 @@
 --   • "2000s" / "2010s" / "2020s" – by each song's Year
 --   • "Gen2" … "Gen5"           – by the group's Generation
 --   • "Pack"                    – "My groups": only songs by your bias's group and your pinned cards' groups (needs ROUNDS songs)
+--   • "Winter"                  – Winter Songs: the winter songs (Songs.Winter), first on the All tab and
+--                                 only while an event with Winter.Theme is live (Constants/LiveEvents)
 --   • "G:<artist>"              – one group's songs (the PRACTISE button on Binder › Songs). Not on the
 --                                 picker and never saved: made on demand by Themes.Get, opens at GROUP_MIN
 -- Every clip and every wrong answer comes from the theme, so you can't rule an option out by
@@ -11,6 +13,7 @@
 -- until then the picker shows it as SEALED. The last pick is saved in Settings.SoloTheme.
 
 local Songs = require(script.Parent.Songs)
+local LiveEvents = require(game:GetService("ReplicatedStorage").Constants.LiveEvents)
 
 local Themes = {}
 
@@ -23,6 +26,7 @@ Themes.GROUP_MIN = 8 -- 7 rounds + 1, and every option comes from the group too
 
 -- Numeral = the big text on the photocard; Colour = the card's accent
 local LIST = {
+	{ Id = "Winter", Tab = "All", Name = "Winter Songs", Numeral = "❄", Colour = "9ED8F5", Winter = true },
 	{ Id = "All", Tab = "All", Name = "All songs", Numeral = "★", Colour = "FFE07A" },
 	{ Id = "2000s", Tab = "Era", Name = "2000s", Numeral = "00", Colour = "FF9EC4", From = 0, To = 2009 },
 	{ Id = "2010s", Tab = "Era", Name = "2010s", Numeral = "10", Colour = "9ED8F5", From = 2010, To = 2019 },
@@ -62,11 +66,17 @@ function Themes.ForGroup(artist: string): string
 	return Themes.GROUP .. artist
 end
 
--- the themes on one tab of the picker, in order
+-- is the Winter Songs theme on now (an event with Winter.Theme is live)?
+function Themes.WinterLive(): boolean
+	local event = LiveEvents.Current()
+	return event ~= nil and event.Winter ~= nil and event.Winter.Theme == true
+end
+
+-- the themes on one tab of the picker, in order (Winter only while it's live)
 function Themes.ForTab(tab: string)
 	local out = {}
 	for _, theme in LIST do
-		if theme.Tab == tab then
+		if theme.Tab == tab and (not theme.Winter or Themes.WinterLive()) then
 			table.insert(out, theme)
 		end
 	end
@@ -81,6 +91,9 @@ function Themes.Matches(id: string, song): boolean
 	end
 	if theme.Artist then
 		return song.Artist == theme.Artist
+	end
+	if theme.Winter then
+		return song.Winter == true
 	end
 	if theme.Generation then
 		return song.Generation == theme.Generation
@@ -122,6 +135,9 @@ function Themes.IsOpen(id: string): boolean
 	local theme = Themes.Get(id)
 	if theme and theme.Artist then
 		return Themes.Count(id) >= Themes.GROUP_MIN
+	end
+	if theme and theme.Winter and not Themes.WinterLive() then
+		return false
 	end
 	return theme ~= nil and id ~= Themes.PACK and Themes.Count(id) >= Themes.MIN_SONGS
 end

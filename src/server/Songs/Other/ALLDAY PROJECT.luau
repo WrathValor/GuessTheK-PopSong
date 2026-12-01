@@ -89,7 +89,8 @@ return {
 			Id = "alldayproject-allday-project",
 			Name = "ALLDAY PROJECT",
 			Year = 2025,
-			Colour = "F0E0B8",
+			Colour = "EDD1C0",
+			Cover = "rbxassetid://121884440856967",
 			Songs = { "FAMOUS", "WICKED", "ONE MORE TIME", "YOU AND I" },
 			Members = { "ANNIE", "TARZZAN", "BAILEY", "WOOCHAN", "YOUNGSEO" },
 			Art = {

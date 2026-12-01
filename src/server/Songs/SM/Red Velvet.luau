@@ -12,6 +12,24 @@ return {
 	PackArt = "rbxassetid://135031992743714", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Wish Tree",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2015,
+			MusicId = "rbxassetid://84081789489997",
+			PlaybackSpeed = 0.97,
+			TimePosition = 0.5,
+			ChorusPosition = 124.1,
+		},
+		{
+			Name = "Beautiful Christmas", -- Red Velvet & aespa
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2022,
+			MusicId = "rbxassetid://129368831151694",
+			PlaybackSpeed = 0.89,
+			TimePosition = 1,
+			ChorusPosition = 47.5,
+		},
+		{
 			Name = "Russian Roulette",
 			Year = 2016,
 			MusicId = "rbxassetid://110949694817973",
@@ -104,7 +122,8 @@ return {
 			Id = "redvelvet-cosmic",
 			Name = "Cosmic",
 			Year = 2024,
-			Colour = "F7C9C9",
+			Colour = "CAC0ED",
+			Cover = "rbxassetid://122548599526055",
 			Songs = { "Cosmic", "Surfin' Boy" },
 			Members = { "IRENE", "SEULGI", "WENDY", "JOY", "YERI" },
 			Art = {

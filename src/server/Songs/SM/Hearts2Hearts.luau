@@ -80,7 +80,8 @@ return {
 			Id = "hearts2hearts-the-chase",
 			Name = "The Chase",
 			Year = 2025,
-			Colour = "FFCFE3",
+			Colour = "BAE3F3",
+			Cover = "rbxassetid://100598061595604",
 			Songs = { "The Chase", "Butterflies" },
 			Members = { "JIWOO", "CARMEN", "YUHA", "STELLA", "JUUN", "A-NA", "IAN", "YE-ON" },
 			Art = {

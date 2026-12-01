@@ -14,7 +14,7 @@
 --
 -- EventRemote requests: { Action = "Claim", Id = mission id }
 --                       { Action = "Buy", Id = shop item id }
--- Reply:                { Message = "Result", Ok, Text, Action, Id, Reward? = { Currency?, Packs? },
+-- Reply:                { Message = "Result", Ok, Text, Action, Id, Reward? = { Currency?, Packs?, Title? },
 --                         Item? = the shop item bought }
 
 local Players = game:GetService("Players")
@@ -59,6 +59,8 @@ local function settle(data, now: number)
 		end
 		ev.Currency.Set(0)
 		ev.Packs.Set(0)
+		ev.BinderBank.Set(0)
+		ev.Advent.Clear()
 		ev.Daily.Clear()
 		ev.Total.Clear()
 		ev.DailyClaimed.Clear()
@@ -84,6 +86,10 @@ local function grantReward(data, reward)
 	if (reward.Packs or 0) > 0 then
 		data.Events.Packs.Increment(reward.Packs)
 	end
+	-- a profile title (the set's First Snow: kept after the event)
+	if type(reward.Title) == "string" and not data.Inventory.Titles.Has(reward.Title) then
+		data.Inventory.Titles.Add(reward.Title)
+	end
 end
 
 local function claim(player: Player, data, id: any)
@@ -108,7 +114,8 @@ local function claim(player: Player, data, id: any)
 			return
 		end
 		local counts = if daily then data.Events.Daily else data.Events.Total
-		if (counts[mission.Stat].Get() or 0) < mission.Goal then
+		local have, goal = LiveEvents.Progress(live, mission, { [mission.Stat] = counts[mission.Stat].Get() or 0 }, data.Inventory.Cards.Get())
+		if have < goal then
 			result = { false, "Not done yet" }
 			return
 		end

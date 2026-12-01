@@ -105,7 +105,8 @@ return {
 			Id = "monstax-the-connect",
 			Name = "THE CONNECT : DEJAVU",
 			Year = 2018,
-			Colour = "B3C2E8",
+			Colour = "C0EDD7",
+			Cover = "rbxassetid://102935852353268",
 			Songs = { "Jealousy", "Shoot Out", "Beautiful", "DRAMARAMA" },
 			Members = { "SHOWNU", "WONHO", "MINHYUK", "KIHYUN", "HYUNGWON", "JOOHEON", "I.M" },
 			Art = {

@@ -18,7 +18,8 @@
 --
 -- PartyRemote, client → server ({ Action = … }):
 --   Leave · Ready { On } · Start · Settings { Mode?, Spots?, Boost?, FriendsOnly?, Spectators? }
---   Pool { All = true } | { Groups = { name }, Out = { songId } } · InviteList · Invite { Target }
+--   Pool { All = true } | { Groups = { name }, Out = { songId } } | { Winter = true } (the Christmas
+--   event's Winter Songs, Modules/Library/Themes: pays like every song) · InviteList · Invite { Target }
 --   Answer { Stage, Accept } (an invite) · Ask { Stage } · Request { UserId, Accept } (host)
 -- Invites follow the duel-invite rules (Engine/InviteService): only to players with invites on
 -- who haven't blocked the host (or been blocked), one standing invite per player, and a
@@ -40,6 +41,7 @@ local Janitor = require(ReplicatedStorage.Packages.janitor)
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PartyConstants = require(ReplicatedStorage.Constants.PartyConstants)
 local Songs = require(ReplicatedStorage.Modules.Library.Songs)
+local Themes = require(ReplicatedStorage.Modules.Library.Themes)
 local DuelService = require(script.Parent.DuelService)
 local Duels = require(script.Parent.DuelService.Duels)
 local Rewards = require(script.Parent.DuelService.Rewards)
@@ -119,7 +121,7 @@ local function multiplier(party, count: number): (number, string)
 		m *= f
 		table.insert(parts, `FFA ×{f}`)
 	end
-	if party.Settings.Pool then
+	if party.Settings.Pool and not party.Settings.Pool.Winter then
 		m *= PartyConstants.CUSTOM_POOL_MULTIPLIER
 		table.insert(parts, `custom songs ×{PartyConstants.CUSTOM_POOL_MULTIPLIER}`)
 	end
@@ -133,6 +135,9 @@ end
 
 -- the songs a pool setting adds up to
 local function poolSongs(pool): { any }
+	if pool.Winter then
+		return table.clone(Songs.Winter())
+	end
 	local groups, out = {}, {}
 	for _, g in pool.Groups do
 		groups[g] = true
@@ -183,7 +188,7 @@ local function statePacket(party)
 			Boost = s.Boost,
 			FriendsOnly = s.FriendsOnly,
 			Spectators = s.Spectators,
-			Pool = if s.Pool then { Groups = s.Pool.Groups, Out = s.Pool.Out, Count = #party.PoolSongs } else nil,
+			Pool = if s.Pool then { Groups = s.Pool.Groups, Out = s.Pool.Out, Count = #party.PoolSongs, Winter = s.Pool.Winter } else nil,
 		},
 		Multiplier = m,
 		MultiplierText = text,
@@ -595,6 +600,14 @@ local function setPool(party, player: Player, packet)
 	if packet.All then
 		party.Settings.Pool = nil
 		party.PoolSongs = nil
+	elseif packet.Winter then
+		if not Themes.WinterLive() or #Songs.Winter() < PartyConstants.MIN_POOL then
+			toast(player, "Winter Songs aren't on right now")
+			broadcast(party)
+			return
+		end
+		party.Settings.Pool = { Winter = true, Groups = {}, Out = {} }
+		party.PoolSongs = poolSongs(party.Settings.Pool)
 	else
 		local groups, out = {}, {}
 		local known = {}

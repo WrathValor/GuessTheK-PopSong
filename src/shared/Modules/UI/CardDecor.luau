@@ -10,6 +10,8 @@
 -- face's own geometry (Base* attributes) so Paint can turn a face into a Polaroid and back.
 -- Paint shows the pieces for the card's rarity, restyles the serial as the gold tag and hides
 -- the old Glow, Level chip, Shine, Stamp and Signature. Moving pieces share one loop.
+-- In a running game a card only keeps the pieces its rarity uses (see "Pieces in use" below):
+-- the others are taken off, and cloned back from a full set of the same card size when needed.
 --   Standard  white print                    Selca     pink + white doodles (♡ ✦ hi~)
 --   Store     mint + round STORE BENEFIT sticker
 --   Lucky     gold glitter frame + gold LUCKY DRAW tag + a gold light sweep
@@ -707,6 +709,131 @@ local function shape(face: Instance, photo: Instance, polaroid: boolean)
 	end
 end
 
+-- [[ Pieces in use ]]
+-- Build gives every card every rarity's pieces, hidden (~120 instances a card, most of them never
+-- shown: a binder page is mostly Standard cards). In a running game a card keeps only the pieces
+-- its rarity uses. The first card of each size seen this session lends a full copy of its pieces
+-- (a kit, kept out of the game); a card that changes rarity gets the pieces it now needs cloned
+-- from its size's kit (shifted onto its own ZIndex layer) and the ones it no longer needs
+-- destroyed. So the pieces are still the ones Build made in Studio, only fewer of them at a time.
+-- Edit mode never takes anything off (the builders and StarterGui keep every piece).
+-- The Stars (every rarity) are never taken off. Which rarities use each piece:
+local USES = {
+	outer = { Aura = "oneofone", Rim = "oneofone", Dust = "oneofone", Seal = "oneofone", Hearts = "fansign", Twinkles = "fansign" },
+	mid = { Glitter = "luckydraw", Glint = "fansign", Sky = "oneofone", Ribbon = "fansign", Washi = "polaroid", Caption = "polaroid", FootSerial = "polaroid", OnlyOne = "oneofone" },
+	top = { Prism = "oneofone", Shine = "oneofone luckydraw", Sparks = "polaroid", GoldSparks = "oneofone", Tag = "luckydraw", Seal = "store", Sig = "polaroid", Date = "polaroid", Doodles = "selca", Note = "fansign" },
+}
+local MANAGE = RunService:IsRunning() and RunService:IsClient()
+type Kit = { outer: { [string]: Instance }, mid: { [string]: Instance }, top: { [string]: Instance }, FaceZ: number, PhotoZ: number }
+local kits: { [string]: Kit } = {}
+
+-- a card's size, as Build saw it: its pieces were drawn at this scale and fitted to this geometry
+-- (the star row is scaled with the card; the photo's Base* are what Build recorded)
+local function sizeKey(root: Instance, face: Instance, photo: Instance, outer: Instance): string?
+	local stars = outer:FindFirstChild("Stars")
+	local star = stars and stars:FindFirstChild("Star1")
+	if not (stars and star) then
+		return nil
+	end
+	local member = face:FindFirstChild("Member")
+	return table.concat({
+		tostring(stars.Size), tostring((star :: any).Size), tostring(face:GetAttribute("BaseCorner")),
+		tostring(photo:GetAttribute("BasePosition")), tostring(photo:GetAttribute("BaseSize")), tostring(photo:GetAttribute("BaseCorner")),
+		tostring(widthOf(face)), tostring(heightOf(face)), tostring(root:GetAttribute("CardFx")),
+		tostring(face:FindFirstChild("Rarity") ~= nil), tostring(member and (member :: any).Position),
+	}, "|")
+end
+
+local painted: { [Instance]: string | false } = setmetatable({}, { __mode = "k" }) :: any -- face → its rarity (false: cleared)
+
+-- keeps the pieces `key` (a rarity, or nil for no card) uses on this card, and only those.
+-- keepShown: a card nobody has painted (Slim) keeps whatever is on show as Studio left it
+local function usePieces(root: Instance, face: Instance, photo: Instance, folders: { [string]: Instance }, key: string?, keepShown: boolean?)
+	if not MANAGE then
+		return
+	end
+	local id = sizeKey(root, face, photo, folders.outer)
+	if not id then
+		return
+	end
+	local faceZ = (face :: any).ZIndex :: number
+	local photoZ = (photo :: any).ZIndex :: number
+	local kit = kits[id]
+	if not kit then
+		kit = { outer = {}, mid = {}, top = {}, FaceZ = faceZ, PhotoZ = photoZ }
+		kits[id] = kit
+	end
+	for where, pieces in USES do
+		local folder = folders[where]
+		local shift = if where == "outer" then faceZ - kit.FaceZ else photoZ - kit.PhotoZ
+		for name, rarities in pieces do
+			local piece = folder:FindFirstChild(name)
+			-- (a kit takes each piece from the first card that still has it: Studio's own)
+			if piece and not kit[where][name] then
+				local copy = piece:Clone()
+				if shift ~= 0 then
+					for _, d in { copy, table.unpack(copy:GetDescendants()) } do
+						if d:IsA("GuiObject") then
+							d.ZIndex -= shift
+						end
+					end
+				end
+				kit[where][name] = copy
+			end
+			local wanted = key ~= nil and table.find(string.split(rarities, " "), key) ~= nil
+			if keepShown and piece then
+				-- (ShownBeforeHide: hidden for a moment by ShowEdges, it's still in use)
+				wanted = (piece:IsA("GuiObject") and piece.Visible) or piece:GetAttribute("ShownBeforeHide") == true
+			end
+			if wanted and not piece then
+				local source = kit[where][name]
+				if source then
+					piece = source:Clone()
+					for _, d in { piece, table.unpack(piece:GetDescendants()) } do
+						if d:IsA("GuiObject") then
+							if shift ~= 0 then
+								d.ZIndex += shift
+							end
+						end
+					end
+					piece:SetAttribute("ShownBeforeHide", nil)
+					if piece:IsA("GuiObject") then
+						piece.Visible = false -- (Paint shows it)
+					end
+					piece.Parent = folder
+				end
+			elseif piece and not wanted then
+				piece:Destroy()
+			end
+		end
+	end
+end
+
+-- the kits kept so far: how many card sizes, and how many pieces each holds (for the checks)
+function CardDecor.KitStats(): { [string]: number }
+	local out = {}
+	for id, kit in kits do
+		local n = 0
+		for _, where in { "outer", "mid", "top" } do
+			for _ in kit[where] do
+				n += 1
+			end
+		end
+		out[id] = n
+	end
+	return out
+end
+
+-- shows or hides a piece that may not be on this card
+local function show(folder: Instance, name: string, visible: boolean): GuiObject?
+	local piece = folder:FindFirstChild(name)
+	if piece and piece:IsA("GuiObject") then
+		piece.Visible = visible
+		return piece
+	end
+	return nil
+end
+
 function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies: number, options: Options?): any
 	local outer, mid = root:FindFirstChild("Decor"), face:FindFirstChild("Decor")
 	local photo = face:FindFirstChild("Photo")
@@ -721,6 +848,8 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 	end
 	options = options or {}
 	local key = info.Rarity.Key
+	usePieces(root, face, photo, { outer = outer, mid = mid, top = top }, key)
+	painted[face] = key
 	local member, album = info.Member, info.Album
 	local isPolaroid, isOne = key == "polaroid", key == "oneofone"
 	local serialText = Albums.SerialText(info.Id, options.Serial)
@@ -737,12 +866,10 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 		foil.Offset = Vector2.zero
 		foil.Transparency = NumberSequence.new(0)
 	end
-	mid.Glitter.Visible = key == "luckydraw"
-	if mid:FindFirstChild("Glint") then
-		mid.Glint.Visible = key == "fansign"
-	end
-	mid.Sky.Visible = isOne
-	mid.Washi.Visible = isPolaroid
+	show(mid, "Glitter", key == "luckydraw")
+	show(mid, "Glint", key == "fansign")
+	show(mid, "Sky", isOne)
+	show(mid, "Washi", isPolaroid)
 	if mid:FindFirstChild("Ribbon") then
 		mid.Ribbon.Visible = key == "fansign"
 		-- the band's words drawn TextScaled inside it (padded so they stay at design size), so on a
@@ -758,10 +885,14 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 			band.TextScaled = true
 		end
 	end
-	mid.Caption.Visible = isPolaroid
-	mid.Caption.Text = `{string.lower(member.Person or member.Name)} ♡ {string.lower(album.Artist or "")}`
-	mid.FootSerial.Visible = isPolaroid and serialText ~= nil
-	mid.FootSerial.Text = serialText or ""
+	local caption = show(mid, "Caption", isPolaroid) :: TextLabel?
+	if caption then
+		caption.Text = `{string.lower(member.Person or member.Name)} ♡ {string.lower(album.Artist or "")}`
+	end
+	local footSerial = show(mid, "FootSerial", isPolaroid and serialText ~= nil) :: TextLabel?
+	if footSerial then
+		footSerial.Text = serialText or ""
+	end
 	local name = face:FindFirstChild("Member")
 	local gold = name and name:FindFirstChild("Gold")
 	if name and name:IsA("TextLabel") then
@@ -781,9 +912,7 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 		albumLabel.Visible = not isPolaroid
 		albumLabel.TextColor3 = if isOne then CREAM else INK
 	end
-	if mid:FindFirstChild("OnlyOne") then
-		mid.OnlyOne.Visible = isOne
-	end
+	show(mid, "OnlyOne", isOne)
 	local photoStroke = photo:FindFirstChildOfClass("UIStroke")
 	if photoStroke and not isPolaroid then
 		photoStroke.Color = if isOne then C("E8C15A") else INK
@@ -812,15 +941,15 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 	if sparks then
 		sparks.Visible = isPolaroid
 	end
-	top.Tag.Visible = key == "luckydraw"
-	if top.Tag.Visible and top.Tag.AutomaticSize ~= Enum.AutomaticSize.None then
-		fitBox(top.Tag, Enum.Font.GothamBlack, true) -- cards built before the tag was boxed
+	local tagChip = show(top, "Tag", key == "luckydraw") :: TextLabel?
+	if tagChip and tagChip.Visible and tagChip.AutomaticSize ~= Enum.AutomaticSize.None then
+		fitBox(tagChip, Enum.Font.GothamBlack, true) -- cards built before the tag was boxed
 	end
-	top.Seal.Visible = key == "store"
+	local storeSeal = show(top, "Seal", key == "store") :: TextLabel?
 	-- a smaller sticker that just says STORE, drawn TextScaled inside its circle (the two-line
 	-- STORE BENEFIT wrapped into "STOR / E" on phones)
-	if top.Seal.Visible and not top.Seal:GetAttribute("Short") then
-		local seal = top.Seal
+	if storeSeal and storeSeal.Visible and not storeSeal:GetAttribute("Short") then
+		local seal = storeSeal
 		seal:SetAttribute("Short", true)
 		local s = math.floor(seal.Size.X.Offset * 0.72 + 0.5)
 		seal.Size = UDim2.fromOffset(s, s)
@@ -830,12 +959,16 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 		local inset = math.max(2, math.floor(s * 0.16))
 		new("UIPadding", { PaddingLeft = UDim.new(0, inset), PaddingRight = UDim.new(0, inset), PaddingTop = UDim.new(0, inset), PaddingBottom = UDim.new(0, inset) }, seal)
 	end
-	top.Sig.Visible = isPolaroid
-	top.Sig.Shadow.Text = member.Person or member.Name -- (a signature is the person, never "Ver. 2")
-	top.Sig.Text.Text = member.Person or member.Name
+	local sig = show(top, "Sig", isPolaroid)
+	if sig then
+		(sig :: any).Shadow.Text = member.Person or member.Name -- (a signature is the person, never "Ver. 2")
+		;(sig :: any).Text.Text = member.Person or member.Name
+	end
 	local date = options.Date
-	top.Date.Visible = isPolaroid and date ~= nil
-	top.Date.Text = if date then os.date("'%y %m %d", date) else ""
+	local dateStamp = show(top, "Date", isPolaroid and date ~= nil) :: TextLabel?
+	if dateStamp then
+		dateStamp.Text = if date then os.date("'%y %m %d", date) else ""
+	end
 	if top:FindFirstChild("Doodles") then
 		top.Doodles.Visible = key == "selca"
 	end
@@ -862,7 +995,7 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 	if rarityChip and rarityChip:IsA("GuiObject") then
 		rarityChip.Visible = not (isPolaroid and serialText ~= nil)
 	end
-	tintSerial(mid.FootSerial, key)
+	tintSerial(footSerial, key)
 
 	-- the level stars (in place of the Level chip and the halo)
 	local level = Albums.Level(copies) or "Normal"
@@ -876,27 +1009,24 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 			star.Shadow.ImageTransparency = if colour then 0 else 0.75
 		end
 	end
-	outer.Stars.Visible = true
+	-- (a One of One is the only copy: it never levels up, so no stars)
+	outer.Stars.Visible = key ~= "oneofone"
 	for _, old in { face:FindFirstChild("Level"), root:FindFirstChild("Glow") } do
 		if old then
 			old.Visible = false
 		end
 	end
-	outer.Aura.Visible = isOne
-	outer.Rim.Visible = isOne
-	outer.Dust.Visible = isOne
-	outer.Seal.Visible = isOne
+	for _, name in { "Aura", "Rim", "Dust", "Seal" } do
+		show(outer, name, isOne)
+	end
 	for _, name in { "Hearts", "Twinkles" } do
-		local piece = outer:FindFirstChild(name)
-		if piece then
-			piece.Visible = key == "fansign"
-		end
+		show(outer, name, key == "fansign")
 	end
 
 	-- the moving pieces: on a tile with Low effects on they're put away (SetLowEffects puts
 	-- them back when it's turned off)
 	local costly = {}
-	for _, piece in { prism, shine, sparks, goldSparks, outer.Dust, outer:FindFirstChild("Hearts"), outer:FindFirstChild("Twinkles") } do
+	for _, piece in { prism, shine, sparks, goldSparks, outer:FindFirstChild("Dust"), outer:FindFirstChild("Hearts"), outer:FindFirstChild("Twinkles") } do
 		if piece then
 			costly[piece] = piece.Visible
 			if tile and lowEffects then
@@ -926,7 +1056,7 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 		}, tile)
 	elseif isPolaroid then
 		animate(face, key, { Sparks = if sparks then sparks:GetChildren() else {}, Costly = costly }, tile)
-	elseif isOne then
+	elseif isOne and outer:FindFirstChild("Rim") and outer:FindFirstChild("Aura") and outer:FindFirstChild("Dust") then
 		local k = widthOf(face) / 150
 		animate(face, key, {
 			Rim = outer.Rim.Colour,
@@ -947,6 +1077,46 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 		animate(face, nil)
 	end
 	return info
+end
+
+-- Takes the unused pieces off every card under `root` (InterfaceController runs it over the
+-- PlayerGui once the screens have warmed up). A card that has been painted keeps its rarity's
+-- pieces; one nobody has painted yet (an empty slot, a template, a card on a screen not opened)
+-- keeps only what is on show, so anything posed in Studio still looks the same. Templates go
+-- through it too, so the cards cloned from them later start light.
+function CardDecor.Slim(root: Instance)
+	if not MANAGE then
+		return 0
+	end
+	local cards = 0
+	for _, outer in root:GetDescendants() do
+		if outer.Name ~= "Decor" or not outer:IsA("Folder") or not outer:FindFirstChild("Stars") then
+			continue
+		end
+		local card = outer.Parent :: Instance
+		-- the face: the card's frame with its own Decor and a Photo that has one
+		local face, photo, mid, top
+		for _, d in card:GetDescendants() do
+			if d.Name == "Decor" and d:IsA("Folder") and d ~= outer and d.Parent then
+				local p = d.Parent:FindFirstChild("Photo")
+				if p and p:FindFirstChild("Decor") then
+					face, photo, mid, top = d.Parent, p, d, p:FindFirstChild("Decor")
+					break
+				end
+			end
+		end
+		if face and photo and mid and top then
+			local key = painted[face]
+			local folders = { outer = outer, mid = mid, top = top }
+			if key ~= nil then
+				usePieces(card, face, photo, folders, key or nil)
+			else
+				usePieces(card, face, photo, folders, nil, true)
+			end
+			cards += 1
+		end
+	end
+	return cards
 end
 
 -- Hides (false) or brings back (true) the decor that reaches past the card's edge: the stars,
@@ -1028,7 +1198,13 @@ end
 -- hides the stars and the glow (and stops the motion) on a face that shows no card
 function CardDecor.Clear(root: Instance, face: Instance)
 	animate(face, nil)
-	local outer = root:FindFirstChild("Decor")
+	local outer, mid = root:FindFirstChild("Decor"), face:FindFirstChild("Decor")
+	local photo = face:FindFirstChild("Photo")
+	local top = photo and photo:FindFirstChild("Decor")
+	if outer and mid and top then
+		usePieces(root, face, photo :: Instance, { outer = outer, mid = mid, top = top }, nil)
+		painted[face] = false
+	end
 	if outer then
 		for _, name in { "Stars", "Aura", "Rim", "Dust", "Seal", "Hearts", "Twinkles" } do
 			local piece = outer:FindFirstChild(name)

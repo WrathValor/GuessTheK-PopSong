@@ -26,7 +26,8 @@ return {
 			Id = "mamamoo-yellow-flower",
 			Name = "Yellow Flower",
 			Year = 2018,
-			Colour = "FFE9A0",
+			Colour = "F9E6B4",
+			Cover = "rbxassetid://113577702203888",
 			Songs = { "Starry Night" },
 			Members = { "SOLAR", "MOONBYUL", "WHEEIN", "HWASA" },
 			Art = {

@@ -12,6 +12,15 @@ return {
 	PackArt = "rbxassetid://136026348429301", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Sweet Dreams",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2026,
+			MusicId = "rbxassetid://110096962627385",
+			PlaybackSpeed = 0.74,
+			TimePosition = 0.5,
+			ChorusPosition = 63.4,
+		},
+		{
 			Name = "0X1=LOVESONG",
 			Year = 2021,
 			MusicId = "rbxassetid://81963230298611",
@@ -132,7 +141,8 @@ return {
 			Id = "txt-the-chaos-chapter",
 			Name = "The Chaos Chapter",
 			Year = 2021,
-			Colour = "C9D8F7",
+			Colour = "BDD9EF",
+			Cover = "rbxassetid://131987686503341",
 			Songs = { "0X1=LOVESONG", "LO$ER=LO♡ER" },
 			Members = { "SOOBIN", "YEONJUN", "BEOMGYU", "TAEHYUN", "HUENING KAI" },
 			Art = {

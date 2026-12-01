@@ -13,6 +13,7 @@ local UITypes = require(ReplicatedStorage.Types.UITypes)
 local AnalyticsClient = require(ReplicatedStorage.Modules.AnalyticsClient)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local FitText = require(ReplicatedStorage.Modules.UI.FitText)
+local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
 local PadBinds = require(ReplicatedStorage.Modules.UI.PadBinds)
 local ScreenGuide = require(script.ScreenGuide)
 
@@ -342,7 +343,7 @@ function Interface.Start(self: Self)
 		end) do
 			task.wait(0.1)
 		end
-		for _, name in { "Binder", "Albums" } do
+		for _, name in { "Binder", "Albums", "Market" } do
 			local controller = self.Controllers[name] :: any
 			if controller and controller.Prewarm then
 				local ok, err = pcall(controller.Prewarm, controller)
@@ -350,6 +351,12 @@ function Interface.Start(self: Self)
 					warn(`[Interface] couldn't warm up {name}: {err}`)
 				end
 			end
+		end
+		-- every card keeps only the rarity pieces it uses (the rest come back when needed), so the
+		-- empty slots, templates and unopened screens stop carrying ~100 hidden instances a card
+		local slimmed, err = pcall(CardDecor.Slim, self.PlayerGui)
+		if not slimmed then
+			warn(`[Interface] couldn't slim the cards: {err}`)
 		end
 		Players.LocalPlayer:SetAttribute("UIWarm", true)
 	end)

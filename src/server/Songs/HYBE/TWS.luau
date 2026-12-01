@@ -9,7 +9,7 @@ return {
 	GroupType = "Boy",
 	Generation = "5th",
 	Colour = "BFE3FF", -- card art + roll glow (pastel hex)
-	PackArt = "rbxassetid://128415608900734", -- group art: pack sleeve + binder (assets/Photocards/Groups)
+	PackArt = "rbxassetid://136031162682478", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Status = "Active",
 	Songs = {},
 	Albums = {
@@ -17,7 +17,8 @@ return {
 			Id = "tws-sparkling-blue",
 			Name = "Sparkling Blue",
 			Year = 2024,
-			Colour = "BFE3FF",
+			Colour = "B7D4F5",
+			Cover = "rbxassetid://81334541574057",
 			Songs = {}, -- (title track: plot twist)
 			Members = { "SHINYU", "DOHOON", "YOUNGJAE", "HANJIN", "JIHOON", "KYUNGMIN" },
 			Art = {

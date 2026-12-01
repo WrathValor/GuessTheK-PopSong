@@ -105,7 +105,8 @@ return {
 			Id = "kissoflife-lose-yourself",
 			Name = "Lose Yourself",
 			Year = 2024,
-			Colour = "FFB3C6",
+			Colour = "C0D4ED",
+			Cover = "rbxassetid://77086437956172",
 			Songs = { "Get Loud", "Igloo" },
 			Members = { "JULIE", "NATTY", "BELLE", "HANEUL" },
 			Art = {

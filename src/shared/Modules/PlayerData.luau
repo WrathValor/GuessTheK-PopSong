@@ -128,6 +128,21 @@ do
 	end
 end
 
+-- the live event's currency bought with Robux (ShopCatalog.EventCurrencyBundles); left over when
+-- the event ends, it's paid out like any other (Engine/EventService)
+for _, bundle in ShopCatalog.EventCurrencyBundles do
+	if (bundle.ProductId or 0) > 0 then
+		local amount = bundle.Amount
+		Products[bundle.Id] = {
+			Id = bundle.ProductId,
+			Category = "EventCurrency",
+			Grant = function(data)
+				Currencies.Data(data, "EventCurrency").Increment(amount)
+			end,
+		}
+	end
+end
+
 -- bundles: tickets + upgrades + coins, and the Headliner's stage + mic (ShopCatalog.Bundles)
 for _, bundle in ShopCatalog.Bundles do
 	if (bundle.ProductId or 0) > 0 then
@@ -389,7 +404,7 @@ local PlayerData = Scribe({
 		-- to the event Id; when another one is live (or none), what's left is paid out and it starts over.
 		Events = {
 			Id = Id(20),
-			Currency = Count(), -- Currencies.EventCurrency (the Winter Special's Snowflakes)
+			Currency = Count(), -- Currencies.EventCurrency (the Christmas '26's Snowflakes)
 			Packs = Count(), -- the event's unopened packs (Currencies.EventPacks)
 			Day = Count(), -- the UTC day the daily counters are for
 			Daily = Scribe.MapOf("string", Count(), { MaxKeys = 16, MaxKeyLength = 16 }), -- stat → count today
@@ -398,6 +413,11 @@ local PlayerData = Scribe({
 			Claimed = Scribe.SetOf(Id(20)), -- event mission ids claimed
 			Bought = Scribe.MapOf("string", Count(), { MaxKeys = 24, MaxKeyLength = 20 }), -- shop item id → bought this event
 			BoughtToday = Scribe.MapOf("string", Count(), { MaxKeys = 24, MaxKeyLength = 20 }), -- … and today
+			-- what pinned event cards have earned (LiveEvents Binder), in hundredths, banked on the
+			-- binder's clock (Rewards.BinderAt, Engine/BinderService)
+			BinderBank = Count(),
+			-- the advent doors opened (Daily Songs solved on advent days, LiveEvents Advent), as "1".."25"
+			Advent = Scribe.SetOf(Id(4)),
 		},
 
 		Rewards = {
@@ -567,6 +587,9 @@ local PlayerData = Scribe({
 			GhostWins = Count(),
 			GhostWinsToday = Count(),
 			GhostDay = Count(),
+			-- recent form, for picking a ghost rival your size (Engine/GhostPool.Target): your last
+			-- few duel + ghost scores and your win/loss run, as "12,0,33|-2" (GhostPool.PushForm)
+			Form = Scribe.String("", { MaxLength = 32 }),
 		},
 	},
 	Products = if next(Products) then Products else nil,

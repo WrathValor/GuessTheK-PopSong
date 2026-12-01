@@ -12,9 +12,18 @@ return {
 	PackArt = "rbxassetid://133930214665710", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Lonely Christmas",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2007,
+			MusicId = "rbxassetid://138607729025328",
+			PlaybackSpeed = 0.70,
+			TimePosition = 0.5,
+			ChorusPosition = 112.6,
+		},
+		{
 			Name = "Sorry Sorry",
 			Year = 2009,
-			MusicId = "rbxassetid://89758592440816",
+			MusicId = "rbxassetid://84548411483061",
 			Volume = 0.75,
 			AnimationId = "rbxassetid://8388954854",
 			PlaybackSpeed = 0.9,
@@ -62,7 +71,8 @@ return {
 			Id = "superjunior-sorry-sorry",
 			Name = "Sorry, Sorry",
 			Year = 2009,
-			Colour = "A9C8F5",
+			Colour = "F2F9B4",
+			Cover = "rbxassetid://89383583063150",
 			Songs = { "Sorry Sorry", "U", "Bonamana" },
 			Members = { "LEETEUK", "HEECHUL", "HANGENG", "YESUNG", "SHINDONG", "SUNGMIN", "EUNHYUK", "DONGHAE", "SIWON", "RYEOWOOK", "KIBUM", "KYUHYUN" },
 		},

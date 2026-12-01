@@ -53,7 +53,7 @@ return {
 			Id = "tvxq-mirotic",
 			Name = "MIROTIC",
 			Year = 2008,
-			Colour = "FFB3B3",
+			Colour = "EDD1C0",
 			Songs = { "Mirotic", "Rising Sun" },
 			Members = { "YUNHO", "CHANGMIN", "JAEJOONG", "JUNSU" },
 		},

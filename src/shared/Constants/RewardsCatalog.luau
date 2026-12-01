@@ -130,7 +130,10 @@ RewardsCatalog.GROUP = table.freeze({
 
 -- Shop codes, by code (upper case, no spaces, at most 30 characters). A code gives every
 -- reward it lists, once per account, then shows the purchase reveal:
---   Coins / Tickets / Upgrades = how many (Constants/Currencies)
+--   Coins / Tickets / Upgrades / GenPacks = how many (Constants/Currencies; a gen pack opens a
+--             whole 5-card pack)
+--   EventCurrency = the live event's currency (the Christmas '26's Snowflakes; only useful
+--             while that event is live: what's left is paid out as coins when it ends)
 --   Stage / Mic = a ShopCatalog stage / mic id
 --   Banner / Photocard = a SeasonConstants banner / photocard id
 --   Title = a title (TitleTier 1 Normal / 2 Gold / 3 Rainbow, default 1)
@@ -141,7 +144,15 @@ RewardsCatalog.GROUP = table.freeze({
 -- e.g.
 --   LAUNCH = { Coins = 500, Tickets = 2 },
 --   HALLOWEEN = { Coins = 250, Upgrades = 1, Mic = "PumpkinMic", Expires = os.time({ year = 2026, month = 11, day = 1, hour = 0 }) },
-RewardsCatalog.CODES = table.freeze({})
+RewardsCatalog.CODES = table.freeze({
+	-- posted in the Discord server (the HUD's Discord button, HUD/DiscordController), once each
+	JOINEDTHEFAM = { GenPacks = 3 },
+	-- the v2.0 K-POPPED! update (shown on its What's New card, Constants/News): a week each
+	KPOPPED = { GenPacks = 3, Coins = 500, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
+	PHOTOCARDS = { GenPacks = 2, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
+	FIRSTSNOW = { EventCurrency = 150, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
+	BINDER = { Coins = 1000, Expires = os.time({ year = 2026, month = 12, day = 9, hour = 23, min = 59 }) },
+})
 
 -- More codes, from a text file anyone with the repo can edit (Engine/RemoteCodes reads it every
 -- minute; "" = off). Same rewards as above, one code a line, "#" starts a comment:
@@ -149,8 +160,9 @@ RewardsCatalog.CODES = table.freeze({})
 --   SPOOKY   coins=250 upgrades=1 mic=PumpkinMic   expires=2026-11-01
 --   CHAMP    title="S0 Champion" tier=3 banner=S0Glow   expires=2026-12-24T18:00
 --   POTION   coinsboost=30 xpboost=30   (minutes of 2× Coins / 2× XP potion time)
--- Keys: coins, tickets, upgrades, stage, mic, banner, photocard, title, tier, coinsboost,
--- xpboost, expires (a UTC
+--   SNOW     snowflakes=150   (the live event's currency)
+-- Keys: coins, tickets, upgrades, genpacks, snowflakes, stage, mic, banner, photocard, title, tier,
+-- coinsboost, xpboost, expires (a UTC
 -- date, date + time, or a unix time). Ids (stage, mic…) are written exactly as in the game;
 -- a value with spaces goes in quotes. tier = the title's tier (1 Normal, 2 Gold, 3 Rainbow).
 -- The file can be JSON instead (it starts with "{"): one object per code, same keys:
@@ -159,12 +171,13 @@ RewardsCatalog.CODES = table.freeze({})
 RewardsCatalog.CODES_URL = "https://raw.githubusercontent.com/WrathValor/KPOPCodes/main/codes.txt"
 
 local CODE_KEYS = {
-	coins = "Coins", tickets = "Tickets", upgrades = "Upgrades",
+	coins = "Coins", tickets = "Tickets", upgrades = "Upgrades", genpacks = "GenPacks",
 	stage = "Stage", mic = "Mic", banner = "Banner", photocard = "Photocard",
 	title = "Title", tier = "TitleTier", expires = "Expires",
 	coinsboost = "CoinsBoost", xpboost = "XPBoost",
+	snowflakes = "EventCurrency", eventcurrency = "EventCurrency",
 }
-local NUMBER_KEYS = { Coins = true, Tickets = true, Upgrades = true, TitleTier = true, CoinsBoost = true, XPBoost = true }
+local NUMBER_KEYS = { Coins = true, Tickets = true, Upgrades = true, GenPacks = true, EventCurrency = true, TitleTier = true, CoinsBoost = true, XPBoost = true }
 
 -- "2026-11-01", "2026-11-01T18:00" (UTC) or "1793577600" → os.time, or nil
 local function parseTime(s: string): number?
@@ -266,6 +279,8 @@ RewardsCatalog.CODE_REWARDS = table.freeze({
 	{ Key = "Coins", Kind = "Currency" },
 	{ Key = "Tickets", Kind = "Currency" },
 	{ Key = "Upgrades", Kind = "Currency" },
+	{ Key = "GenPacks", Kind = "Currency" },
+	{ Key = "EventCurrency", Kind = "Currency" },
 	{ Key = "Stage", Kind = "Item" },
 	{ Key = "Mic", Kind = "Item" },
 	{ Key = "Banner", Kind = "Style" },

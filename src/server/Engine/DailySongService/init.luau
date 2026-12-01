@@ -20,7 +20,12 @@
 --   (no song in it, so nobody's day is spoiled; client/Client chat posts it)
 --
 -- Coins, XP, the streak and the "Daily Song" quests (RewardsService.RecordDailySong) are paid
--- when the day is solved. The "How everyone did" counts are kept in a MemoryStore hash map per
+-- when the day is solved.
+-- Advent (Constants/LiveEvents Advent, board 86): on the event's advent days the day's song is
+-- that day's winter song, and solving it opens the day's door (Events.Advent) for Snowflakes
+-- (+ the last door's packs) and the AdventDoors / WinterCorrect missions. State then carries
+-- Advent = { Day, Days, Opened = { day numbers }, Reward = { Currency, Packs }, Bonus = { [day] = n },
+-- Final = day } for the booth's calendar. The "How everyone did" counts are kept in a MemoryStore hash map per
 -- day, so every server shows the same chart.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,6 +41,8 @@ local DailySongConstants = require(ReplicatedStorage.Constants.DailySongConstant
 local AnalyticsEvents = require(ReplicatedStorage.Constants.AnalyticsEvents)
 local Analytics = require(script.Parent.Analytics)
 local RewardsService = require(script.Parent.RewardsService)
+local EventService = require(script.Parent.EventService)
+local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 local Logic = require(script.Logic)
 
 local DailySongRemote = Bridgenet.ReferenceBridge("DailySongRemote")
@@ -53,14 +60,54 @@ local function today(): number
 	return RewardsCatalog.Day(os.time())
 end
 
+-- the advent day (1..Days) UTC day `day` is, and its event, or nil
+local function adventOf(day: number): (number?, any?)
+	local t = day * 86400 + 43200 -- (midday: inside the day whatever the clock)
+	local event = LiveEvents.Current(t)
+	local n = event and LiveEvents.AdventDay(event, t)
+	return n, if n then event else nil
+end
+
 local function songFor(day: number)
 	local song = songByDay[day]
 	if not song then
-		song = Logic.PickSong(SongLibrary.GetAllSongs(), day)
+		local n, event = adventOf(day)
+		if n then
+			-- the day's advent song, else any winter song (the same pick on every server)
+			local listed = event.Advent.Songs and event.Advent.Songs[n]
+			song = listed and SongLibrary.GetById(listed)
+			if not song and #SongLibrary.Winter() > 0 then
+				song = Logic.PickSong(SongLibrary.Winter(), day)
+			end
+		end
+		song = song or Logic.PickSong(SongLibrary.GetAllSongs(), day)
 		songByDay[day] = song
 		songByDay[day - 2] = nil -- keep only today and yesterday
 	end
 	return song
+end
+
+-- the calendar for the booth (nil when it isn't an advent day)
+local function adventState(data, day: number)
+	local n, event = adventOf(day)
+	if not n or data.Events.Id.Get() ~= event.Id then
+		return nil
+	end
+	local opened = {}
+	for i = 1, event.Advent.Days do
+		if data.Events.Advent.Has(tostring(i)) then
+			table.insert(opened, i)
+		end
+	end
+	return {
+		Day = n,
+		Days = event.Advent.Days,
+		Opened = opened,
+		Reward = LiveEvents.AdventReward(event, n),
+		Bonus = event.Advent.Bonus,
+		Final = LiveEvents.AdventReward(event, event.Advent.Days), -- the last door's prize
+		Icon = event.Currency.Icon,
+	}
 end
 
 -- [[ How everyone did (MemoryStore) ]]
@@ -169,10 +216,35 @@ local function sendState(player: Player, data, result: string?)
 		Stats = statsFor(day),
 		NextIn = RewardsCatalog.SecondsLeft(os.time()),
 		Shared = share ~= nil and share.Day == day and share.Count >= DailySongConstants.SHARE_PER_DAY,
+		Advent = adventState(data, day),
 	})
 end
 
 -- [[ Actions ]]
+
+-- an advent day solved: open its door, pay it (LiveEvents.AdventReward) and count it
+local function openDoor(player: Player, data, day: number)
+	local n, event = adventOf(day)
+	if not n then
+		return
+	end
+	EventService.Settle(player)
+	if data.Events.Id.Get() ~= event.Id or data.Events.Advent.Has(tostring(n)) then
+		return
+	end
+	local reward = LiveEvents.AdventReward(event, n)
+	PlayerData.Batch(player, function()
+		data.Events.Advent.Add(tostring(n))
+		if reward.Currency > 0 then
+			data.Events.Currency.Increment(reward.Currency)
+		end
+		if reward.Packs > 0 then
+			data.Events.Packs.Increment(reward.Packs)
+		end
+	end)
+	Analytics.Economy(player, "Source", "EventCurrency", reward.Currency, data.Events.Currency.Get(), "Advent", `Door{n}`)
+	EventService.Record(player, { AdventDoors = 1, WinterCorrect = 1 })
+end
 
 local function move(player: Player, data, guess: string?)
 	local day = today()
@@ -218,6 +290,7 @@ local function move(player: Player, data, guess: string?)
 		countFinish(day, if after.Solved then tostring(tries) else "X")
 		Analytics.Event(player, "DailySong", tries, if after.Solved then "Solved" else "Missed", `Try{tries}`)
 		if after.Solved then
+			openDoor(player, data, day)
 			RewardsService.RecordDailySong(player)
 			Analytics.Economy(player, "Source", "Coins", coins, Currencies.Data(data, "Coins").Get(), AnalyticsEvents.Transactions.Daily, "DailySong")
 		end
@@ -255,6 +328,7 @@ end
 
 local ACTIONS = {
 	Open = function(player, data)
+		EventService.Settle(player) -- (the advent calendar reads this event's doors)
 		sendState(player, data)
 	end,
 	Guess = function(player, data, packet)

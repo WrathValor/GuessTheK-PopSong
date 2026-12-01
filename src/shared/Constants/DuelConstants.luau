@@ -48,6 +48,7 @@ return table.freeze({
 	-- seconds the ENCORE sign (GameController/EncoreBanner) holds the stage before the final
 	-- round's clip starts loading
 	ENCORE_INTRO = 3.4,
+	WINTER_INTRO = 2.4, -- the WINTER ROUND sign before the event's Christmas round (GameController/WinterIntro)
 	MODES = table.freeze({ "Song", "Choreography" }),
 
 	-- stake roll: 30-130 coins, weighted to the low end (averages ~52)
@@ -123,6 +124,19 @@ return table.freeze({
 	-- past this many ghost wins in a day (UTC, saved on the profile) a win pays GHOST_TAPER_SCALE
 	GHOST_DAILY_WINS = 10,
 	GHOST_TAPER_SCALE = 0.25,
+	-- which recording steps up (Engine/GhostPool.Target): the one whose score is closest to your
+	-- recent form (your last GHOST_FORM_GAMES duel + ghost scores, Statistics.Form), not just
+	-- your level. Level is time played, not how well you know K-pop: on level alone a casual
+	-- player kept meeting ghosts that answered at 2 s every round (playtest, Nov 2026).
+	GHOST_FORM_GAMES = 3,
+	GHOST_TARGET_NEW = 10, -- target before any finished game (about 2 right answers)
+	GHOST_TARGET_MIN = 4,
+	GHOST_EASY_GAMES = 3, -- your first this many games: the ghost aims a bit under you…
+	GHOST_EASY_SCALE = 0.8, -- …at this share of your target
+	GHOST_RUN = 2, -- lost (or won) this many in a row: the next ghost is a step easier (harder)
+	GHOST_STEP = 0.25, -- one step: this share of the target
+	GHOST_MATCH_SLACK = 8, -- no recording within this many points of the target: a synthetic one
+	GHOST_BAND_COST = 3, -- each level band away from yours counts as this many points further
 	-- the ghost's id in packets (scores, picks, profiles). Never a real player: real ids are
 	-- positive, and Studio's local test players are -1, -2, … (so not -1, which is Player1's)
 	GHOST_USER_ID = -9999,

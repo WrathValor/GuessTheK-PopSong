@@ -96,7 +96,8 @@ return {
 			Id = "ive-looks-can-kill",
 			Name = "Looks Can Kill",
 			Year = 2026,
-			Colour = "F5C2D6",
+			Colour = "F9B4E6",
+			Cover = "rbxassetid://80910771357797",
 			Songs = { "Looks Can Kill" },
 			Members = { "YUJIN", "GAEUL", "REI", "WONYOUNG", "LIZ", "LEESEO" },
 			Art = {

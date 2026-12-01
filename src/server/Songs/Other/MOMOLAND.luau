@@ -63,7 +63,8 @@ return {
 			Id = "momoland-fun-to-the-world",
 			Name = "Fun to the World",
 			Year = 2018,
-			Colour = "FFC4E1",
+			Colour = "BAE9F3",
+			Cover = "rbxassetid://138496353417287",
 			Songs = { "BAAM", "BBoom BBoom" },
 			Members = { "HYEBIN", "YEONWOO", "JANE", "TAEHA", "NAYUN", "DAISY", "JOOE", "AHIN", "NANCY" },
 			Art = {

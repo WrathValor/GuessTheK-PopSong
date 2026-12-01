@@ -124,4 +124,10 @@ Migrations[3] = function(data)
 	end
 end
 
+-- [4] K-POPPED!: the song collection becomes coins + roll tickets, held card upgrades become
+-- coins, and the song showcase / background song / song packs are cleared (Modules/KPoppedMigration
+-- has the numbers and keeps the record for the "WELCOME BACK" card). Brand-new profiles skip it
+-- (Scribe stamps them at the latest version).
+Migrations[4] = require(script.Parent.KPoppedMigration).Step
+
 return Migrations

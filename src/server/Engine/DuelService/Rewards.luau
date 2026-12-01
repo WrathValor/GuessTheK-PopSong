@@ -13,6 +13,7 @@ local SeasonService = require(script.Parent.Parent.SeasonService) -- Engine/Seas
 local Analytics = require(script.Parent.Parent.Analytics) -- Engine/Analytics
 local AnalyticsEvents = require(ReplicatedStorage.Constants.AnalyticsEvents)
 local Scoring = require(script.Parent.Scoring) -- the duel maths (tests/Scoring.spec)
+local GhostPool = require(script.Parent.Parent.GhostPool) -- Engine/GhostPool (its pure form helpers)
 
 local Rewards = {}
 
@@ -324,6 +325,11 @@ function Rewards.Apply(result, players: { Player }): { [Player]: Earned }
 			end
 			if suspect then
 				data.Statistics.SuspectGames.Increment(1)
+			end
+			-- recent form for the next ghost (GhostPool.Target): 1v1 duels and ghost games,
+			-- not practice, the tutorial or party stages
+			if (ghost or not (result.Solo or result.Tutorial or result.Party)) and not result.Interrupted then
+				data.Statistics.Form.Set(GhostPool.PushForm(data.Statistics.Form.Get(), result.Scores[player] or 0, earned.Outcome))
 			end
 			if ghost then
 				-- a ghost game: its own counters (no streak, duel or practice stats)

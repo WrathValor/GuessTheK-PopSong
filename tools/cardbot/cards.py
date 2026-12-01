@@ -9,6 +9,7 @@
   assign_photos(album, names, block) -> each photo's card for a soloist's era (Versions)
   square_art(image_bytes) / set_pack_art(text, id) / pack_art_path(repo, group)   group cover art
   set_album_cover(text, album_id, id) / cover_path(repo, group, album)            an album's own cover
+  find_album_art(group, album, year, ...) -> the album's cover from Spotify / iTunes / Deezer, or None
   upload_image(api_key, group_id, png) / poll_operation(api_key, op_id)   (Open Cloud)
   card_path(repo, group, album, member) -> where the crop is kept (assets/Photocards/…)
 
@@ -22,6 +23,7 @@ each its own Art entry. Photos just named after the soloist fill the empty versi
 
 Run it on its own to check a group and album without Discord:
     python tools/cardbot/cards.py "TREASURE" "REBOOT"
+    python tools/cardbot/cards.py --art "TWS" "Sparkling Blue"     (the cover it would find)
 """
 
 from __future__ import annotations
@@ -429,6 +431,183 @@ def set_album_cover(text: str, album_id: str, asset_id: str) -> str:
     return text[:a["start"]] + block + text[a["end"]:]
 
 
+# [[ Album art lookup (Spotify → iTunes → Deezer) ]]
+
+# Names the stores use for a group when they differ from the Songs file's Group
+ARTIST_ALIASES = {
+    "i-dle": ["(G)I-DLE"],
+    "TXT": ["TOMORROW X TOGETHER"],
+    "BEAST": ["HIGHLIGHT"],
+    "LOONA": ["LOOΠΔ", "이달의 소녀"],
+    "TVXQ": ["TVXQ!", "東方神起"],
+    "Girls' Generation": ["SNSD"],
+}
+# Eras made for the game (no real album to find): never looked up
+NOT_RELEASED = re.compile(r"^\s*(christmas\s*'?\d\d|n/?a)\s*$", re.I)
+ART_HEADERS = {"User-Agent": "K-POPPED-cardbot/1.0"}
+_spotify_token = {"value": None, "expires": 0.0}
+
+
+def _norm(s: str) -> str:
+    """Letters and digits only, any script ("THE WORLD EP.1 : MOVEMENT" -> "theworldep1movement")."""
+    return re.sub(r"[\W_]+", "", s.translate(ACCENTS).casefold())
+
+
+def _base(s: str) -> str:
+    """A title without its (…) / […] parts or " - The 3rd Mini Album" tail."""
+    s = re.sub(r"\s*[\(\[][^\)\]]*[\)\]]", "", s)
+    return re.split(r"\s+[-–—]\s+", s)[0]
+
+
+def _album_score(title: str, want: str) -> int:
+    """3 exact, 2 same without (Deluxe) / - EP tails, 1 the store's title starts with ours, 0 no."""
+    t, w = _norm(title), _norm(want)
+    if not w or not t:
+        return 0
+    if t == w:
+        return 3
+    tb, wb = _norm(_base(title)) or t, _norm(_base(want)) or w
+    if tb == wb:
+        return 2
+    if len(w) >= 4 and tb.startswith(w):
+        return 1
+    return 0
+
+
+def _artist_ok(names: list[str], group: str) -> bool:
+    wants = {_norm(group)} | {_norm(a) for a in ARTIST_ALIASES.get(group, [])}
+    for n in names:
+        k = _norm(n)
+        if k in wants or any(len(w) >= 4 and w in k for w in wants):  # ("BLACKPINK & …"; never IU/V/CL)
+            return True
+    return False
+
+
+def _year(date: str | None) -> int | None:
+    m = re.match(r"(\d{4})", date or "")
+    return int(m.group(1)) if m else None
+
+
+def _spotify(artist: str, album: str, client_id: str | None, secret: str | None) -> list[dict]:
+    if not (client_id and secret):
+        return []
+    if time.time() > _spotify_token["expires"] - 60:
+        r = requests.post("https://accounts.spotify.com/api/token", data={"grant_type": "client_credentials"},
+                          auth=(client_id, secret), timeout=20)
+        r.raise_for_status()
+        body = r.json()
+        _spotify_token.update(value=body["access_token"], expires=time.time() + body.get("expires_in", 3600))
+    out = []
+    for q in (f"album:{album} artist:{artist}", f"{artist} {album}"):
+        r = requests.get("https://api.spotify.com/v1/search", params={"q": q, "type": "album", "limit": 20},
+                         headers={"Authorization": f"Bearer {_spotify_token['value']}"}, timeout=20)
+        r.raise_for_status()
+        for a in (r.json().get("albums") or {}).get("items") or []:
+            if a and a.get("images"):
+                out.append({"title": a["name"], "artists": [x["name"] for x in a.get("artists", [])],
+                            "year": _year(a.get("release_date")), "url": a["images"][0]["url"]})
+    return out
+
+
+def _itunes(artist: str, album: str) -> list[dict]:
+    out = []
+    for country in ("US", "KR"):  # (some K-pop albums are only in the Korean store)
+        r = requests.get("https://itunes.apple.com/search", headers=ART_HEADERS, timeout=20,
+                         params={"term": f"{artist} {album}", "entity": "album", "limit": 50, "country": country})
+        r.raise_for_status()
+        for a in r.json().get("results", []):
+            if a.get("artworkUrl100"):
+                out.append({"title": a.get("collectionName", ""), "artists": [a.get("artistName", "")],
+                            "year": _year(a.get("releaseDate")),
+                            "url": a["artworkUrl100"].replace("100x100bb", "1000x1000bb")})
+        if out:
+            break
+    return out
+
+
+def _deezer(artist: str, album: str) -> list[dict]:
+    out = []
+    for q in (f'artist:"{artist}" album:"{album}"', f"{artist} {album}"):
+        r = requests.get("https://api.deezer.com/search/album", params={"q": q, "limit": 25}, headers=ART_HEADERS, timeout=20)
+        r.raise_for_status()
+        for a in r.json().get("data", []):
+            url = a.get("cover_xl") or a.get("cover_big")
+            if url:
+                out.append({"title": a.get("title", ""), "artists": [(a.get("artist") or {}).get("name", "")], "year": None, "url": url})
+        if out:
+            break
+    return out
+
+
+def _best(cands: list[dict], group: str, album: str, year: int | None) -> tuple[int, dict | None]:
+    best, best_key = None, (0, 0)
+    for c in cands:
+        if not _artist_ok(c["artists"], group):
+            continue
+        score = _album_score(c["title"], album)
+        off = abs(c["year"] - year) if (c["year"] and year) else 0
+        if off > 1 and score < 3:  # (a same-named album from another year)
+            continue
+        key = (score, -off)
+        if score and key > best_key:
+            best, best_key = c, key
+    return best_key[0], best
+
+
+def find_album_art(group: str, album: str, year: int | None = None,
+                   spotify_id: str | None = None, spotify_secret: str | None = None) -> dict | None:
+    """An album's cover from Spotify (when there's a key), else iTunes, else Deezer.
+    Returns { image (512x512 JPEG bytes), title, artist, source } or None (not found, or a game era
+    like "Christmas '26"). The artist has to match the group (or ARTIST_ALIASES) and the title has
+    to match the album, so a wrong cover is rare; the bot still shows it before uploading."""
+    if NOT_RELEASED.match(album):
+        return None
+    sources = (("Spotify", lambda a: _spotify(a, album, spotify_id, spotify_secret)),
+               ("iTunes", lambda a: _itunes(a, album)),
+               ("Deezer", lambda a: _deezer(a, album)))
+    weak = None  # (score, candidate, source): a title-starts-with match, kept if nothing better turns up
+    for source, search in sources:
+        cands = []
+        for artist in [group] + ARTIST_ALIASES.get(group, []):
+            try:
+                cands += search(artist)
+            except Exception as e:
+                print(f"[cardbot] {source} lookup failed for {group} · {album}: {e}")
+                break
+        score, pick = _best(cands, group, album, year)
+        if pick and score >= 2:
+            weak = (score, pick, source)
+            break
+        if pick and (not weak or score > weak[0]):
+            weak = (score, pick, source)
+    if not weak:
+        return None
+    _, pick, source = weak
+    r = requests.get(pick["url"], headers=ART_HEADERS, timeout=30)
+    r.raise_for_status()
+    return {"image": square_art(r.content), "title": pick["title"], "artist": ", ".join(pick["artists"]), "source": source}
+
+
+def cover_sheet(items: list[tuple[str, bytes]]) -> bytes:
+    """Square covers side by side (6 a row) with a label under each, for the Discord check."""
+    from PIL import ImageDraw
+
+    size, label = 160, 30
+    cols = min(6, len(items)) or 1
+    rows = (len(items) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * size, rows * (size + label)), (30, 27, 46))
+    draw = ImageDraw.Draw(sheet)
+    for i, (name, jpg) in enumerate(items):
+        im = Image.open(io.BytesIO(jpg)).convert("RGB").resize((size, size))
+        x, y = (i % cols) * size, (i // cols) * (size + label)
+        sheet.paste(im, (x, y))
+        draw.text((x + 4, y + size + 3), name[:26], fill=(251, 247, 240))
+        draw.text((x + 4, y + size + 15), name[26:52], fill=(251, 247, 240))
+    out = io.BytesIO()
+    sheet.save(out, "PNG")
+    return out.getvalue()
+
+
 # [[ Open Cloud ]]
 
 def upload_image(api_key: str, group_id: str, png: bytes) -> str:
@@ -468,6 +647,21 @@ def poll_operation(api_key: str, op_id: str) -> tuple[str, str | None]:
 
 if __name__ == "__main__":
     repo = Path(__file__).resolve().parents[2]
+    if len(sys.argv) >= 4 and sys.argv[1] == "--art":
+        import os
+        try:
+            from dotenv import load_dotenv
+            load_dotenv(Path(__file__).resolve().parent / ".env")
+        except ImportError:
+            pass
+        art = find_album_art(sys.argv[2], sys.argv[3], None, os.environ.get("SPOTIFY_CLIENT_ID"), os.environ.get("SPOTIFY_CLIENT_SECRET"))
+        if art:
+            out = Path.cwd() / "cover_check.jpg"
+            out.write_bytes(art["image"])
+            print(f"{art['source']}: {art['title']} by {art['artist']} -> {out}")
+        else:
+            print("no cover found")
+        sys.exit(0)
     if len(sys.argv) < 3:
         print(__doc__)
         sys.exit(1)

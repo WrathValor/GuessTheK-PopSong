@@ -115,7 +115,8 @@ return {
 			Id = "illit-super-real-me",
 			Name = "SUPER REAL ME",
 			Year = 2024,
-			Colour = "FFE0EE",
+			Colour = "D9DCE8",
+			Cover = "rbxassetid://100537533900869",
 			Songs = { "Magnetic", "Lucky Girl Syndrome", "My World" },
 			Members = { "YUNAH", "MINJU", "MOKA", "WONHEE", "IROHA" },
 			Art = { -- assets/Photocards/ILLIT/SUPER REAL ME/<member>

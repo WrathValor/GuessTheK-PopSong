@@ -106,7 +106,8 @@ return {
 			Id = "cortis-color-outside-the-lines",
 			Name = "COLOR OUTSIDE THE LINES",
 			Year = 2025,
-			Colour = "FFB8A8",
+			Colour = "DDDCD9",
+			Cover = "rbxassetid://111164023157697",
 			Songs = { "What You Want", "GO!", "JoyRide", "FaSHioN" },
 			Members = { "MARTIN", "JAMES", "JUHOON", "SEONGHYEON", "KEONHO" },
 			Art = { -- assets/Photocards/CORTIS/COLOR OUTSIDE THE LINES/<member>

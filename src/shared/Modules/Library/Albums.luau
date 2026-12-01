@@ -298,7 +298,7 @@ function Albums.PullAlbums(artist: string): { Album }
 end
 
 -- [[ Event sets ]]
--- An album with Event = a Constants/LiveEvents id (the Christmas Stage '26 acts: a group module's
+-- An album with Event = a Constants/LiveEvents id (the Christmas '26 acts: a group module's
 -- Albums entry, Songs/init.luau) belongs to that event's set, not its group: it's never in
 -- Artists / ForArtist / PullArtists / Pullable, so no normal pack, the bias picker, group sets or
 -- the binder's totals see it. Only the event's own pack rolls it (Engine/AlbumService, Kind =
@@ -316,6 +316,23 @@ end
 -- the albums of an event's set that have art, A–Z by act
 function Albums.EventAlbums(eventId: string): { Album }
 	return Albums.PullAlbums(Albums.EventKey(eventId))
+end
+
+-- how many of an event set's people you own a card of (any rarity), out of everyone in it who
+-- has card art (the ones its pack can give): LiveEvents' "All" mission, the First Snow title
+function Albums.EventPeople(eventId: string, cards: { [string]: number }?): (number, number)
+	local have, total = 0, 0
+	for _, album in Albums.EventAlbums(eventId) do
+		for _, member in album.Members do
+			if member.Art ~= "" then
+				total += 1
+				if cards and Albums.Best(cards, album, member.Key) then
+					have += 1
+				end
+			end
+		end
+	end
+	return have, total
 end
 
 -- the event ids that have a set (with art), A–Z
@@ -880,6 +897,37 @@ function Albums.Rate(cards: { [string]: number }, bias: string?, pins: string?, 
 		total += Albums.EarnPerHour(id, cards[id] or 0, bias)
 	end
 	return total * (boost or 1)
+end
+
+-- The event currency the binder earns an hour (Constants/LiveEvents Binder): the pinned
+-- cards you still own from `event`'s set, at its plain rarity rate. 0 with no event.
+function Albums.EventRate(cards: { [string]: number }, pins: string?, lv: Upgrades.Levels?, event: any?): number
+	local rates = event and event.Binder
+	if not rates then
+		return 0
+	end
+	local total = 0
+	for i, id in Albums.Pins(pins) do
+		if i > Albums.PinSlots(lv) then
+			break
+		end
+		local card = (cards[id] or 0) > 0 and Albums.Card(id)
+		if card and card.Album.Event == event.Id then
+			total += rates[card.Rarity.Key] or 0
+		end
+	end
+	return total
+end
+
+-- The event currency waiting in the binder: like Albums.Waiting (bank in hundredths, the
+-- same clock and cap), except what's already banked is kept even when nothing earns now
+-- (unpinning every event card mustn't wipe it).
+function Albums.EventWaiting(bank: number, since: number, rate: number, now: number, share: number?, lv: Upgrades.Levels?): (number, number)
+	local cap = Upgrades.CapSeconds(lv)
+	local elapsed = math.clamp(now - since, 0, cap)
+	local banked = math.max(bank / 100, 0)
+	local exact = math.min(banked + rate * (share or 1) * elapsed / 3600, math.max(rate * cap / 3600, banked))
+	return math.floor(exact), exact
 end
 
 -- the one-time bonus for owning every member of an album (Albums.Complete)

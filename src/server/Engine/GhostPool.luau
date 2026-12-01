@@ -1,15 +1,22 @@
 --| GhostPool
 -- The ghost rival's recordings (GhostRecorder saves them): a few kept loaded per level band
 -- so a ghost can step up the moment someone has waited long enough, with no DataStore wait.
---   • Take picks from the player's level band, then the bands either side. Never their own
---     recording, never one they've already played this session, never one whose songs have
---     left the library.
+--   • Take picks the recording whose score is closest to the player's target (Target: their
+--     recent form, eased for new players and after a losing run), preferring their own level
+--     band (each band away costs GHOST_BAND_COST points). Never their own recording, never one
+--     they've already played this session, never one whose songs have left the library.
+--     Nothing within GHOST_MATCH_SLACK of the target: a synthetic ghost tuned to it.
 --   • The pool refills in the background, one band at a time, inside the DataStore read budget.
 --   • Nothing recorded to hand out (a new game, a quiet band, Studio without API access):
 --     Synthetic makes a believable one from random songs, so a ghost always steps up.
---   GhostPool.Take(player, level) -> recording   -- removed from the pool
---   GhostPool.Usable(record) -> boolean          -- pure (tests/GhostPool.spec)
---   GhostPool.Synthetic(level) -> recording      -- pure apart from math.random
+--   GhostPool.Take(player, level, target?) -> recording   -- removed from the pool
+--   GhostPool.Usable(record) -> boolean                   -- pure (tests/GhostPool.spec)
+--   GhostPool.Score(record) -> number                     -- pure: what it scores as a ghost
+--   GhostPool.Target(form, games) -> number               -- pure: the score to aim a ghost at
+--   GhostPool.PushForm(form, score, outcome) -> form      -- pure: Statistics.Form after a game
+--   GhostPool.Synthetic(level, target?) -> recording      -- pure apart from math.random
+-- Statistics.Form is "<score>,<score>,…|<run>": the last GHOST_FORM_GAMES scores, newest
+-- first, and the run (+n won n in a row, -n lost n in a row, 0 after a draw).
 
 --| Services
 local DataStoreService = game:GetService("DataStoreService")
@@ -21,6 +28,7 @@ local RunService = game:GetService("RunService")
 local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
 local SongLibrary = require(ReplicatedStorage.Modules.Library.Songs)
 local GhostRecorder = require(script.Parent.GhostRecorder)
+local Scoring = require(script.Parent.DuelService.Scoring)
 
 --| Constants
 local STORE = "Ghosts_v1" -- the same store GhostRecorder writes
@@ -113,18 +121,94 @@ function GhostPool.Usable(record: any): boolean
 	return true
 end
 
+-- What a recording scores when it's replayed: its right answers on their tiers, the ENCORE
+-- round counted double, and the first-correct bonus on each (a ghost is usually first against
+-- the players it's matched with). Worked out from the rounds, so synthetic ones score too.
+function GhostPool.Score(record: any): number
+	local total, count = 0, #record.R
+	for i, round in record.R do
+		local mult = Scoring.RoundMultiplier(i, count)
+		total += Scoring.PickPoints(round.Ok == true, round.Time ~= nil, round.Tier or 1, true, mult)
+	end
+	return total
+end
+
+-- Statistics.Form read back: recent scores (newest first) and the win (+) / loss (-) run
+function GhostPool.ReadForm(form: string?): ({ number }, number)
+	local scores = {}
+	local list, run = string.match(form or "", "^([%d,]*)|(-?%d+)$")
+	for n in string.gmatch(list or "", "%d+") do
+		table.insert(scores, tonumber(n) :: number)
+	end
+	return scores, tonumber(run) or 0
+end
+
+-- Statistics.Form after a finished duel or ghost game
+function GhostPool.PushForm(form: string?, score: number, outcome: string): string
+	local scores, run = GhostPool.ReadForm(form)
+	table.insert(scores, 1, math.max(0, math.floor(score)))
+	while #scores > DuelConstants.GHOST_FORM_GAMES do
+		table.remove(scores)
+	end
+	if outcome == "Win" then
+		run = if run > 0 then run + 1 else 1
+	elseif outcome == "Lose" or outcome == "Left" then
+		run = if run < 0 then run - 1 else -1
+	else
+		run = 0
+	end
+	return table.concat(scores, ",") .. "|" .. tostring(run)
+end
+
+-- The score to aim this player's ghost at: their recent average (GHOST_TARGET_NEW before
+-- any game), eased for their first GHOST_EASY_GAMES games, a step easier after GHOST_RUN
+-- losses in a row and a step harder after as many wins.
+function GhostPool.Target(form: string?, games: number): number
+	local scores, run = GhostPool.ReadForm(form)
+	local target = DuelConstants.GHOST_TARGET_NEW
+	if #scores > 0 then
+		local sum = 0
+		for _, n in scores do
+			sum += n
+		end
+		target = sum / #scores
+	end
+	if games < DuelConstants.GHOST_EASY_GAMES then
+		target *= DuelConstants.GHOST_EASY_SCALE
+	end
+	if run <= -DuelConstants.GHOST_RUN then
+		target *= 1 - DuelConstants.GHOST_STEP
+	elseif run >= DuelConstants.GHOST_RUN then
+		target *= 1 + DuelConstants.GHOST_STEP
+	end
+	return math.max(DuelConstants.GHOST_TARGET_MIN, math.floor(target + 0.5))
+end
+
 -- A made-up recording for when there's nothing real to hand out: random songs, answered
--- about as well as a player of that level. U = 0, so it can't match anyone's own recording.
-function GhostPool.Synthetic(level: number): any
+-- about as well as a player of that level, or (given a target) about as often as it takes to
+-- score the target. U = 0, so it can't match anyone's own recording.
+function GhostPool.Synthetic(level: number, target: number?): any
 	local band = GhostRecorder.Band(level)
 	local tiers = DuelConstants.TIERS[DuelConstants.DEFAULT_MODE]
+	local accuracy = SYNTH_ACCURACY[band]
+	if target then
+		-- what a full game of right answers is worth on this band's usual tiers
+		local weights, wsum, perRound = SYNTH_TIERS[band], 0, 0
+		for i, w in weights do
+			wsum += w
+			perRound += w * (DuelConstants.TIER_POINTS[i] + DuelConstants.FIRST_CORRECT_BONUS)
+		end
+		perRound /= wsum
+		local full = perRound * (DuelConstants.ROUNDS - 1 + DuelConstants.FINAL_ROUND_MULTIPLIER)
+		accuracy = math.clamp(target / full, 0.05, 0.95)
+	end
 	local used, rounds = {}, {}
 	for i = 1, DuelConstants.ROUNDS do
 		local song = SongLibrary.GetRandomSong(used)
 		used[song.Id] = true
 		local tier = weighted(SYNTH_TIERS[band])
 		local heard = tiers[tier] or 0
-		local ok = math.random() < SYNTH_ACCURACY[band]
+		local ok = math.random() < accuracy
 		local wrong = (not ok) and SongLibrary.GetWrongOptions(song, 1)[1] or nil
 		rounds[i] = {
 			Id = song.Id,
@@ -197,23 +281,36 @@ end
 --| Public
 
 -- A recording for this player's ghost rival, taken out of the pool (always returns one:
--- a synthetic ghost when nothing recorded fits).
-function GhostPool.Take(player: Player, level: number): any
+-- a synthetic ghost when nothing recorded fits). With a target (GhostPool.Target), the closest
+-- score wins; without one, the first usable recording from the nearest band, as before.
+function GhostPool.Take(player: Player, level: number, target: number?): any
 	local mine = seen[player] or {}
 	seen[player] = mine
-	for _, band in bandOrder(GhostRecorder.Band(level)) do
+	local best, bestPool, bestIndex, bestCost = nil, nil, nil, math.huge
+	for step, band in bandOrder(GhostRecorder.Band(level)) do
 		local pool = pools[band]
+		local away = math.abs(band - GhostRecorder.Band(level))
 		for i, record in pool do
 			if record.U ~= player.UserId and not mine[record.U] and GhostPool.Usable(record) then
-				table.remove(pool, i)
-				mine[record.U] = true
-				task.spawn(refill)
-				return record
+				local cost = if target
+					then math.abs(GhostPool.Score(record) - target) + away * DuelConstants.GHOST_BAND_COST
+					else step
+				if cost < bestCost then
+					best, bestPool, bestIndex, bestCost = record, pool, i, cost
+				end
 			end
+		end
+		if best and not target then
+			break -- no target: the nearest band's first, as before
 		end
 	end
 	task.spawn(refill)
-	return GhostPool.Synthetic(level)
+	if best and (not target or bestCost <= DuelConstants.GHOST_MATCH_SLACK) then
+		table.remove(bestPool :: any, bestIndex :: any)
+		mine[best.U] = true
+		return best
+	end
+	return GhostPool.Synthetic(level, target)
 end
 
 function GhostPool.Start()

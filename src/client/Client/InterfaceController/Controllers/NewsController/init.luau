@@ -100,6 +100,33 @@ function NewsScreen:_fillArt(update)
 	local list = update.Codes or {}
 	codes.Visible = #list > 0
 	art.CodesShadow.Visible = #list > 0
+	-- the box is laid out for 3 codes: each one past that makes it a row taller, growing up
+	-- (the art above moves up with it); its bottom stays put, clear of the pager
+	local extra = math.max(0, #list - 3) * 26
+	local down = 0
+	for _, name in { "Cards", "UpdateName", "Date", "Codes", "CodesShadow" } do
+		local piece = art:FindFirstChild(name)
+		if piece then
+			-- BaseTop is the piece's top edge, whatever its AnchorPoint: Juice re-anchors the
+			-- cards to their centre the first time they pop, so a stored Position.Y (taken
+			-- with the old anchor) put them half a card too high on every page after
+			if piece:GetAttribute("BaseTop") == nil then
+				piece:SetAttribute("BaseTop", piece.Position.Y.Offset - piece.AnchorPoint.Y * piece.Size.Y.Offset)
+				piece:SetAttribute("BaseH", piece.Size.Y.Offset)
+			end
+			local h = if name == "Codes" or name == "CodesShadow" then piece:GetAttribute("BaseH") + extra else piece.Size.Y.Offset
+			if name == "Codes" or name == "CodesShadow" then
+				piece.Size = UDim2.new(piece.Size.X, UDim.new(piece.Size.Y.Scale, h))
+			end
+			local y = piece:GetAttribute("BaseTop") - (extra - down) + piece.AnchorPoint.Y * h
+			piece.Position = UDim2.new(piece.Position.X, UDim.new(piece.Position.Y.Scale, y))
+		end
+	end
+	local listBox = codes.List
+	if listBox:GetAttribute("BaseH") == nil then
+		listBox:SetAttribute("BaseH", listBox.Size.Y.Offset)
+	end
+	listBox.Size = UDim2.new(listBox.Size.X, UDim.new(0, listBox:GetAttribute("BaseH") + extra))
 	local now = os.time()
 	for i, entry in list do
 		local chip = codes.List.CodeTemplate:Clone()
@@ -114,20 +141,6 @@ function NewsScreen:_fillArt(update)
 		chip.Visible = true
 		chip.Parent = codes.List
 		self._shown:Add(chip)
-		-- a row sizes itself to its words, which on a phone (text rounded up after the canvas
-		-- shrinks) can run past the card: shrink that row until it fits the list
-		local fit = Instance.new("UIScale")
-		fit.Name = "FitWidth"
-		fit.Parent = chip
-		local function fitRow()
-			local avail = codes.List.AbsoluteSize.X
-			local width = chip.AbsoluteSize.X / math.max(fit.Scale, 0.01) -- its unscaled width
-			fit.Scale = if width > avail and avail > 0 then math.max(0.6, avail / width) else 1
-		end
-		task.defer(fitRow)
-		self._shown:Add(chip:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-			task.defer(fitRow)
-		end))
 	end
 end
 

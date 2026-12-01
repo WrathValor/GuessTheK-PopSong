@@ -30,6 +30,7 @@ local SongCard = require(ReplicatedStorage.Modules.UI.SongCard)
 local Snippet = require(script.Parent.GameController.Snippet)
 local BackgroundMusic = require(script.Parent.Parent.Parent.BackgroundMusic) -- Client/BackgroundMusic
 local Build = require(script.Build)
+local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents) -- the Advent calendar
 
 -- -------------------------------- Variables ------------------------------- --
 local DailySongRemote = Bridgenet.ReferenceBridge("DailySongRemote")
@@ -45,6 +46,8 @@ local SAND = C("EDE4D4")
 local LINE = C("CFC5B3")
 local MUTED = C("5C566B")
 local BLUE = C("9ED8F5")
+local XMAS_RED = C("FF6B6B") -- the advent door card (Build.AdventCard)
+local XMAS_HEADER = C("FFA8A8") -- the header while the advent is on
 
 local HEAD = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 local BODY = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
@@ -129,11 +132,142 @@ end
 function DailySong:_paintHeader()
 	local s = self._state
 	local header = self._frame.Panel.Header
-	header.BackgroundColor3 = if s.Done then MINT else LILAC
+	local advent = s.Advent
+	-- during the advent the booth is Christmas: red header (green once solved), snow on it,
+	-- fairy lights under it, flakes on the mystery card
+	header.BackgroundColor3 = if s.Done then MINT elseif advent then XMAS_HEADER else LILAC
 	header.Fill.BackgroundColor3 = header.BackgroundColor3
-	header.TitleRow.Chip.Text = `#{s.Number} · {os.date("!%a %d %b", os.time())}`
+	header.TitleRow.Title.Text = if advent then "ADVENT SONG" else "DAILY SONG"
+	header.TitleRow.Chip.Text = if advent then `Day {advent.Day} of {advent.Days} · {os.date("!%a %d %b", os.time())}`
+		else `#{s.Number} · {os.date("!%a %d %b", os.time())}`
+	header.TitleRow.Sub.Text = if advent then "A winter song a day, same for everyone" else "Same song for everyone"
 	header.TitleRow.Sub.Visible = not s.Done
 	header.NextIn.Visible = s.Done
+	local panel = self._frame.Panel
+	if header:FindFirstChild("Snow") then
+		header.Snow.Visible = advent ~= nil
+	end
+	if panel:FindFirstChild("Lights") then
+		panel.Lights.Visible = advent ~= nil
+	end
+	local mystery = panel.Body.Play.Mystery
+	if mystery:FindFirstChild("Flakes") then
+		mystery.Flakes.Visible = advent ~= nil
+	end
+	mystery.Label.Text = if advent then "TODAY'S WINTER SONG" else "TODAY'S SONG"
+end
+
+-- [[ Drawing: Advent calendar (State.Advent, during an event with one) ]]
+
+local PINKISH = C("FFE4EF")
+local CREAM = C("FBF7F0")
+local FADED = C("9A93A8")
+
+-- what door `day` pays, as a short label ("+30", "+150 · 3 packs")
+local function doorPrize(advent, day: number): string
+	local event = LiveEvents.Current()
+	local reward = if event and event.Advent then LiveEvents.AdventReward(event, day)
+		elseif day == advent.Days and advent.Final then advent.Final
+		else { Currency = 0, Packs = 0 }
+	local t = `+{reward.Currency or 0}`
+	if (reward.Packs or 0) > 0 then
+		t ..= ` · {reward.Packs} {if reward.Packs == 1 then "pack" else "packs"}`
+	end
+	return t
+end
+
+function DailySong:_paintAdvent()
+	local s = self._state
+	local body = self._frame.Panel.Body
+	local advent = s and s.Advent
+	local cardFace = body.AdventCard
+	cardFace.Visible = advent ~= nil
+	body.AdventCardShadow.Visible = advent ~= nil
+	if not advent then
+		body.Advent.Visible = false
+		self._adventOpen = false
+		return
+	end
+	body.Advent.Visible = self._adventOpen == true
+	local opened = {}
+	for _, d in advent.Opened or {} do
+		opened[d] = true
+	end
+	local done = opened[advent.Day] == true
+	local missedToday = not done and s.Done == true -- out of tries: today's door stays shut
+	-- the present: red + gold while today's door is waiting, mint once it's open, sand if missed
+	cardFace.Door.Num.Text = tostring(advent.Day)
+	cardFace.Title.Text = if done then "DOOR OPENED!" elseif missedToday then "DOOR MISSED" else "ADVENT DOOR"
+	cardFace.Title.TextColor3 = if done or missedToday then INK else WHITE
+	cardFace.Prize.Amount.Text = if done then `{doorPrize(advent, advent.Day)} collected`
+		elseif missedToday then "Back tomorrow"
+		else (function()
+			local t = doorPrize(advent, advent.Day)
+			return if string.find(t, "pack") then t else `{t} Snowflakes`
+		end)()
+	cardFace.BackgroundColor3 = if done then MINT elseif missedToday then SAND else XMAS_RED
+	cardFace.Ribbon.Visible = not missedToday
+	cardFace.Bow.Visible = not done and not missedToday
+	cardFace.Open.Text = if done or missedToday then "VIEW" else "OPEN"
+
+	local view = body.Advent
+	local count = 0
+	for d in opened do
+		if d <= advent.Day then
+			count += 1
+		end
+	end
+	view.Chips.SoFar.Text = `{count} of {advent.Day} so far`
+	view.Chips.Next.Visible = advent.Day < advent.Days
+	local bonus = {}
+	local event = LiveEvents.Current()
+	if event and event.Advent and event.Advent.Bonus then
+		for d in event.Advent.Bonus do
+			bonus[tonumber(d) :: number] = true
+		end
+	end
+	for i = 1, Build.ADVENT_DOORS do
+		local door = view.Doors:FindFirstChild("Door" .. i)
+		if not door then
+			continue
+		end
+		local shadow = view.Doors:FindFirstChild("Door" .. i .. "Shadow")
+		local beyond = i > advent.Days
+		door.Visible = not beyond
+		shadow.Visible = not beyond
+		local stroke = door:FindFirstChildOfClass("UIStroke")
+		local isToday = i == advent.Day
+		local label, fill, line, textColour, inset = "", CREAM, INK, INK, true
+		if opened[i] then
+			fill, label, inset = MINT, doorPrize(advent, i), false
+		elseif i < advent.Day or (isToday and missedToday) then
+			fill, line, textColour, label, inset = SAND, LINE, FADED, "MISSED", false
+		elseif isToday then
+			fill, label, inset = YELLOW, "TODAY · " .. doorPrize(advent, i), false
+		elseif bonus[i] or i == advent.Days then
+			fill, label = PINKISH, doorPrize(advent, i)
+		end
+		door.BackgroundColor3 = fill
+		stroke.Color = line
+		shadow.Visible = not beyond and line == INK
+		door.Num.TextColor3 = textColour
+		door.Label.TextColor3 = textColour
+		door.Label.Text = label
+		door.Inset.Visible = inset
+		door.Bow.Visible = not opened[i] and fill ~= SAND
+		door.Rotation = if isToday and not opened[i] and not missedToday then (if i == advent.Days then -1 else -3) else 0
+		shadow.Rotation = door.Rotation
+	end
+end
+
+function DailySong:_openAdvent(open: boolean)
+	self._adventOpen = open
+	Sounds.Play("Click")
+	self:_paintAdvent()
+	if open then
+		local today = (self._state and self._state.Advent or {}).Day or 1
+		Juice.Pop(self._frame.Panel.Body.Advent.Doors:FindFirstChild("Door" .. today), 0.2)
+	end
 end
 
 -- [[ Drawing: play view ]]
@@ -430,6 +564,7 @@ function DailySong:_show()
 	else
 		self:_paintPlay()
 	end
+	self:_paintAdvent()
 end
 
 function DailySong:_tick()
@@ -439,6 +574,7 @@ function DailySong:_tick()
 	end
 	local left = self._deadline - os.clock()
 	self._frame.Panel.Header.NextIn.Text = `Next song in {countdown(left)}`
+	self._frame.Panel.Body.Advent.Chips.Next.Text = `Next door in {countdown(left)}`
 	if left <= 0 and not self._asked then
 		-- a new day: ask for it
 		self._asked = true
@@ -471,6 +607,15 @@ function DailySong:Initialize(interface)
 			snippet:Play(s.Tiers[s.Tier])
 			Juice.Pop(play.Mystery.PlayClip, 0.2)
 		end
+	end))
+	j:Add(panel.Body.AdventCard.Activated:Connect(function()
+		self:_openAdvent(true)
+	end))
+	j:Add(panel.Body.AdventCard.Open.Activated:Connect(function()
+		self:_openAdvent(true)
+	end))
+	j:Add(panel.Body.Advent.Back.Activated:Connect(function()
+		self:_openAdvent(false)
 	end))
 	j:Add(guesses.Skip.Activated:Connect(function()
 		DailySongRemote:Fire({ Action = "Skip" })
@@ -553,7 +698,9 @@ function DailySong:Initialize(interface)
 	end, true)
 end
 
-function DailySong:Activate()
+function DailySong:Activate(params)
+	-- (Events' advent mission opens straight to the calendar: { Advent = true })
+	self._adventOpen = type(params) == "table" and params.Advent == true
 	self._frame.Visible = true
 	self:_clearInput()
 	self:_show()

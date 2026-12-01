@@ -35,6 +35,7 @@ local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local TitleChip = require(ReplicatedStorage.Modules.UI.TitleChip)
+local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
 local HUDConstants = require(ReplicatedStorage.Constants.HUDConstants)
 local FrameTransition = require(ReplicatedStorage.Modules.UI.Animations.FrameTransition)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -56,7 +57,7 @@ local InviteRemote = Bridgenet.ReferenceBridge("InviteRemote")
 local GREY = Color3.fromHex("E3DCCD")
 local RED = Color3.fromHex("FF5A4E")
 -- their attributes that redraw their profile while it's open
-local WATCH = { "Level", "Title", "TitleTier", "Bias", "Streak", "Wins", "Duels", "BestStreak", "Perfect", "Correct", "SoloBest", "CardShowcase", "CardsOwned", "Sets", "SetsDone", "AllKills", "InDuel", "Stage", "PartyStage" }
+local WATCH = { "Level", "Title", "TitleTier", "Banner", "Photocard", "Bias", "Streak", "Wins", "Duels", "BestStreak", "Perfect", "Correct", "SoloBest", "CardShowcase", "CardsOwned", "Sets", "SetsDone", "AllKills", "InDuel", "Stage", "PartyStage" }
 
 local C = Color3.fromHex
 local WHITE = C("FFFFFF")
@@ -286,6 +287,12 @@ function Profile:_paintCard()
 	local who = self._viewing or LOCAL_PLAYER
 	face.PlayerName.Text = who.DisplayName
 	face.Photo.Avatar.Image = `rbxthumb://type=AvatarBust&id={who.UserId}&w=420&h=420`
+	-- their banner behind the header, their photocard round the avatar
+	local _, _, bannerId, photocardId = SeasonArt.Of(who)
+	local fade = f:FindFirstChild("BannerFade")
+	local fadeY = fade and fade:FindFirstChild("BannerFadeY")
+	SeasonArt.PaintBanner(fadeY and fadeY:FindFirstChild("Banner"), bannerId)
+	SeasonArt.PaintPhotocard(face, photocardId)
 	TitleChip.Paint(face.Chips.Title, who:GetAttribute("Title") or HUDConstants.DEFAULT_TITLE, who:GetAttribute("TitleTier") or "Normal", who:GetAttribute("TitleIcon"))
 	-- their bias, as a chip beside the title
 	local name = biasName(if self._viewing then self._viewing:GetAttribute("Bias") else bias())
@@ -1239,6 +1246,8 @@ function Profile:Initialize(interface)
 	end
 	j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("Title"):Connect(changed))
 	j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("TitleTier"):Connect(changed))
+	j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("Banner"):Connect(changed))
+	j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("Photocard"):Connect(changed))
 	-- Studio only: the LocalPlayer's "ProfileTest" attribute opens yours as others see it
 	if RunService:IsStudio() then
 		j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("ProfileTest"):Connect(function()

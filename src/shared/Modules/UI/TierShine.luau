@@ -25,6 +25,8 @@
 --     "Spin"    – a UIGradient turning (Legend's rainbow rim)
 --     "Twinkle" – an ImageLabel sparkle growing and fading (attributes Delay, Size)
 --     "Rise"    – a Frame of gold dust drifting up and fading (attribute Delay)
+--     "Fall"    – a Frame of snow drifting down, swaying, and fading (attributes Delay, BaseX:
+--                 its X offset, set by TitleChip)
 --   TierShine.SetLowEffects(on)   -- (Client/SettingsController) the pieces stop where they rest;
 --                                  -- every tier keeps its colours and glow
 
@@ -135,7 +137,7 @@ local function rest(obj: Instance, kind: string)
 		local size = obj:GetAttribute("Size") or 12
 		;(obj :: ImageLabel).Size = UDim2.fromOffset(size, size)
 		;(obj :: ImageLabel).ImageTransparency = 0.1
-	elseif kind == "Rise" then
+	elseif kind == "Rise" or kind == "Fall" then
 		(obj :: Frame).BackgroundTransparency = 1
 	end
 end
@@ -160,6 +162,14 @@ local function stepFx(obj: Instance, kind: string, t: number)
 		local fade = if r < 0.15 then r / 0.15 else 1 - (r - 0.15) / 0.85
 		f.Position = UDim2.new(f.Position.X.Scale, f.Position.X.Offset, 1, -3 - 30 * r)
 		f.BackgroundTransparency = 1 - fade
+	elseif kind == "Fall" then
+		local period = obj:GetAttribute("Period") or 3.2
+		local r = ((t - delay) % period) / period
+		local f = obj :: Frame
+		local fade = if r < 0.15 then r / 0.15 elseif r > 0.8 then (1 - r) / 0.2 else 1
+		local sway = 2.5 * math.sin(r * 2 * math.pi * 1.5)
+		f.Position = UDim2.new(f.Position.X.Scale, (obj:GetAttribute("BaseX") or 0) + sway, -0.1 + 1.15 * r, 0)
+		f.BackgroundTransparency = 0.15 + 0.85 * (1 - fade)
 	end
 end
 

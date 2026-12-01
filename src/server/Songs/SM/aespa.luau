@@ -12,6 +12,15 @@ return {
 	PackArt = "rbxassetid://121684862813901", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Jingle Bell Rock",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2023,
+			MusicId = "rbxassetid://90174060761240",
+			PlaybackSpeed = 0.58,
+			TimePosition = 1,
+			ChorusPosition = 12.5,
+		},
+		{
 			Name = "Next Level",
 			Year = 2021,
 			MusicId = "rbxassetid://126664177695353",
@@ -60,7 +69,7 @@ return {
 		{
 			Name = "KISS N TELL",
 			Year = 2026,
-			MusicId = "rbxassetid://122946646995569",
+			MusicId = "rbxassetid://127567066460921",
 			PlaybackSpeed = 0.65,
 			TimePosition = 8,
 			ChorusPosition = 90.6,
@@ -90,7 +99,7 @@ return {
 			Id = "aespa-lemonade",
 			Name = "LEMONADE",
 			Year = 2026,
-			Colour = "D6DCE8",
+			Colour = "F0F9B4",
 			Cover = "rbxassetid://87731621916655",
 			Songs = { "LEMONADE" },
 			Members = { "KARINA", "GISELLE", "WINTER", "NINGNING" },
@@ -105,9 +114,9 @@ return {
 			Id = "aespa-armageddon",
 			Name = "Armageddon",
 			Year = 2024,
-			Colour = "B8C4FF",
+			Colour = "D1EDC0",
 			Cover = "rbxassetid://85665704443656",
-			Songs = {},
+			Songs = { "Armageddon", "Supernova" },
 			Members = { "GISELLE", "KARINA", "NINGNING", "WINTER" },
 			Art = {
 				["GISELLE"] = "rbxassetid://107121118765052",

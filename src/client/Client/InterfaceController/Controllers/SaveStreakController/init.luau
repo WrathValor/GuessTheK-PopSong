@@ -205,8 +205,12 @@ function SaveStreak:_setBuying(on: boolean)
 	end
 end
 
--- bought: the Saved card in place of the offer
+-- bought: the Saved card in place of the offer. OnSaved (set by ResultsController) hears it
+-- too, so the results screen's streak row can say so.
 function SaveStreak:_showSaved()
+	if self.OnSaved then
+		task.spawn(self.OnSaved)
+	end
 	local panel = self._frame.Panel
 	for _, name in OFFER do
 		panel[name].Visible = false

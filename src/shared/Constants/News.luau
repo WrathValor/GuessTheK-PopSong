@@ -31,6 +31,43 @@ return table.freeze({
 
 	Updates = table.freeze({
 		{
+			Id = "2026-12-kpopped",
+			Name = "K-POPPED!",
+			Version = "v2.0",
+			Date = "Dec 2nd, 2026",
+			Art = { Icon = "rbxassetid://91499562174663", Back = "FF9EC4", Front = "FAF6E9", Top = "9ED8F5", Bottom = "B9A6FF" },
+			Featured = {
+				{ Icon = "rbxassetid://91499562174663", Colour = "FF9EC4", Title = "Photocards", Body = "Open packs for 2,600+ idol photocards from 50 groups, from Standard all the way to One of One." },
+				{ Icon = "rbxassetid://117698097103164", Colour = "FFE07A", Title = "Your binder", Body = "Pin your best cards to earn coins every hour, finish albums for set bonuses, and fill the Song Index." },
+				{ Icon = "rbxassetid://108322757402267", Colour = "A7E9B8", Title = "The Market", Body = "Sell your cards to players in every server, and buy the ones you're missing." },
+				{ Icon = "rbxassetid://80478991714480", Colour = "9ED8F5", Title = "Christmas '26", Body = "Snow in Seoul! Earn Snowflakes for Winter packs with 22 Christmas photocards." },
+			},
+			Also = {
+				{ Tag = "NEW", Text = "Pick your bias: their cards pull more often and earn more" },
+				{ Tag = "NEW", Text = "Duplicates level your cards up to Gold and Rainbow" },
+				{ Tag = "NEW", Text = "Rare cards are numbered: every copy has its own serial" },
+				{ Tag = "NEW", Text = "New full-screen profile with a pinned card showcase" },
+				{ Tag = "NEW", Text = "Style: equip banners, photocards, stages and mics" },
+				{ Tag = "NEW", Text = "Daily and weekly quests, plus rewards every level" },
+				{ Tag = "SHOP", Text = "Upgrades: more pins, longer storage, bigger payouts, Luck" },
+				{ Tag = "SHOP", Text = "Gen packs, Photobook and Limited packs, Luck potions" },
+				{ Tag = "EVENT", Text = "Collect all 22 Christmas cards for the animated First Snow title" },
+				{ Tag = "EVENT", Text = "Pinned Christmas cards earn Snowflakes too" },
+				{ Tag = "EVENT", Text = "First Snow stage set in the event shop" },
+				{ Tag = "EVENT", Text = "Winter rounds in duels: a Christmas song for double points + Snowflakes" },
+				{ Tag = "EVENT", Text = "Advent calendar at the Daily Song booth: a winter song a day, 1 to 25 Dec" },
+				{ Tag = "EVENT", Text = "Winter Songs theme in solo practice and Party Stages" },
+				{ Tag = "NEW", Text = "Join our Discord from the button top right" },
+			},
+			-- (RewardsCatalog.CODES has these, same rewards and expiry)
+			Codes = {
+				{ Code = "KPOPPED", Reward = "3 gen packs · 500 coins", Expires = utc(2026, 12, 9, 23, 59) },
+				{ Code = "PHOTOCARDS", Reward = "2 gen packs", Expires = utc(2026, 12, 9, 23, 59) },
+				{ Code = "FIRSTSNOW", Reward = "150 Snowflakes", Expires = utc(2026, 12, 9, 23, 59) },
+				{ Code = "BINDER", Reward = "1,000 coins", Expires = utc(2026, 12, 9, 23, 59) },
+			},
+		},
+		{
 			Id = "2026-11-ghost-rivals",
 			Name = "Ghosts + Gifts!",
 			Version = "v1.1",

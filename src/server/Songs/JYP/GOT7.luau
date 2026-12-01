@@ -12,6 +12,15 @@ return {
 	PackArt = "rbxassetid://130988733761494", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Miracle",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2018,
+			MusicId = "rbxassetid://106726815109897",
+			PlaybackSpeed = 0.52,
+			TimePosition = 1,
+			ChorusPosition = 117,
+		},
+		{
 			Name = "A",
 			Year = 2014,
 			MusicId = "rbxassetid://133027140385567",
@@ -62,7 +71,8 @@ return {
 			Id = "got7-dye",
 			Name = "DYE",
 			Year = 2020,
-			Colour = "A7E9B8",
+			Colour = "EDD9C0",
+			Cover = "rbxassetid://92660461131103",
 			Songs = {},
 			Members = { "JB", "MARK", "JACKSON", "JINYOUNG", "YOUNGJAE", "BAMBAM", "YUGYEOM" },
 			Art = {

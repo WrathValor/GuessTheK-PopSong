@@ -172,11 +172,16 @@ function Reveal:Reset(holder: Frame?)
 		end
 		local photo = holder.Face.Card.Photo
 		photo.Art.ImageColor3 = WHITE
+		-- (a card only carries the Polaroid's signature and date while it is one: CardDecor)
 		local top = photo:FindFirstChild("Decor")
-		if top then
-			top.Sig.Text.TextTransparency = 0
-			top.Sig.Shadow.TextTransparency = 0.4
-			top.Date.TextTransparency = 0
+		local sig = top and top:FindFirstChild("Sig")
+		if sig then
+			sig.Text.TextTransparency = 0
+			sig.Shadow.TextTransparency = 0.4
+		end
+		local date = top and top:FindFirstChild("Date")
+		if date then
+			date.TextTransparency = 0
 		end
 	end
 end
@@ -311,10 +316,13 @@ function Reveal:Flip(key: string, holder: Frame, onLanded: () -> ()): boolean
 		holder.Back.Visible = false
 		holder.Face.Card.Photo.Art.ImageColor3 = DEVELOPING
 		local top = holder.Face.Card.Photo:FindFirstChild("Decor")
-		if top then
-			top.Sig.Text.TextTransparency = 1
-			top.Sig.Shadow.TextTransparency = 1
-			top.Date.TextTransparency = 1
+		local sig, date = top and top:FindFirstChild("Sig"), top and top:FindFirstChild("Date")
+		if sig then
+			sig.Text.TextTransparency = 1
+			sig.Shadow.TextTransparency = 1
+		end
+		if date then
+			date.TextTransparency = 1
 		end
 		holder.Position = HOLDER_AT + UDim2.fromOffset(0, 70)
 		tween(holder, 0.55, { Position = HOLDER_AT }, Enum.EasingStyle.Back, Enum.EasingDirection.Out).Completed:Once(onLanded)
@@ -438,16 +446,18 @@ function Reveal:Land(key: string, holder: Frame, confetti: ({ Color3 }) -> (), b
 		local top = photo:FindFirstChild("Decor")
 		local token = self.Token
 		task.delay(1.3, function()
-			if self.Token ~= token or not top then
+			local sig = top and top:FindFirstChild("Sig")
+			if self.Token ~= token or not sig then
 				return
 			end
 			Sounds.Play("MarkerScribble", { Pitch = 1.1 })
-			tween(top.Sig.Text, 0.5, { TextTransparency = 0 })
-			tween(top.Sig.Shadow, 0.5, { TextTransparency = 0.4 })
+			tween(sig.Text, 0.5, { TextTransparency = 0 })
+			tween(sig.Shadow, 0.5, { TextTransparency = 0.4 })
 			task.delay(0.5, function()
-				if self.Token == token then
+				local date = top:FindFirstChild("Date")
+				if self.Token == token and date then
 					Sounds.Play("FlashBeep", { Pitch = 0.8 })
-					top.Date.TextTransparency = 0
+					date.TextTransparency = 0
 				end
 			end)
 		end)

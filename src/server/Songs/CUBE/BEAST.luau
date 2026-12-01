@@ -70,7 +70,8 @@ return {
 			Id = "beast-fiction-and-fact",
 			Name = "Fiction and Fact",
 			Year = 2011,
-			Colour = "C9C3D9",
+			Colour = "D9DCE8",
+			Cover = "rbxassetid://91386942536502",
 			Songs = { "On Rainy Days", "Shock", "BREATH", "Bad Girl", "Shadow" },
 			Members = { "DOOJOON", "HYUNSEUNG", "JUNHYUNG", "YOSEOB", "GIKWANG", "DONGWOON" },
 			Art = { -- assets/Photocards/BEAST/Fiction and Fact/<member>

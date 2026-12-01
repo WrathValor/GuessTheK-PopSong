@@ -95,7 +95,8 @@ return {
 			Id = "ikon-take-off",
 			Name = "TAKE OFF",
 			Year = 2023,
-			Colour = "FFB38A",
+			Colour = "BAF2D1",
+			Cover = "rbxassetid://133467028671553",
 			Songs = {},
 			Members = { "JAY", "YUNHYEONG", "BOBBY", "DONGHYUK", "JU-NE", "CHANWOO" },
 			Art = {

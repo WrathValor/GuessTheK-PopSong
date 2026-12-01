@@ -108,7 +108,8 @@ return {
 			Id = "blackpink-born-pink",
 			Name = "BORN PINK",
 			Year = 2022,
-			Colour = "FFB8D9",
+			Colour = "EDC0CD",
+			Cover = "rbxassetid://115285615241481",
 			Songs = { "Pink Venom", "Shut Down" },
 			Members = { "JISOO", "JENNIE", "ROSÉ", "LISA" },
 			Art = {

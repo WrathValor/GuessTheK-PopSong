@@ -30,6 +30,7 @@ local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 local PartyConstants = require(ReplicatedStorage.Constants.PartyConstants)
 local Songs = require(ReplicatedStorage.Modules.Library.Songs)
+local Themes = require(ReplicatedStorage.Modules.Library.Themes) -- the Winter Songs pool
 local GroupArt = require(ReplicatedStorage.Modules.UI.GroupArt)
 
 local Build = require(script.Build)
@@ -432,7 +433,20 @@ function Party:_renderSettings()
 	local c = self:_card("Settings")
 	local s = info.Settings
 	paintSegment(c.Mode, if s.Mode == "Duel" then 1 else 2)
-	c.SongsRow.Value.Text = if s.Pool then `{s.Pool.Count} songs · custom` else `Every song · {info.LibrarySize}`
+	c.SongsRow.Value.Text = if s.Pool and s.Pool.Winter then `{s.Pool.Count} winter songs`
+		elseif s.Pool then `{s.Pool.Count} songs · custom`
+		else `Every song · {info.LibrarySize}`
+	-- the Christmas event's Winter Songs pool: a one-tap toggle beside Edit
+	local winter = c.SongsRow:FindFirstChild("Winter")
+	local winterOn = Themes.WinterLive() and #Songs.Winter() >= PartyConstants.MIN_POOL
+	if winter then
+		winter.Visible = winterOn
+		local on = s.Pool ~= nil and s.Pool.Winter == true
+		winter.BackgroundColor3 = if on then BLUE else WHITE
+		winter.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", if on then Enum.FontWeight.Heavy else Enum.FontWeight.ExtraBold)
+		c.SongsRow.Value.Position = UDim2.new(1, if winterOn then -178 else -86, 0, 0)
+		c.SongsRow.Value.Size = UDim2.new(0, if winterOn then 160 else 250, 1, 0)
+	end
 	paintToggle(c.OwnedRow.Toggle, s.Boost)
 	c.SpotsRow.Value.Text = tostring(s.Spots)
 	local duel = s.Mode == "Duel"
@@ -1148,6 +1162,17 @@ function Party:Initialize(interface)
 	on(settings.SongsRow.Edit, function()
 		self:_openSongs()
 	end)
+	local winterButton = settings.SongsRow:FindFirstChild("Winter")
+	if winterButton then
+		on(winterButton, function()
+			local pool = self.Info and self.Info.Settings.Pool
+			if pool and pool.Winter then
+				self:_send({ Action = "Pool", All = true })
+			else
+				self:_send({ Action = "Pool", Winter = true })
+			end
+		end)
+	end
 	on(settings.OwnedRow.Toggle, function()
 		self:_send({ Action = "Settings", Boost = not (self.Info and self.Info.Settings.Boost) })
 	end)

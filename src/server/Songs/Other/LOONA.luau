@@ -26,7 +26,8 @@ return {
 			Id = "loona-12-00",
 			Name = "[12:00]",
 			Year = 2020,
-			Colour = "C9B8F0",
+			Colour = "EDDCC0",
+			Cover = "rbxassetid://136159973458035",
 			Songs = { "So What" },
 			Members = { "HEEJIN", "HYUNJIN", "YEOJIN", "VIVI", "KIM LIP", "JINSOUL", "CHOERRY", "YVES", "CHUU", "GO WON", "OLIVIA HYE" },
 			Art = {

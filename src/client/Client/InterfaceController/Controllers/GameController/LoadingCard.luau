@@ -332,13 +332,16 @@ function LoadingCard.new(gameFrame: Frame, playButton: GuiButton)
 end
 
 -- --------------------------------- States --------------------------------- --
--- `multiplier` > 1: the final ENCORE round (DuelConstants.FINAL_ROUND_MULTIPLIER)
-function LoadingCard:ShowLoading(round: number, mode: string?, multiplier: number?)
+-- `multiplier` > 1: the final ENCORE round (DuelConstants.FINAL_ROUND_MULTIPLIER), or the
+-- event's winter round when `winter` (it doubles too)
+function LoadingCard:ShowLoading(round: number, mode: string?, multiplier: number?, winter: boolean?)
 	self._loading = true
-	local encore = (multiplier or 1) > 1
-	self.TagLabel.Text = if encore then `ENCORE ×{multiplier}` else `ROUND {round}`
+	local encore = (multiplier or 1) > 1 and not winter
+	self.TagLabel.Text = if winter then `WINTER ×{multiplier or 2}` elseif encore then `ENCORE ×{multiplier}` else `ROUND {round}`
 	self.Title.Text = if mode == "Choreography" then "Loading dance…" else "Loading audio…"
-	self.Sub.Text = if encore then "Final round — every point counts double" else "Get ready — the round unlocks in a sec"
+	self.Sub.Text = if winter then "A Christmas song — every point counts double"
+		elseif encore then "Final round — every point counts double"
+		else "Get ready — the round unlocks in a sec"
 	self.Dim.Visible = true
 	TweenService:Create(self.Dim, FADE, { BackgroundTransparency = 0.72 }):Play()
 	self.Card.Visible = true

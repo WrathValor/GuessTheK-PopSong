@@ -31,6 +31,7 @@ local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local MarketConstants = require(ReplicatedStorage.Constants.MarketConstants)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
+local VirtualGrid = require(ReplicatedStorage.Modules.UI.VirtualGrid)
 local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
 local FrameTransition = require(ReplicatedStorage.Modules.UI.Animations.FrameTransition)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -124,7 +125,7 @@ function Market.new()
 	self._price = 0
 	self._hours = MarketConstants.DEFAULT_HOURS
 	self._confirm = false
-	self._items = {} -- Sell list buttons, by card id
+	self._sellPool = nil -- the Sell list: a pool of tiles for the rows in view (_sellGrid)
 	self._rows = {} -- My listings rows
 	self._feedItems = {} -- ACTIVITY items, and the events they show
 	self._feedEvents = {}
@@ -441,10 +442,45 @@ local function topSerial(cardId: string): number?
 	return list[#list]
 end
 
+-- the Sell list: a pool of tiles for the rows in view only (Modules/UI/VirtualGrid). It used to
+-- make a tile for every card you own (300+ photocards) in one frame on the first open
+function Market:_sellGrid()
+	if not self._sellPool then
+		local scroll = self._frame.Pages.Sell.Cards.List
+		self._sellPool = VirtualGrid.new(scroll, scroll.Item, {
+			Make = function(item)
+				ButtonScale.Apply(item)
+				self._janitor:Add(item.Activated:Connect(function()
+					local id = item:GetAttribute("Card")
+					if type(id) == "string" then
+						Sounds.Play("Click")
+						self:_select(id)
+					end
+				end))
+			end,
+			Fill = function(item, id: string)
+				item:SetAttribute("Card", id)
+				local n = copies(id)
+				local card = Albums.Card(id) :: any
+				Photocard.Paint(item.Card, id, n, topSerial(id))
+				item.Title.Text = card.Member.Name
+				local serial = Albums.SerialText(id, topSerial(id))
+				item.Line.Text = card.Rarity.Name .. (if n > 1 then ` · ×{n}` elseif serial then ` · {serial}` else "")
+				item.Ring.Visible = id == self._sel
+			end,
+		})
+	end
+	return self._sellPool
+end
+
+-- (InterfaceController's warm-up, behind the loading screen) the Sell list's tiles made now, so
+-- its first open only fills them
+function Market:Prewarm()
+	self:_sellGrid():Warm()
+end
+
 function Market:_fillSell()
 	local page = self._frame.Pages.Sell
-	local scroll = page.Cards.List
-	local template = scroll.Item
 	local list = {}
 	for id, n in get(PlayerData.Inventory.Cards, {}) do
 		if n > 0 and MarketConstants.Tradeable(id) then
@@ -460,40 +496,14 @@ function Market:_fillSell()
 		return ca.Member.Name < cb.Member.Name
 	end)
 	local keep = {}
-	for i, id in list do
+	for _, id in list do
 		keep[id] = true
-		local item = self._items[id]
-		if not item then
-			item = template:Clone()
-			item.Name = id
-			item.Parent = scroll
-			ButtonScale.Apply(item)
-			self._items[id] = item
-			self._janitor:Add(item.Activated:Connect(function()
-				Sounds.Play("Click")
-				self:_select(id)
-			end))
-		end
-		local n = copies(id)
-		local card = Albums.Card(id) :: any
-		Photocard.Paint(item.Card, id, n, topSerial(id))
-		item.LayoutOrder = i
-		item.Visible = true
-		item.Title.Text = card.Member.Name
-		local serial = Albums.SerialText(id, topSerial(id))
-		item.Line.Text = card.Rarity.Name .. (if n > 1 then ` · ×{n}` elseif serial then ` · {serial}` else "")
-		item.Ring.Visible = id == self._sel
 	end
-	for id, item in self._items do
-		if not keep[id] then
-			item:Destroy()
-			self._items[id] = nil
-		end
-	end
-	page.Cards.Empty.Visible = #list == 0
 	if self._sel and not keep[self._sel] then
 		self._sel = nil
 	end
+	self:_sellGrid():SetItems(list)
+	page.Cards.Empty.Visible = #list == 0
 	self:_paintForm()
 end
 
@@ -502,9 +512,9 @@ function Market:_select(id: string)
 	self._confirm = false
 	self._help = nil
 	self._price = MarketConstants.Floor(id)
-	for cid, item in self._items do
+	self:_sellGrid():ForEach(function(item, cid)
 		item.Ring.Visible = cid == id
-	end
+	end)
 	MarketRemote:Fire({ Action = "Help", Card = id })
 	self:_paintForm()
 end

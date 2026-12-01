@@ -2,6 +2,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local ServerStorage = game:GetService("ServerStorage")
+local RunService = game:GetService("RunService")
 
 --| Imports
 
@@ -221,6 +222,21 @@ local function ghostWait(player: Player): number
 	return DuelConstants.GHOST_AFTER
 end
 
+-- the score this player's ghost should land near (Engine/GhostPool.Target): their recent form,
+-- eased while they're new or on a losing run. nil (no data yet): Take falls back to level alone.
+local function ghostTarget(player: Player): number?
+	local ok, data = pcall(PlayerData.Get, player)
+	if not (ok and data) then
+		return nil
+	end
+	local games = data.Statistics.Duels.Get() + data.Statistics.GhostGames.Get()
+	local target = GhostPool.Target(data.Statistics.Form.Get(), games)
+	if RunService:IsStudio() then
+		print(`[Ghost] {player.Name}: form "{data.Statistics.Form.Get()}", {games} games, target {target}`)
+	end
+	return target
+end
+
 -- The ghost's see-through figure on the free spot (ServerStorage.GhostRig, built in Studio).
 -- on = false takes it away.
 local function setGhostRig(stage: Stage, on: boolean)
@@ -258,7 +274,7 @@ local function startGhost(stage: Stage, player: Player, how: string): boolean
 	if not DuelConstants.GHOST_ENABLED or stage.State ~= "Waiting" or stage.Duel or Duels.NoNewDuels then
 		return false
 	end
-	local record = GhostPool.Take(player, levelOf(player))
+	local record = GhostPool.Take(player, levelOf(player), ghostTarget(player))
 	if not record then
 		return false
 	end

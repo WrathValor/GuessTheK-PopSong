@@ -28,6 +28,7 @@ local BODY = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWei
 local BODY_BOLD = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold)
 
 local Photocard = require(game:GetService("ReplicatedStorage").Modules.UI.Photocard)
+local SeasonArt = require(game:GetService("ReplicatedStorage").Modules.UI.SeasonArt)
 
 local Build = {}
 
@@ -845,7 +846,65 @@ function Build.BuildFullScreen(frames: Instance)
 	fsTitles(outer)
 	fsPicker(root)
 	root.Parent = frames
+	Build.ProfileBanner(frames)
 	return root
+end
+
+-- Your banner + photocard on the full-screen profile (they went missing when it went full
+-- screen): the equipped banner as a soft wash across the top of the screen, behind the title,
+-- tabs and close, fading into the backdrop on every side (BannerFade, a CanvasGroup fading
+-- left / right, holding BannerFadeY fading downwards, holding the Banner itself, with a Shade
+-- so the cream title stays readable); the player card and panel sit over its faded bottom.
+-- And the photocard skin on the player card (Skin / Bg / Deco, SeasonArt). Safe to run again;
+-- Edit mode:
+--   require(<this module>).ProfileBanner(game.StarterGui.Interface.Frames)
+function Build.ProfileBanner(frames: Instance)
+	local root = frames:FindFirstChild("Profile")
+	if not root then
+		return
+	end
+	for _, name in { "Banner", "BannerShadow", "BannerFade" } do
+		local old = root:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	-- wider than the canvas and taller than the header, so its fades land off the edges /
+	-- under the panels. (CanvasGroups: a UIGradient on one fades everything inside it.)
+	local fadeX = new("CanvasGroup", { Name = "BannerFade", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, -70), Size = UDim2.fromOffset(1560, 340), BackgroundTransparency = 1, ZIndex = 1 }, root)
+	new("UIGradient", { Rotation = 0, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.16, 0), NumberSequenceKeypoint.new(0.84, 0), NumberSequenceKeypoint.new(1, 1) }) }, fadeX)
+	local fadeY = new("CanvasGroup", { Name = "BannerFadeY", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 1 }, fadeX)
+	new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(0.5, 0.05), NumberSequenceKeypoint.new(0.78, 0.6), NumberSequenceKeypoint.new(1, 1) }) }, fadeY)
+	local banner = SeasonArt.BuildBanner(fadeY, "Banner", UDim2.new(), UDim2.fromScale(1, 1), 0, false)
+	for _, d in banner:GetDescendants() do
+		if d:IsA("UICorner") then
+			d:Destroy()
+		end
+	end
+	banner.ZIndex = 1
+	for _, d in banner:GetDescendants() do
+		if d:IsA("GuiObject") then
+			d.ZIndex = 1
+		end
+	end
+	-- a soft darkening behind the title on the left, gone by the middle
+	local shade = new("Frame", { Name = "Shade", Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 1 }, banner)
+	new("UIGradient", { Rotation = 0, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.35), NumberSequenceKeypoint.new(0.3, 0.55), NumberSequenceKeypoint.new(0.55, 0.85), NumberSequenceKeypoint.new(1, 0.85) }) }, shade)
+	-- the backdrop sits under it; everything else above. (Interface sorts by sibling, so only
+	-- the root's own children: raising their descendants flattened the layers inside a card,
+	-- and a One of One's rainbow back covered its photo.)
+	local backdrop = root:FindFirstChild("Backdrop")
+	for _, d in root:GetChildren() do
+		if d:IsA("GuiObject") and d ~= fadeX and d ~= backdrop and d.ZIndex < 2 then
+			d.ZIndex = 2
+		end
+	end
+	-- the player card's photocard skin
+	local face = root:FindFirstChild("Left") and root.Left:FindFirstChild("Photocard") and root.Left.Photocard:FindFirstChild("Face")
+	local photo = face and face:FindFirstChild("Photo")
+	if face and photo then
+		SeasonArt.BuildCardSkin(face, photo, 20, true)
+	end
 end
 
 return Build

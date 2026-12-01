@@ -113,7 +113,8 @@ return {
 			Id = "babymonster-drip",
 			Name = "DRIP",
 			Year = 2024,
-			Colour = "F5C2E0",
+			Colour = "D2B4F9",
+			Cover = "rbxassetid://134283361821501",
 			Songs = { "DRIP", "CLIK CLAK", "Forever" },
 			Members = { "RUKA", "PHARITA", "ASA", "AHYEON", "RAMI", "RORA", "CHIQUITA" },
 			Art = {

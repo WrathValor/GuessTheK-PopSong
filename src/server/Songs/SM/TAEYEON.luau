@@ -1,7 +1,8 @@
 --| TAEYEON
 -- SM · 2nd gen soloist (Girls' Generation's leader) · active.
 -- One entry per song; see Songs/init.luau for what each field means.
--- No songs yet: her photocards are live as soon as an album has art (the card bot fills the
+-- Songs: This Christmas (Winter = true, the Christmas guessing).
+-- Her photocards are live as soon as an album has art (the card bot fills the
 -- versions from /cards group:TAEYEON album:<era>).
 
 return {
@@ -9,15 +10,26 @@ return {
 	GroupType = "Solo",
 	Generation = "2nd",
 	Colour = "C9E4F7", -- card art + roll glow (pastel hex)
-	PackArt = "rbxassetid://95707009967453", -- group art: pack sleeve + binder (assets/Photocards/Groups)
+	PackArt = "rbxassetid://94739401571853", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Status = "Active",
-	Songs = {},
+	Songs = {
+		{
+			Name = "This Christmas",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2017,
+			MusicId = "rbxassetid://91613012261905",
+			PlaybackSpeed = 0.86,
+			TimePosition = 1,
+			ChorusPosition = 138.9,
+		},
+	},
 	Albums = {
 		{
 			Id = "taeyeon-invu",
 			Name = "INVU",
 			Year = 2022,
-			Colour = "D9C7F2",
+			Colour = "EDC7C0",
+			Cover = "rbxassetid://139646568236961",
 			Songs = {}, -- (title track: INVU)
 			Members = { "TAEYEON" },
 			Art = {

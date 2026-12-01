@@ -396,6 +396,9 @@ end
 for _, b in ShopCatalog.RollBundles do
 	robuxProducts[b.ProductId] = { Key = b.Id, Kind = b.Currency, Sku = `{b.Currency}Bundle`, [b.Currency] = b.Amount }
 end
+for _, b in ShopCatalog.EventCurrencyBundles do
+	robuxProducts[b.ProductId] = { Key = b.Id, Kind = "EventCurrency", Sku = "EventCurrencyBundle", EventCurrency = b.Amount }
+end
 if ShopCatalog.DebutPack then
 	local d = ShopCatalog.DebutPack
 	robuxProducts[d.ProductId] = { Key = d.Id, Kind = "Bundle", Sku = "DebutPack", Coins = d.Coins }

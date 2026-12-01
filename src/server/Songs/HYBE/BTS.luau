@@ -189,7 +189,8 @@ return {
 			Id = "bts-arirang",
 			Name = "Arirang",
 			Year = 2026,
-			Colour = "B9A6FF",
+			Colour = "F2BAC4",
+			Cover = "rbxassetid://97370816480960",
 			Songs = {},
 			Members = { "J-HOPE", "JIMIN", "JIN", "JUNGKOOK", "RM", "SUGA", "V" },
 			Art = {
@@ -206,9 +207,9 @@ return {
 			Id = "bts-map-of-the-soul-7",
 			Name = "Map of the Soul: 7",
 			Year = 2020,
-			Colour = "B9A6FF",
+			Colour = "F3C2C8",
 			Cover = "rbxassetid://137527559110973",
-			Songs = {},
+			Songs = { "Black Swan" },
 			Members = { "J-HOPE", "JIMIN", "JIN", "JUNGKOOK", "RM", "SUGA", "V" },
 			Art = {
 				["J-HOPE"] = "rbxassetid://82195623023997",

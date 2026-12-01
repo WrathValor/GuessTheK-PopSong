@@ -60,13 +60,17 @@ function Scoreboard:Initialize(rounds: number)
 end
 
 -- `multiplier` > 1: the final ENCORE round, so the caption reads "ENCORE ×2" instead of ROUND
-function Scoreboard:UpdateRound(round: number, multiplier: number?)
+-- winter: the Christmas event's winter round (doubled for that, not the ENCORE)
+function Scoreboard:UpdateRound(round: number, multiplier: number?, winter: boolean?)
 	local panel = self.Frame.Panel
 	if panel:FindFirstChild("Round") then
 		panel.Round.Text = `{round}/{self.Rounds or 7}`
 	end
 	if panel:FindFirstChild("RoundLabel") then
-		panel.RoundLabel.Text = if (multiplier or 1) > 1 then `ENCORE ×{multiplier}` else "ROUND"
+		local isFinal = round >= (self.Rounds or 7)
+		panel.RoundLabel.Text = if winter and not isFinal then `WINTER ×{multiplier or 2}`
+			elseif (multiplier or 1) > 1 then `ENCORE ×{multiplier}`
+			else "ROUND"
 	end
 	for _, pip in panel.Pips:GetChildren() do
 		local n = tonumber(pip.Name:match("%d+"))

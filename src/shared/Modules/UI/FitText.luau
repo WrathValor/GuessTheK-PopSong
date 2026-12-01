@@ -25,14 +25,15 @@ local ROW_SLACK = 4 -- px of free room before a shrunk row grows back (stops fli
 local watched: { [Instance]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 
 -- every UIScale between the label and its ScreenGui / SurfaceGui, multiplied
+-- (FindFirstChildOfClass, not GetChildren: this runs on every AbsoluteSize change, i.e. every
+-- frame of a pop / open tween over a panel of text, and GetChildren made a new table per level)
 local function totalScale(gui: Instance): number
 	local s = 1
 	local node: Instance? = gui
 	while node and not node:IsA("LayerCollector") do
-		for _, c in node:GetChildren() do
-			if c:IsA("UIScale") then
-				s *= c.Scale
-			end
+		local scale = node:FindFirstChildOfClass("UIScale")
+		if scale then
+			s *= scale.Scale
 		end
 		node = node.Parent
 	end
@@ -54,7 +55,11 @@ local function isFitLabel(gui: Instance): boolean
 	return (gui:IsA("TextLabel") or gui:IsA("TextButton"))
 		and not gui:GetAttribute("FitTextSkip") -- sized by its own controller (e.g. the Index footer)
 		and gui.AutomaticSize == Enum.AutomaticSize.None
-		and not (gui.TextScaled and gui:FindFirstChildOfClass("UITextSizeConstraint")) -- already set up by hand
+		-- already set up by hand, unless FitText set it up (FitBaseSize): a row cloned from a fitted
+		-- template carries the template's FitCap, which used to read as "by hand", so the clone
+		-- kept the cap from the moment it was cloned (text too small on rows cloned before the
+		-- canvas scale settled) and never followed a resize
+		and not (gui.TextScaled and gui:FindFirstChildOfClass("UITextSizeConstraint") and gui:GetAttribute("FitBaseSize") == nil)
 end
 
 function FitText.Label(label: TextLabel | TextButton)
@@ -92,7 +97,13 @@ function FitText.Label(label: TextLabel | TextButton)
 		update()
 	end)
 	if canvas then
-		canvas:GetPropertyChangedSignal("Scale"):Connect(update)
+		-- the canvas outlives the label (cloned rows, tabs and chips come and go), so this
+		-- connection goes with the label; left on the canvas it kept every destroyed label alive
+		-- and re-ran its update on every resize
+		local conn = canvas:GetPropertyChangedSignal("Scale"):Connect(update)
+		label.Destroying:Once(function()
+			conn:Disconnect()
+		end)
 	end
 	-- any UIScale above it changing (a panel growing on a phone, a pop) moves its AbsoluteSize
 	label:GetPropertyChangedSignal("AbsoluteSize"):Connect(update)

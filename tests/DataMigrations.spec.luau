@@ -166,3 +166,47 @@ describe("step 3 (LNGSHOT - Masterpiece removed)", function()
 		expect(#never.Inventory.Songs).toBe(1)
 	end)
 end)
+
+describe("step 4 (K-POPPED!)", function()
+	local KPoppedMigration = require(ReplicatedStorage.Modules.KPoppedMigration)
+	local Currencies = require(ReplicatedStorage.Constants.Currencies)
+
+	local function rawSave(songs, copies, upgrades)
+		return {
+			Inventory = { Songs = songs, Copies = copies or {}, Upgrades = upgrades or 0, Tickets = 0, Packs = { "pack-a" } },
+			Currencies = { Won = 1000 },
+			Rewards = { Claimed = {}, WelcomeCoins = 0, WelcomeTickets = 0, WelcomeSeen = true },
+			Profile = { Showcase = { S1 = "A - X", S2 = "", S3 = "", S4 = "", S5 = "" }, BgMusic = "A - X" },
+		}
+	end
+
+	it("is the next step", function()
+		expect(DataMigrations[4]).toBe(KPoppedMigration.Step)
+	end)
+
+	it("turns songs, copies and levels into coins + tickets, once", function()
+		-- A: 1 copy, B: 3 copies (Gold), C: 5 copies (Rainbow)
+		local data = rawSave({ "A - X", "B - X", "C - X" }, { ["B - X"] = 3, ["C - X"] = 5 }, 2)
+		DataMigrations[4](data)
+		local M = KPoppedMigration
+		local coins = 3 * M.COINS_PER_SONG + (2 + 4) * M.COINS_PER_COPY + 2 * Currencies.UPGRADE_COINS
+		expect(data.Currencies.Won).toBe(1000 + coins)
+		expect(data.Inventory.Tickets).toBe(M.TICKETS_GOLD + M.TICKETS_RAINBOW)
+		expect(data.Inventory.Upgrades).toBe(0)
+		expect(data.Rewards.WelcomeCoins).toBe(coins)
+		expect(data.Rewards.WelcomeSeen).toBe(false)
+		expect(data.Profile.Showcase.S1).toBe("")
+		expect(data.Profile.BgMusic).toBe("")
+		expect(#data.Inventory.Packs).toBe(0)
+		expect(#data.Inventory.Songs).toBe(3) -- kept, unused, for support
+		DataMigrations[4](data) -- the Claimed key stops a second run
+		expect(data.Currencies.Won).toBe(1000 + coins)
+	end)
+
+	it("gives a player with no songs nothing", function()
+		local data = rawSave({}, {}, 0)
+		DataMigrations[4](data)
+		expect(data.Currencies.Won).toBe(1000)
+		expect(data.Inventory.Tickets).toBe(0)
+	end)
+end)

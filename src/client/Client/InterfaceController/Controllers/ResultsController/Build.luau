@@ -16,6 +16,8 @@
 --   require(<this module>).Build(game.StarterGui.Interface.Frames.Results)
 -- Only the auto-next bar on REMATCH (ResultsController's countdown), on a frame built before it:
 --   require(<this module>).AutoFill(game.StarterGui.Interface.Frames.Results.Panel.Winner.Rematch)
+-- Only the loss layout's extra bits (design canvas, board 84), on a frame built before them:
+--   require(<this module>).LossBits(game.StarterGui.Interface.Frames.Results.Panel.Winner)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
@@ -335,6 +337,8 @@ local function winner(panel: Instance)
 	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Image = Build.ROBUX, ScaleType = Enum.ScaleType.Fit }, inner)
 	text(inner, "Label", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), FontFace = HEAD, TextSize = 15, Text = "120", TextTruncate = Enum.TextTruncate.None })
 
+	Build.LossBits(w)
+
 	text(w, "RematchNote", { Position = UDim2.fromOffset(0, 536), Size = UDim2.fromOffset(Build.RIGHT_W, 18), TextSize = 13, Text = "Waiting for your rival…", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
 
 	-- CONTINUE · REMATCH (solo: CONTINUE · FIND RIVAL · PLAY AGAIN; the controller lays them out)
@@ -371,6 +375,58 @@ function Build.AutoFill(rematch: Instance): Frame
 	}, rematch)
 	corner(fill, 14)
 	return fill
+end
+
+-- After a loss the panel is about you (design canvas, board 84 "Results after a loss"): your
+-- card + "GOOD TRY!", LossNote under your name ("Lost to Ghost Rival · 12–33" / "Your best:
+-- Russian Roulette, +12"), an XP breakdown (XP.Detail), and StreakRow in the like line's spot
+-- when a streak of 2+ just ended, with SAVE STREAK (opens the Save Streak offer). Replaces old ones.
+function Build.LossBits(w: Instance)
+	local P, W = Build.PAD, Build.CARD_W
+	for _, n in { "LossNote", "StreakRow" } do
+		local old = w:FindFirstChild(n)
+		if old then
+			old:Destroy()
+		end
+	end
+	local oldDetail = w.XP:FindFirstChild("Detail")
+	if oldDetail then
+		oldDetail:Destroy()
+	end
+	local nameX = w:FindFirstChild("Name").Position.X.Offset
+	text(w, "LossNote", {
+		Position = UDim2.fromOffset(nameX, 148),
+		Size = UDim2.fromOffset(Build.RIGHT_W - nameX - P, 40),
+		TextSize = 13,
+		TextColor3 = MUTED,
+		TextWrapped = true,
+		TextTruncate = Enum.TextTruncate.None,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Text = "Lost to Ghost Rival · 12–33\nYour best: Russian Roulette, +12",
+		Visible = false,
+	})
+	text(w.XP, "Detail", { Position = UDim2.fromOffset(10, 45), Size = UDim2.fromOffset(95, 14), TextSize = 11, Text = "1 right · +10" })
+
+	local row = card(w, "StreakRow", Vector2.new(P, 478), Vector2.new(W, 48), WHITE, 12, 3)
+	row.Visible = false
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Image = SeasonConstants.ICONS.Streak, ScaleType = Enum.ScaleType.Fit }, row)
+	text(row, "Label", { Position = UDim2.fromOffset(48, 6), Size = UDim2.fromOffset(W - 48 - 140, 20), FontFace = HEAD, TextSize = 14, Text = "Your 3-win streak ends here" })
+	text(row, "Note", { Position = UDim2.fromOffset(48, 25), Size = UDim2.fromOffset(W - 48 - 140, 16), TextSize = 12, TextColor3 = MUTED, Text = "Save it to keep the 1.2× coin bonus" })
+	local save = new("TextButton", {
+		Name = "Save",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.new(1, -70, 0.5, 0),
+		Size = UDim2.fromOffset(124, 32),
+		BackgroundColor3 = C("FF9EC4"),
+		AutoButtonColor = false,
+		FontFace = HEAD,
+		TextSize = 13,
+		TextColor3 = INK,
+		Text = "SAVE STREAK",
+	}, row)
+	corner(save, 10)
+	stroke(save, 3)
+	return row
 end
 
 function Build.Build(results: Instance)

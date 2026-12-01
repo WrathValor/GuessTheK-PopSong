@@ -79,7 +79,8 @@ return {
 			Id = "lngshot-shot-callers",
 			Name = "SHOT CALLERS",
 			Year = 2026,
-			Colour = "C2C9D9",
+			Colour = "F4B8C0",
+			Cover = "rbxassetid://91452623816496",
 			Songs = { "Moonwalkin'", "FaceTime", "Never Let Go", "Saucin'" },
 			Members = { "OHYUL", "RYUL", "WOOJIN", "LOUIS" },
 			Art = {

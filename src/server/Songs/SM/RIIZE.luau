@@ -86,7 +86,8 @@ return {
 			Id = "riize-riizing",
 			Name = "RIIZING",
 			Year = 2024,
-			Colour = "FFD9B8",
+			Colour = "B4CAF9",
+			Cover = "rbxassetid://76594770351208",
 			Songs = { "Boom Boom Bass", "Impossible", "Love 119" },
 			Members = { "SHOTARO", "EUNSEOK", "SUNGCHAN", "WONBIN", "SOHEE", "ANTON" },
 			Art = {

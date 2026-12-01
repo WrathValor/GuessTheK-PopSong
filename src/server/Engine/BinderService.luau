@@ -15,6 +15,11 @@
 -- players are banked at full rate every ONLINE_BANK_SECONDS, so the time since the last bank
 -- when someone joins is their time away: it's banked at OFFLINE_EARN as they join.
 --
+-- Event cards: while an event with Binder rates is live (Constants/LiveEvents), each pinned card
+-- from its set also earns the event's currency (Albums.EventRate: low, plain rates) on the same
+-- clock, banked in Events.BinderBank, and Collect pays it into Events.Currency too. It only
+-- earns once the player's event save is on the live event (EventService settles it).
+--
 -- Selling: any card but a One of One, one copy at a time, for its rarity's Sell price. Selling
 -- the last copy of a card of your bias needs Confirm = true (the client's second tap). Selling a
 -- numbered card gives up its highest serial (Engine/SerialService).
@@ -28,6 +33,7 @@
 --                       { Action = "Sell", Card = card id, Where = "Reveal" | "Binder", Confirm? }
 --                       { Action = "Owners", Album = album id }  (the binder page's One of One slots)
 -- Reply:                { Message = "Binder", Action, Ok, Text?, Coins?, Card?, Copies?, Confirm? }
+--                       Collect: …, Coins, Event? = the event currency paid (0 when none)
 --                       Owners: { …, Album, Owners = { [member key] = owner's name } }
 --                       Pin / Unpin: { …, Card, Pins = Inventory.Pins value, Full? = no free slot }
 -- Pushed:               { Message = "Binder", Action = "SetBonus", Ok = true, Albums = { ids }, Coins }
@@ -41,6 +47,7 @@ local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Server
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
+local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local AnalyticsEvents = require(ReplicatedStorage.Constants.AnalyticsEvents)
 local Analytics = require(script.Parent.Analytics)
@@ -65,13 +72,29 @@ function BinderService.Waiting(data, now: number?, share: number?): (number, num
 	return Albums.Waiting(data.Rewards.BinderBank.Get(), data.Rewards.BinderAt.Get(), rate, now or os.time(), share, lv)
 end
 
+-- The event currency waiting (whole, exact): pinned cards from the live event's set
+-- (LiveEvents Binder rates), on the binder's clock. Nothing earns until the player's event
+-- save is on the live event.
+function BinderService.EventWaiting(data, now: number?, share: number?): (number, number)
+	now = now or os.time()
+	local live = LiveEvents.Current(now)
+	local rate = 0
+	if live and data.Events.Id.Get() == live.Id then
+		local lv = Upgrades.Levels(data)
+		rate = Albums.EventRate(data.Inventory.Cards.Get() or {}, data.Inventory.Pins.Get(), lv, live)
+	end
+	return Albums.EventWaiting(data.Events.BinderBank.Get(), data.Rewards.BinderAt.Get(), rate, now, share, Upgrades.Levels(data))
+end
+
 -- Banks what the binder has earned at its current rate and restarts the clock. Call it inside
 -- the same PlayerData.Batch as any change to Inventory.Cards or Inventory.Bias, before the change.
 -- (it doesn't yield)
 function BinderService.Bank(data, now: number?, share: number?)
 	now = now or os.time()
 	local _, exact = BinderService.Waiting(data, now, share)
+	local _, event = BinderService.EventWaiting(data, now, share)
 	data.Rewards.BinderBank.Set(math.floor(exact * 100))
+	data.Events.BinderBank.Set(math.floor(event * 100))
 	data.Rewards.BinderAt.Set(now)
 end
 
@@ -88,18 +111,35 @@ end
 local function collect(player: Player, data)
 	local now = os.time()
 	local coins, exact = BinderService.Waiting(data, now)
-	if coins < 1 then
+	local flakes, flakesExact = BinderService.EventWaiting(data, now)
+	-- (only paid while the save is on the live event: it's settled into coins otherwise)
+	local live = LiveEvents.Current(now)
+	if not (live and data.Events.Id.Get() == live.Id) then
+		flakes, flakesExact = 0, 0
+	end
+	if coins < 1 and flakes < 1 then
 		return reply(player, "Collect", false, "Nothing to collect yet")
 	end
 	PlayerData.Batch(player, function()
-		Currencies.Data(data, "Coins").Increment(coins)
+		if coins > 0 then
+			Currencies.Data(data, "Coins").Increment(coins)
+		end
+		if flakes > 0 then
+			data.Events.Currency.Increment(flakes)
+		end
 		data.Rewards.BinderBank.Set(math.floor((exact - coins) * 100))
+		data.Events.BinderBank.Set(math.floor((flakesExact - flakes) * 100))
 		data.Rewards.BinderAt.Set(now)
 	end)
-	local balance = Currencies.Data(data, "Coins").Get()
-	Analytics.Event(player, "BinderCollected", coins)
-	Analytics.Economy(player, "Source", "Coins", coins, balance, AnalyticsEvents.Transactions.Binder, "Collect")
-	reply(player, "Collect", true, nil, { Coins = coins })
+	if coins > 0 then
+		local balance = Currencies.Data(data, "Coins").Get()
+		Analytics.Event(player, "BinderCollected", coins)
+		Analytics.Economy(player, "Source", "Coins", coins, balance, AnalyticsEvents.Transactions.Binder, "Collect")
+	end
+	if flakes > 0 then
+		Analytics.Economy(player, "Source", "EventCurrency", flakes, data.Events.Currency.Get(), AnalyticsEvents.Transactions.Binder, "Collect")
+	end
+	reply(player, "Collect", true, nil, { Coins = coins, Event = flakes })
 	RewardsService.RecordStats(player, { Collects = 1, BinderCoins = coins })
 end
 

@@ -27,7 +27,8 @@ return {
 			Id = "yena-love-catcher",
 			Name = "LOVE CATCHER",
 			Year = 2026,
-			Colour = "FFD08A",
+			Colour = "F8C5B4",
+			Cover = "rbxassetid://114633562370433",
 			Songs = { "Catch Catch" },
 			Members = { "YENA" },
 			Versions = 5, -- photocards this era: add art as ["YENA 2"] … ["YENA 5"] (Songs/init.luau)

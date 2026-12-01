@@ -40,7 +40,7 @@ ShopCatalog.Sets = {
 		Blurb = "Legendary stage skin, gold spotlight platform + mic" },
 	-- event sets (Event = a Constants/LiveEvents id): only from that event's shop, never in the rotation
 	{ Id = "FirstSnow", Name = "First Snow Set", Rarity = "Legendary", Price = 0, Bg = "E6F6FF", Stage = "CFEFFF", Platform = "FFFFFF", Mic = "9ED8F5", Event = "winter26",
-		Blurb = "Winter Special · icy stage, snow-white platform + mic" },
+		Blurb = "Christmas '26 · icy stage, snow-white platform + mic" },
 }
 
 ShopCatalog.SET_ROTATION_SECONDS = 6 * 60 * 60 -- a new lineup every 6 hours (sets, items, banners)
@@ -164,6 +164,20 @@ ShopCatalog.RollBundles = {
 	{ Id = "Upgrades1", Currency = "Upgrades", Amount = 1, ProductId = 3730112680, Hidden = true },
 	{ Id = "Upgrades5", Currency = "Upgrades", Amount = 5, ProductId = 3730112697, Tag = "POPULAR", Hidden = true },
 	{ Id = "Upgrades12", Currency = "Upgrades", Amount = 12, ProductId = 3730112726, Tag = "BEST VALUE", Hidden = true },
+}
+
+-- The live event's currency for Robux (Currencies.EventCurrency: the Christmas '26's Snowflakes):
+-- the Events shop's "Get Snowflakes" section (EventsController), shown only while an event is
+-- live: small to big in a 2 × 2 grid, then the Big one beside it. Each step gives more per Robux.
+-- Pile = its art (assets/ui/Events/SnowPile*.png). Dev 19 / 49 / 99 / 199 / 499 (28 Nov 2026;
+-- the dev 2,400 and 8,500 products are off sale); live ids 0 show "Soon" until they're made.
+local PILE1, PILE2, PILE3 = "rbxassetid://117709435848489", "rbxassetid://93750975105250", "rbxassetid://120587372361465"
+ShopCatalog.EventCurrencyBundles = {
+	{ Id = "EventCurrency100", Amount = 100, ProductId = pick(0, 3737367484), Pile = "rbxassetid://76169455721527" },
+	{ Id = "EventCurrency300", Amount = 300, ProductId = pick(0, 3737365802), Pile = PILE1 },
+	{ Id = "EventCurrency650", Amount = 650, ProductId = pick(0, 3737365826), Pile = PILE2, Tag = "POPULAR" },
+	{ Id = "EventCurrency1400", Amount = 1400, ProductId = pick(0, 3737365836), Pile = PILE3 },
+	{ Id = "EventCurrency3800", Amount = 3800, ProductId = pick(0, 3737367505), Pile = "rbxassetid://81299498091700", Tag = "BEST VALUE", Big = true },
 }
 
 -- the shown RollBundles of one currency, in order

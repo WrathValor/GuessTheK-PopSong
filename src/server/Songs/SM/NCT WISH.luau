@@ -17,7 +17,8 @@ return {
 			Id = "nctwish-steady",
 			Name = "Steady",
 			Year = 2024,
-			Colour = "C9F2D6",
+			Colour = "F9B4C0",
+			Cover = "rbxassetid://92414869279907",
 			Songs = {}, -- (title track: Steady)
 			Members = { "SION", "RIKU", "YUSHI", "JAEHEE", "RYO", "SAKUYA" },
 			Art = {

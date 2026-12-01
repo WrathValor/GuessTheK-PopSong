@@ -73,3 +73,79 @@ describe("Synthetic", function()
 		end
 	end)
 end)
+
+describe("Score", function()
+	it("counts right answers on their tiers, the first bonus, and the ENCORE twice", function()
+		local r = recording() -- 7 right on tier 2
+		local tier2 = DuelConstants.TIER_POINTS[2] + DuelConstants.FIRST_CORRECT_BONUS
+		local expected = tier2 * (ROUNDS - 1) + tier2 * DuelConstants.FINAL_ROUND_MULTIPLIER
+		expect(GhostPool.Score(r)).toBe(expected)
+	end)
+
+	it("gives nothing for a miss or no answer", function()
+		local r = recording()
+		for _, round in r.R do
+			round.Ok = false
+		end
+		r.R[1].Time = nil
+		expect(GhostPool.Score(r)).toBe(0)
+	end)
+end)
+
+describe("Form", function()
+	it("keeps the last few scores, newest first, and the run", function()
+		local form = ""
+		form = GhostPool.PushForm(form, 12, "Lose")
+		form = GhostPool.PushForm(form, 0, "Lose")
+		expect(form).toBe("0,12|-2")
+		for _ = 1, DuelConstants.GHOST_FORM_GAMES do
+			form = GhostPool.PushForm(form, 30, "Win")
+		end
+		local scores, run = GhostPool.ReadForm(form)
+		expect(#scores).toBe(DuelConstants.GHOST_FORM_GAMES)
+		expect(scores[1]).toBe(30)
+		expect(run).toBe(DuelConstants.GHOST_FORM_GAMES)
+		expect(select(2, GhostPool.ReadForm(GhostPool.PushForm(form, 9, "Draw")))).toBe(0)
+	end)
+
+	it("reads junk as no form", function()
+		local scores, run = GhostPool.ReadForm("nonsense")
+		expect(#scores).toBe(0)
+		expect(run).toBe(0)
+	end)
+end)
+
+describe("Target", function()
+	local veteran = DuelConstants.GHOST_EASY_GAMES + 10
+
+	it("aims at the recent average", function()
+		expect(GhostPool.Target("10,20,30|1", veteran)).toBe(20)
+	end)
+
+	it("starts new players at GHOST_TARGET_NEW, eased", function()
+		local expected = math.floor(DuelConstants.GHOST_TARGET_NEW * DuelConstants.GHOST_EASY_SCALE + 0.5)
+		expect(GhostPool.Target("", 0)).toBe(math.max(DuelConstants.GHOST_TARGET_MIN, expected))
+	end)
+
+	it("steps down after a losing run and up after a winning one", function()
+		local even = GhostPool.Target("20,20,20|0", veteran)
+		expect(GhostPool.Target("20,20,20|-2", veteran)).toBeLessThan(even)
+		expect(GhostPool.Target("20,20,20|2", veteran)).toBeGreaterThan(even)
+	end)
+
+	it("never goes under GHOST_TARGET_MIN", function()
+		expect(GhostPool.Target("0,0,0|-5", 0)).toBe(DuelConstants.GHOST_TARGET_MIN)
+	end)
+end)
+
+describe("Synthetic with a target", function()
+	it("lands near the target on average", function()
+		local sum, n = 0, 200
+		for _ = 1, n do
+			sum += GhostPool.Score(GhostPool.Synthetic(8, 12))
+		end
+		local avg = sum / n
+		expect(avg).toBeGreaterThan(8)
+		expect(avg).toBeLessThan(16)
+	end)
+end)

@@ -1,6 +1,6 @@
 --| Events UI builder
--- Builds Interface.Frames.Events from design boards "79a · Events · Winter Special missions" and
--- "79b · Events · Winter Special shop" (79c, the pass, isn't built yet). Run once in Studio Edit
+-- Builds Interface.Frames.Events from design boards "79a · Events · Christmas '26 missions" and
+-- "79b · Events · Christmas '26 shop" (79c, the pass, isn't built yet). Run once in Studio Edit
 -- mode (an existing one is replaced), then save the place:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.EventsController.Build
 --   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.StarterGui.Interface.Frames); c:Destroy()
@@ -9,12 +9,25 @@
 --   List        the events down the left: LimitedHead, Live (the live event: Thumb.Icon, Title,
 --               Chip), Soon (the next one), AlwaysHead, FanClub (opens Quests)
 --   Panel       Banner (Title, Blurb, Chips: Ends + Balance, two winter cards), Tabs (Missions, Shop),
---               and the two pages:
+--               Upcoming (while no event is live: Body: IconHolder.Box.Icon, When, Sub), and the two
+--               pages:
 --     Missions  a ScrollingFrame: HeadTemplate (a section line) and RowTemplate (Text, Hint, Bar.Fill,
 --               Count, Reward: Icon + Amount, Action: Label), cloned by EventsController
---     Shop      a ScrollingFrame grid of ItemTemplate (Tag, Art: Pic + TitleChip, OpenPack, Title,
---               Hint, Stock, Buy: Icon + Price), then the Note
---   Toast
+--     Shop      a ScrollingFrame, top to bottom:
+--               Grid      the shop's grid of ItemTemplate (Tag, Art: Pic + TitleChip,
+--                         Title, Hint, Stock, Links: Contents + Odds, Buy: Icon + Price), then the
+--                         Note. A pack's Art shows its sleeve (Art.Pack, the event's Pack.Art);
+--                         only packs show Links. A premium pack's Art shows that pack's own art
+--                         (Art.Premium_<key>, copied from the Albums shop's premium cards)
+--               RobuxHead the separator: Line, then Text: Title ("Get Snowflakes") + Sub
+--               Robux     ShopCatalog.EventCurrencyBundles for Robux: Grid, a 2 × 2 grid of
+--                         BundleTemplate (Tag, Bonus, Card: PileBox.Pile, Amount, Unit, Buy: Icon +
+--                         Price), and beside it BigTemplate (the same, plus Card.Line), as tall
+--                         as the grid
+--   OddsPop     the pack's odds (Title, Header: Each + Last, Row1-7: Dot, Label, Each, Last, Note),
+--               shown next to the Odds link
+--   ContentsPop what the pack gives (List: Title, Event: Dot + Label + Chance, Names, Other: Dot +
+--               Label + Chance, Note), shown next to the Contents link; grows to fit Names
 -- EventsController finds everything by name and fills it from Constants/LiveEvents.
 
 local C = Color3.fromHex
@@ -31,7 +44,7 @@ local HEAD = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeigh
 local BODY = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
 local BODY_BOLD = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold)
 
-local SNOWFLAKE = "rbxassetid://119208551988683" -- assets/ui/Events/Snowflake.png
+local SNOWFLAKE = "rbxassetid://76169455721527" -- assets/ui/Events/Snowflake.png
 local CLOSE_ICON = "rbxassetid://118345756178429"
 
 local PANEL_X, PANEL_Y, PANEL_W, PANEL_H = 300, 112, 940, 590
@@ -148,7 +161,7 @@ local function listCard(list: Instance, name: string, y: number, on: boolean): T
 	icon(thumb, "Icon", SNOWFLAKE, 34, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 5 })
 	text(thumb, "Big", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 22, Text = "?", TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 5 })
 	local txt = if on then INK else CREAM
-	text(b, "Title", { Position = UDim2.fromOffset(76, 14), Size = UDim2.fromOffset(LIST_W - 86, 22), FontFace = HEAD, TextSize = 16, TextColor3 = txt, Text = "Winter Special", ZIndex = 4 })
+	text(b, "Title", { Position = UDim2.fromOffset(76, 14), Size = UDim2.fromOffset(LIST_W - 86, 22), FontFace = HEAD, TextSize = 16, TextColor3 = txt, Text = "Christmas '26", ZIndex = 4 })
 	text(b, "Line", { Position = UDim2.fromOffset(76, 40), Size = UDim2.fromOffset(LIST_W - 86, 18), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = txt, TextTransparency = if on then 0.2 else 0.3, Text = "A new album drops · soon", ZIndex = 4 })
 	local c = chip(b, "Chip", "LIVE · 23d left", MINT, false)
 	c.Position = UDim2.fromOffset(76, 40)
@@ -194,7 +207,7 @@ local function banner(panel: Frame)
 	local square = new("Frame", { Name = "Square", Position = UDim2.new(0, 0, 1, -18), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 2 }, b)
 	b.Theme:Clone().Parent = square
 	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(0, BANNER_H), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 3 }, panel)
-	text(b, "Title", { Position = UDim2.fromOffset(24, 16), Size = UDim2.fromOffset(560, 34), FontFace = HEAD, TextSize = 28, Text = "Winter Special", ZIndex = 3 })
+	text(b, "Title", { Position = UDim2.fromOffset(24, 16), Size = UDim2.fromOffset(560, 34), FontFace = HEAD, TextSize = 28, Text = "Christmas '26", ZIndex = 3 })
 	text(b, "Blurb", { Position = UDim2.fromOffset(24, 50), Size = UDim2.fromOffset(600, 18), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = C("4A4460"), Text = "Do missions for Snowflakes, spend them on winter photocards you can only get this month.", ZIndex = 3 })
 	local chips = new("Frame", { Name = "Chips", Position = UDim2.fromOffset(24, 74), Size = UDim2.fromOffset(600, 26), BackgroundTransparency = 1, ZIndex = 3 }, b)
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, chips)
@@ -286,13 +299,20 @@ end
 
 local ITEM_W, ITEM_H = 206, 270
 
+local ROBUX_ICON = "rbxassetid://83637405007021"
+local BUNDLE_W, BUNDLE_H = 278, 128
+local GRID_H = 2 * (BUNDLE_H + 6) + 14 -- (the 2 × 2 grid's height)
+local BIG_W, BIG_H = 286, GRID_H - 6
+
 local function shop(panel: Frame)
 	local s = scroll(panel, "Shop")
 	s.Visible = false
-	new("UIGridLayout", { CellSize = UDim2.fromOffset(ITEM_W, ITEM_H), CellPadding = UDim2.fromOffset(16, 18), SortOrder = Enum.SortOrder.LayoutOrder }, s)
+	new("UIListLayout", { Padding = UDim.new(0, 22), SortOrder = Enum.SortOrder.LayoutOrder }, s)
 	s.UIPadding.PaddingTop = UDim.new(0, 14)
+	local grid = new("Frame", { Name = "Grid", LayoutOrder = 1, Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 2 }, s)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(ITEM_W, ITEM_H), CellPadding = UDim2.fromOffset(16, 18), SortOrder = Enum.SortOrder.LayoutOrder }, grid)
 
-	local cell = new("Frame", { Name = "ItemTemplate", BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, s)
+	local cell = new("Frame", { Name = "ItemTemplate", BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, grid)
 	local card = new("Frame", { Name = "Card", Size = UDim2.fromOffset(ITEM_W - 6, ITEM_H - 6), BackgroundColor3 = WHITE, ZIndex = 3 }, cell)
 	corner(card, 14)
 	stroke(card, 3)
@@ -306,13 +326,12 @@ local function shop(panel: Frame)
 	stroke(title, 2.5)
 	pad(title, 12)
 	title:SetAttribute("FitTextSkip", true)
-	-- the pack's "Open" (you have some unopened)
-	local openPack = new("TextButton", { Name = "OpenPack", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -6, 0, 6), Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = MINT, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 6 }, art)
-	corner(openPack, 8)
-	stroke(openPack, 2.5)
-	pad(openPack, 9)
-	local ol = text(openPack, "Label", { Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, TextSize = 13, Text = "Open ×2", TextTruncate = Enum.TextTruncate.None, ZIndex = 7 })
-	ol:SetAttribute("FitTextSkip", true)
+	-- a pack: its sleeve, in the middle (its packs are opened from the Packs screen)
+	local packShadow = new("Frame", { Name = "PackShadow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 4, 0.5, 4), Size = UDim2.fromOffset(88, 88), Rotation = -5, BackgroundColor3 = INK, Visible = false, ZIndex = 4 }, art)
+	corner(packShadow, 9)
+	local pack = icon(art, "Pack", "", 84, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0), Rotation = -5, BackgroundTransparency = 0, BackgroundColor3 = WHITE, ScaleType = Enum.ScaleType.Crop, Visible = false, ZIndex = 5 })
+	corner(pack, 9)
+	stroke(pack, 3)
 
 	local tag = text(card, "Tag", { Position = UDim2.fromOffset(12, -12), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = C("FF9EC4"), TextSize = 11, Text = "EXCLUSIVE", TextTruncate = Enum.TextTruncate.None, ZIndex = 8 })
 	corner(tag, 7)
@@ -323,7 +342,14 @@ local function shop(panel: Frame)
 	text(card, "Title", { Position = UDim2.fromOffset(12, 126), Size = UDim2.fromOffset(ITEM_W - 30, 20), FontFace = BODY, TextSize = 16, Text = "Winter pack", ZIndex = 4 })
 	text(card, "Hint", { Position = UDim2.fromOffset(12, 148), Size = UDim2.fromOffset(ITEM_W - 30, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "5 cards · 1 winter card", ZIndex = 4 })
 	text(card, "Stock", { Position = UDim2.fromOffset(12, 166), Size = UDim2.fromOffset(ITEM_W - 30, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "10 left today", ZIndex = 4 })
-	local buy = new("TextButton", { Name = "Buy", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((ITEM_W - 6) / 2, 222), Size = UDim2.fromOffset(ITEM_W - 30, 42), BackgroundColor3 = ICE, Text = "", AutoButtonColor = false, ZIndex = 5 }, card)
+	-- a pack's two underlined links, between the stock line and Buy
+	local links = new("Frame", { Name = "Links", Position = UDim2.fromOffset(12, 183), Size = UDim2.fromOffset(ITEM_W - 30, 18), BackgroundTransparency = 1, Visible = false, ZIndex = 4 }, card)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder }, links)
+	for k, name in { "Contents", "Odds" } do
+		local b = new("TextButton", { Name = name, LayoutOrder = k, Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, FontFace = BODY, TextSize = 13, TextColor3 = INK, Text = name, AutoButtonColor = false, ZIndex = 5 }, links)
+		new("Frame", { Name = "Underline", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 5 }, b)
+	end
+	local buy = new("TextButton", { Name = "Buy", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((ITEM_W - 6) / 2, 231), Size = UDim2.fromOffset(ITEM_W - 30, 42), BackgroundColor3 = ICE, Text = "", AutoButtonColor = false, ZIndex = 5 }, card)
 	corner(buy, 11)
 	stroke(buy, 3)
 	shadowOf(buy, 3, 11, 3)
@@ -333,11 +359,179 @@ local function shop(panel: Frame)
 	price:SetAttribute("FitTextSkip", true)
 
 	-- the note at the end of the grid
-	local note = new("Frame", { Name = "Note", LayoutOrder = 999, BackgroundTransparency = 1, ZIndex = 2 }, s)
+	local note = new("Frame", { Name = "Note", LayoutOrder = 999, BackgroundTransparency = 1, ZIndex = 2 }, grid)
 	local box = new("Frame", { Name = "Box", Size = UDim2.fromOffset(ITEM_W - 6, ITEM_H - 6), BackgroundTransparency = 1, ZIndex = 3 }, note)
 	corner(box, 14)
 	stroke(box, 3, C("CFC3A6"))
 	text(box, "Label", { Position = UDim2.fromOffset(16, 16), Size = UDim2.new(1, -32, 1, -32), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Text = "Left-over Snowflakes turn into coins when the event ends (1 = 5 coins), so nothing is wasted. Unopened Winter packs become gen packs.", ZIndex = 4 })
+
+	-- the separator: an ink rule, then the Robux row's title
+	local head = new("Frame", { Name = "RobuxHead", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, ZIndex = 2 }, s)
+	new("Frame", { Name = "Line", Size = UDim2.new(1, -4, 0, 3), BackgroundColor3 = C("CFC3A6"), BorderSizePixel = 0, ZIndex = 2 }, head)
+	-- Title + Sub side by side, under the rule
+	local words = new("Frame", { Name = "Text", Position = UDim2.fromOffset(0, 18), Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, ZIndex = 2 }, head)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 14), SortOrder = Enum.SortOrder.LayoutOrder }, words)
+	local ht = text(words, "Title", { LayoutOrder = 1, Size = UDim2.fromOffset(0, 28), AutomaticSize = Enum.AutomaticSize.X, FontFace = HEAD, TextSize = 22, Text = "Get Snowflakes", TextTruncate = Enum.TextTruncate.None, ZIndex = 3 })
+	ht:SetAttribute("FitTextSkip", true)
+	local hs = text(words, "Sub", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, Text = "Short on Snowflakes? Top up with Robux.", TextTruncate = Enum.TextTruncate.None, ZIndex = 3 })
+	hs:SetAttribute("FitTextSkip", true)
+
+	-- the Robux bundles, in one frame: small to big in a 2 × 2 grid (Grid.BundleTemplate), then
+	-- the Big one beside it, as tall as the grid (BigTemplate)
+	local holder = new("Frame", { Name = "Robux", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, GRID_H), BackgroundTransparency = 1, ZIndex = 2 }, s)
+	local row = new("Frame", { Name = "Grid", Size = UDim2.fromOffset(2 * (BUNDLE_W + 6) + 13, GRID_H), BackgroundTransparency = 1, ZIndex = 2 }, holder)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(BUNDLE_W + 6, BUNDLE_H + 6), CellPadding = UDim2.fromOffset(13, 14), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+	local function bundleCell(parent: Instance, name: string, w: number, h: number): (Frame, Frame)
+		local c = new("Frame", { Name = name, Size = UDim2.fromOffset(w + 6, h + 6), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, parent)
+		local card = new("Frame", { Name = "Card", Position = UDim2.fromOffset(0, 8), Size = UDim2.fromOffset(w, h - 8), BackgroundColor3 = WHITE, ZIndex = 3 }, c)
+		corner(card, 14)
+		stroke(card, 3)
+		shadowOf(card, 4, 14, 3)
+		local tag = text(c, "Tag", { Position = UDim2.fromOffset(12, -4), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = C("FFE07A"), TextSize = 11, Text = "POPULAR", TextTruncate = Enum.TextTruncate.None, Visible = false, ZIndex = 8 })
+		corner(tag, 7)
+		stroke(tag, 2)
+		pad(tag, 8)
+		tag:SetAttribute("FitTextSkip", true)
+		-- "+16% more": how much more per Robux than the smallest bundle (filled at runtime)
+		local bonus = text(c, "Bonus", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -16, 0, -4), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = MINT, TextSize = 11, Text = "+16% MORE", TextTruncate = Enum.TextTruncate.None, Visible = false, ZIndex = 8 })
+		corner(bonus, 7)
+		stroke(bonus, 2)
+		pad(bonus, 8)
+		bonus:SetAttribute("FitTextSkip", true)
+		return c, card
+	end
+	local function buyButton(card: Frame, cx: number, cy: number, w: number, h: number, size: number)
+		local b = new("TextButton", { Name = "Buy", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx, cy), Size = UDim2.fromOffset(w, h), BackgroundColor3 = MINT, Text = "", AutoButtonColor = false, ZIndex = 5 }, card)
+		corner(b, 11)
+		stroke(b, 3)
+		shadowOf(b, 3, 11, 3)
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, b)
+		icon(b, "Icon", ROBUX_ICON, size + 2, { LayoutOrder = 1, ZIndex = 6 })
+		local p = text(b, "Price", { LayoutOrder = 2, Size = UDim2.fromOffset(0, h), AutomaticSize = Enum.AutomaticSize.X, FontFace = HEAD, TextSize = size, Text = "99", TextTruncate = Enum.TextTruncate.None, ZIndex = 6 })
+		p:SetAttribute("FitTextSkip", true)
+	end
+
+	-- a grid bundle: its pile on the left, the amount, then Buy
+	local _, bcard = bundleCell(row, "BundleTemplate", BUNDLE_W, BUNDLE_H)
+	local pile = new("Frame", { Name = "PileBox", Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(100, 100), BackgroundColor3 = ICE, ClipsDescendants = true, ZIndex = 4 }, bcard)
+	corner(pile, 10)
+	stroke(pile, 3)
+	icon(pile, "Pile", SNOWFLAKE, 92, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 5 })
+	local amount = text(bcard, "Amount", { Position = UDim2.fromOffset(124, 12), Size = UDim2.fromOffset(140, 30), FontFace = HEAD, TextSize = 26, Text = "650", ZIndex = 4 })
+	amount:SetAttribute("FitTextSkip", true)
+	text(bcard, "Unit", { Position = UDim2.fromOffset(124, 42), Size = UDim2.fromOffset(140, 18), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, Text = "Snowflakes", ZIndex = 4 })
+	buyButton(bcard, 194, 88, 136, 38, 16)
+
+	-- the Big one: beside the grid, as tall as it (its card lines up with the grid's cards)
+	local big, gcard = bundleCell(holder, "BigTemplate", BIG_W, BIG_H)
+	big.Position = UDim2.fromOffset(2 * (BUNDLE_W + 6) + 13 + 16, 0)
+	local gpile = new("Frame", { Name = "PileBox", Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(BIG_W - 24, 112), BackgroundColor3 = ICE, ClipsDescendants = true, ZIndex = 4 }, gcard)
+	corner(gpile, 12)
+	stroke(gpile, 3)
+	icon(gpile, "Pile", SNOWFLAKE, 0, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(212, 106), ZIndex = 5 })
+	local gamount = text(gcard, "Amount", { Position = UDim2.fromOffset(16, 132), Size = UDim2.fromOffset(BIG_W - 32, 38), FontFace = HEAD, TextSize = 34, Text = "3,800", ZIndex = 4 })
+	gamount:SetAttribute("FitTextSkip", true)
+	text(gcard, "Unit", { Position = UDim2.fromOffset(17, 170), Size = UDim2.fromOffset(BIG_W - 32, 20), FontFace = BODY_BOLD, TextSize = 16, TextColor3 = MUTED, Text = "Snowflakes", ZIndex = 4 })
+	text(gcard, "Line", { Position = UDim2.fromOffset(17, 191), Size = UDim2.fromOffset(BIG_W - 32, 18), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = INK, Text = "Enough for 25 Winter packs", ZIndex = 4 })
+	buyButton(gcard, BIG_W / 2, 234, BIG_W - 34, 42, 18)
+end
+
+-- each premium pack's own art (the Albums shop's premium card Pack), into the shop's item Art
+-- as Premium_<key>, fitted; EventsController shows the one a Premium item gives
+local function premiumArt(frames: Instance, art: Frame)
+	local premium = frames:FindFirstChild("Albums") and frames.Albums.Shop.Side:FindFirstChild("Premium")
+	if not premium then
+		return
+	end
+	for _, card in premium:GetChildren() do
+		local src = card:FindFirstChild("Pack")
+		if src and src:IsA("GuiObject") then
+			local pack = src:Clone()
+			pack.Name = "Premium_" .. card.Name
+			pack.AnchorPoint = Vector2.new(0.5, 0.5)
+			pack.Position = UDim2.new(0.5, 0, 0.5, 7) -- (low: the Photobook's photo peeks out the top)
+			pack.Visible = false
+			local w, h = art.Size.X.Offset, art.Size.Y.Offset
+			new("UIScale", { Name = "Fit", Scale = math.min((w - 20) / src.Size.X.Offset, (h - 26) / (src.Size.Y.Offset + 6)) }, pack)
+			pack.Parent = art
+		end
+	end
+end
+
+-- [[ Upcoming ]]
+
+-- what the panel shows under the banner while no event is live: the next one's picture, when it
+-- starts and what opens then (EventsController; the tabs and pages hide)
+local function upcoming(panel: Frame)
+	local u = new("Frame", { Name = "Upcoming", Position = UDim2.fromOffset(0, BANNER_H + 4), Size = UDim2.new(1, 0, 1, -(BANNER_H + 4)), BackgroundTransparency = 1, Visible = false, ZIndex = 2 }, panel)
+	local list = new("Frame", { Name = "Body", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.48), Size = UDim2.fromOffset(560, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 2 }, u)
+	new("UIListLayout", { HorizontalAlignment = Enum.HorizontalAlignment.Center, Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	local holder = new("Frame", { Name = "IconHolder", LayoutOrder = 1, Size = UDim2.fromOffset(132, 132), BackgroundTransparency = 1, ZIndex = 2 }, list)
+	local sh = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(126, 126), BackgroundColor3 = INK, ZIndex = 2 }, holder)
+	corner(sh, 26)
+	local box = new("Frame", { Name = "Box", Size = UDim2.fromOffset(126, 126), BackgroundColor3 = C("CFEFFF"), ZIndex = 3 }, holder)
+	corner(box, 26)
+	stroke(box, 4)
+	icon(box, "Icon", SNOWFLAKE, 104, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 4 })
+	local when = text(list, "When", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 36), FontFace = HEAD, TextSize = 30, Text = "Starts in 2d 4h", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3 })
+	when:SetAttribute("FitTextSkip", true)
+	text(list, "Sub", { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = BODY_BOLD, TextSize = 16, TextColor3 = MUTED, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, Text = "Missions, the Snowflake shop and Winter packs open on 1 Dec.", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 3 })
+end
+
+-- [[ Odds ]]
+
+-- a pack's odds, next to its Odds button (the same rows as the Albums shop's Popover)
+local function oddsPop(root: Frame)
+	local w, h = 340, 312
+	-- (a see-through holder: Shadow under Back, the rows over both)
+	local pop = new("Frame", { Name = "OddsPop", Size = UDim2.fromOffset(w, h), BackgroundTransparency = 1, Visible = false, ZIndex = 38 }, root)
+	local sh = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, ZIndex = 39 }, pop)
+	corner(sh, 14)
+	local back = new("Frame", { Name = "Back", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, ZIndex = 40 }, pop)
+	corner(back, 14)
+	stroke(back, 3)
+	text(pop, "Title", { Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(w - 32, 24), FontFace = HEAD, TextSize = 18, Text = "Winter pack", ZIndex = 41 })
+	local head = new("Frame", { Name = "Header", Position = UDim2.fromOffset(16, 42), Size = UDim2.fromOffset(w - 32, 18), BackgroundTransparency = 1, ZIndex = 41 }, pop)
+	text(head, "Each", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -96, 0, 0), Size = UDim2.fromOffset(80, 18), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, Text = "CARDS 1-4", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 41 })
+	text(head, "Last", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(92, 18), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = C("4A8FB8"), Text = "CHRISTMAS '26", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 41 })
+	for i = 1, 7 do
+		local r = new("Frame", { Name = "Row" .. i, Position = UDim2.fromOffset(16, 62 + (i - 1) * 28), Size = UDim2.fromOffset(w - 32, 26), BackgroundTransparency = 1, ZIndex = 41 }, pop)
+		local dot = new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(14, 18), BackgroundColor3 = WHITE, ZIndex = 42 }, r)
+		corner(dot, 4)
+		stroke(dot, 2)
+		new("UIGradient", { Name = "Foil", Enabled = false, Rotation = 45 }, dot)
+		text(r, "Label", { Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(120, 26), TextSize = 14, Text = "Standard", ZIndex = 42 })
+		text(r, "Each", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -96, 0, 0), Size = UDim2.fromOffset(80, 26), FontFace = BODY_BOLD, TextSize = 14, Text = "55%", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 42 })
+		text(r, "Last", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(80, 26), FontFace = BODY_BOLD, TextSize = 14, Text = "-", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 42 })
+	end
+	text(pop, "Note", { Position = UDim2.fromOffset(16, 262), Size = UDim2.fromOffset(w - 32, 58), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Text = "", ZIndex = 41 })
+end
+
+-- what's in the pack: the chance of a set card, who can be on it, then the chance of anything else
+local function contentsPop(root: Frame)
+	local w = 340
+	local pop = new("Frame", { Name = "ContentsPop", Size = UDim2.fromOffset(w, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, ZIndex = 38 }, root)
+	local sh = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, ZIndex = 39 }, pop)
+	corner(sh, 14)
+	local back = new("Frame", { Name = "Back", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, ZIndex = 40 }, pop)
+	corner(back, 14)
+	stroke(back, 3)
+	local list = new("Frame", { Name = "List", Size = UDim2.fromOffset(w, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = 41 }, pop)
+	new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingRight = UDim.new(0, 16), PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 14) }, list)
+	text(list, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 24), FontFace = HEAD, TextSize = 18, Text = "Winter pack", ZIndex = 42 })
+	local function row(name: string, order: number, colour: Color3, label: string, chance: string)
+		local r = new("Frame", { Name = name, LayoutOrder = order, Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, ZIndex = 42 }, list)
+		local dot = new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.fromScale(0, 0.5), Size = UDim2.fromOffset(14, 18), BackgroundColor3 = colour, ZIndex = 43 }, r)
+		corner(dot, 4)
+		stroke(dot, 2)
+		text(r, "Label", { Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -110, 1, 0), FontFace = HEAD, TextSize = 14, Text = label, ZIndex = 43 })
+		text(r, "Chance", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(90, 26), FontFace = BODY, TextSize = 15, Text = chance, TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 43 })
+	end
+	row("Event", 2, BLUE, "Christmas '26 card", "20%")
+	text(list, "Names", { LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, Text = "BoA · JISOO · LISA", ZIndex = 42 })
+	row("Other", 4, PAPER, "Any other card", "80%")
+	text(list, "Note", { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, Text = "", ZIndex = 42 })
 end
 
 -- [[ Snow ]]
@@ -385,9 +579,10 @@ function Build.Build(frames: Instance): Frame
 	tabs(panel)
 	missions(panel)
 	shop(panel)
-	local toast = text(root, "Toast", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(770, 24), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 36), BackgroundTransparency = 0, BackgroundColor3 = INK, TextColor3 = CREAM, TextSize = 16, Text = "", TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.None, Visible = false, ZIndex = 30 })
-	corner(toast, 10)
-	pad(toast, 16)
+	upcoming(panel)
+	premiumArt(frames, panel.Shop.Grid.ItemTemplate.Card.Art)
+	oddsPop(root)
+	contentsPop(root)
 	root.Parent = frames
 	return root
 end

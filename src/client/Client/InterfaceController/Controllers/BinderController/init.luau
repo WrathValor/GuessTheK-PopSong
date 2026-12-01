@@ -116,6 +116,8 @@ local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
+local TierShine = require(ReplicatedStorage.Modules.UI.TierShine)
+local VirtualGrid = require(ReplicatedStorage.Modules.UI.VirtualGrid)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
@@ -171,8 +173,7 @@ local STYLE = {
 }
 
 local RARITIES = AlbumConstants.RARITIES
-local ALL_LIMIT = 240 -- tiles on All cards (best first); more would be a lot of instances
-local TILE_BATCH = 24 -- new All cards tiles made per frame
+local ALL_LIMIT = 240 -- cards on All cards (best first)
 local OWNERS_RETRY = 30 -- seconds before asking for an album's One of One owners again
 
 -- --------------------------------- Helpers -------------------------------- --
@@ -255,6 +256,27 @@ local function lv(): Upgrades.Levels
 	return Upgrades.Levels(PlayerData)
 end
 
+-- the live event whose set's pinned cards earn its currency (LiveEvents Binder), once your
+-- event save is on it (EventService settles it), else nil
+local function earningEvent()
+	local live = LiveEvents.Current()
+	if live and live.Binder and PlayerData.Events.Id.Get() == live.Id then
+		return live
+	end
+	return nil
+end
+
+-- the event currency an hour from your pins, and what's waiting (whole), and the event
+local function eventEarnings(): (number, number, any?)
+	local live = earningEvent()
+	if not live then
+		return 0, 0, nil
+	end
+	local rate = Albums.EventRate(cards(), pinValue(), lv(), live)
+	local waiting = Albums.EventWaiting(PlayerData.Events.BinderBank.Get() or 0, PlayerData.Rewards.BinderAt.Get() or os.time(), rate, os.time(), nil, lv())
+	return rate, waiting, live
+end
+
 -- [[ Event sets ]] (Modules/Library/Albums "Event sets"): shown like a group, keyed "event:<id>"
 
 -- the event a binder key is the set of (Constants/LiveEvents), or nil for a group
@@ -266,6 +288,11 @@ end
 -- is that event on right now (Engine/EventService's "LiveEvent")?
 local function eventLive(event): boolean
 	return event ~= nil and ReplicatedStorage:GetAttribute("LiveEvent") == event.Id
+end
+
+-- not started yet (so it reads SOON, not ENDED)
+local function eventSoon(event): boolean
+	return event ~= nil and type(event.Starts) == "number" and workspace:GetServerTimeNow() < event.Starts
 end
 
 -- "9d left" / "5h left"
@@ -302,7 +329,7 @@ end
 local function dressIcon(icon: ImageLabel, artist: string, album: Albums.Album?)
 	local event = eventFor(artist)
 	if event then
-		icon.Image = event.Currency.Icon
+		icon.Image = event.Icon or event.Currency.Icon
 		icon.BackgroundColor3 = WHITE
 		icon.ScaleType = Enum.ScaleType.Fit
 		icon.Initial.Visible = false
@@ -442,6 +469,7 @@ function BinderController.new()
 	self._sort = "Best" -- All cards: "Best" | "Group" | "Dupes"
 	self._group = nil -- the artist on the page
 	self._album = 1 -- which of their albums
+	self._eventFilter = {} -- an event set's page: the filter chips on (act album ids, Missing / Owned)
 	self._shownAlbum = nil -- the album id the member rows were built for
 	self._rows = {} -- member key → row (the page's member rows)
 	-- built once and reused (making UI is the slow part: every new label also goes through FitText)
@@ -524,7 +552,9 @@ function BinderController:_fillHeader()
 	end
 	local rate = Albums.Rate(owned, bias(), pinValue(), boost(), lv())
 	local pinned = math.min(#pins(), Albums.PinSlots(lv()))
+	local flakesRate, _, live = eventEarnings()
 	f.Sub.Text = `{fmt(have)} of {fmt(total)} cards · {#artists} groups · {pinned} pinned, earning {rateText(rate)} coins an hour`
+		.. (if live and flakesRate > 0 then ` + {rateText(flakesRate)} {live.Currency.Plural} an hour` else "")
 	self:_fillPins()
 	f.Coins.Amount.Text = fmt(PlayerData.Currencies.Won.Get() or 0)
 	self:_fillCollect()
@@ -545,16 +575,52 @@ end
 
 function BinderController:_fillCollect()
 	local coins = self:_waiting()
+	local _, flakes, live = eventEarnings()
 	local b = self._frame.Collect
 	b.Row.Amount.Text = fmt(coins)
-	b.BackgroundColor3 = if coins >= 1 then YELLOW else C("E9E2CF")
+	self:_fitCollect()
+	b.BackgroundColor3 = if coins >= 1 or flakes >= 1 then YELLOW else C("E9E2CF")
+	-- the Snowflakes your pinned event cards earned, paid with the coins
+	local chip = self._frame:FindFirstChild("EventCollect")
+	if chip then
+		chip.Visible = live ~= nil and flakes >= 1
+		if live then
+			chip.Icon.Image = live.Currency.Icon
+			chip.Amount.Text = `+{fmt(flakes)} {if flakes == 1 then live.Currency.Name else live.Currency.Plural}`
+		end
+	end
+end
+
+-- COLLECT + a big number can run wider than the button (on phones especially): shrink the
+-- row (its "Fit" UIScale, scaling about its centre) until it fits with a little padding
+function BinderController:_fitCollect()
+	local b = self._frame.Collect
+	local row = b:FindFirstChild("Row")
+	local fit = row and row:FindFirstChild("Fit")
+	local layout = row and row:FindFirstChildOfClass("UIListLayout")
+	if not (fit and layout) then
+		return
+	end
+	if not self._collectFitHooked then
+		self._collectFitHooked = true
+		self._janitor:Add(layout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+			self:_fitCollect()
+		end))
+		self._janitor:Add(b:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			self:_fitCollect()
+		end))
+	end
+	local room = b.AbsoluteSize.X - 20 * (b.AbsoluteSize.X / math.max(b.Size.X.Offset, 1))
+	local need = layout.AbsoluteContentSize.X / math.max(fit.Scale, 0.01) -- (its unscaled width)
+	fit.Scale = if need > 0 and room > 0 then math.min(1, room / need) else 1
 end
 
 function BinderController:_collect()
 	if self._collecting then
 		return
 	end
-	if self:_waiting() < 1 then
+	local _, flakes = eventEarnings()
+	if self:_waiting() < 1 and flakes < 1 then
 		Sounds.Play("Wrong")
 		Juice.Shake(self._frame.Collect)
 		self:_toast("Nothing to collect yet. Your pinned cards earn coins every minute")
@@ -599,7 +665,21 @@ function BinderController:_fillPins()
 		end
 	end
 	panel.Title.Text = `MY PINS · {used}/{slots}`
-	panel.Rate.Amount.Text = `{rateText(Albums.Rate(owned, b, pinValue(), boost(), lv()))} an hour`
+	-- coins an hour, and the event currency from pinned event cards beside it (LiveEvents Binder)
+	local flakesRate, _, live = eventEarnings()
+	local both = live ~= nil and flakesRate > 0
+	local coinsRate = rateText(Albums.Rate(owned, b, pinValue(), boost(), lv()))
+	panel.Rate.Amount.Text = if both then `{coinsRate}/hr` else `{coinsRate} an hour`
+	for _, n in { "EventGap", "EventIcon", "EventAmount" } do
+		local piece = panel.Rate:FindFirstChild(n)
+		if piece then
+			piece.Visible = both
+		end
+	end
+	if both and panel.Rate:FindFirstChild("EventIcon") then
+		panel.Rate.EventIcon.Image = live.Currency.Icon
+		panel.Rate.EventAmount.Text = `{rateText(flakesRate)}/hr`
+	end
 end
 
 -- [[ The group list ]]
@@ -725,11 +805,14 @@ function BinderController:_fillList()
 			end
 			row.LayoutOrder = -999 + i
 			local b = row.Button
+			if event then
+				b.Icon.Image = event.Icon or event.Currency.Icon
+			end
 			b.Label.Text = escape(name)
 			local st = stats[key] or { 0, 1 }
 			b.Bar.Fill.Size = UDim2.fromScale(st[1] / math.max(st[2], 1), 1)
 			local live = eventLive(event)
-			b.Chip.Text = if live then "LIVE" else "ENDED"
+			b.Chip.Text = if live then "LIVE" elseif eventSoon(event) then "SOON" else "ENDED"
 			b.Chip.BackgroundColor3 = if live then MINT else C("EFE7D4")
 			local on = key == self:_shownGroup() and self._mode == "Group"
 			b:FindFirstChildOfClass("UIStroke").Thickness = if on then 4 else 3
@@ -813,7 +896,7 @@ function BinderController:_fillPage()
 	local live = eventLive(event)
 	if event then
 		-- an event set: the set's name, a tab per act, LIVE or ENDED (design boards 79e / 79f)
-		head.Meta.Text = `EVENT SET · {#albums} ACT{if #albums == 1 then "" else "S"} · {if live then `ONLY IN {string.upper(event.Pack.Name)}S` else "ENDED"}`
+		head.Meta.Text = `EVENT SET · {#albums} ACT{if #albums == 1 then "" else "S"} · {if live then `ONLY IN {string.upper(event.Pack.Name)}S` elseif eventSoon(event) then "SOON" else "ENDED"}`
 		head.AlbumName.Text = string.upper(event.Set or event.Name)
 	else
 		local bits = { string.upper(artist) }
@@ -834,7 +917,7 @@ function BinderController:_fillPage()
 	if evChip then
 		evChip.Visible = event ~= nil
 		if event then
-			evChip.Text = if live then `LIVE · {leftText(event.Ends - workspace:GetServerTimeNow())}` else `ENDED {endDay(event.Ends)}`
+			evChip.Text = if live then `LIVE · {leftText(event.Ends - workspace:GetServerTimeNow())}` elseif eventSoon(event) then "SOON" else `ENDED {endDay(event.Ends)}`
 			evChip.BackgroundColor3 = if live then MINT else C("EFE7D4")
 		end
 	end
@@ -851,10 +934,60 @@ function BinderController:_fillPage()
 	p.Columns.Position = UDim2.fromOffset(p.Columns.Position.X.Offset, 126 + drop)
 	p.Rows.Position = UDim2.fromOffset(0, 140 + drop)
 	p.Rows.Size = UDim2.fromOffset(p.Rows.Size.X.Offset, p.Size.Y.Offset - 144 - drop)
-	local have, total = albumCount(album, owned)
+	-- the people on the page: a group's album's members, or (an event set) every act's people at
+	-- once, narrowed by the filter chips in the tab row (self._eventFilter: act album ids, or
+	-- "Missing" / "Owned"; empty = All)
+	local entries = {}
+	if event then
+		local filter = self._eventFilter
+		local any = next(filter) ~= nil
+		local acts = false
+		for _, a in albums do
+			if filter[a.Id] then
+				acts = true
+			end
+		end
+		for _, a in albums do
+			if acts and not filter[a.Id] then
+				continue
+			end
+			for _, member in a.Members do
+				local mine = 0
+				for _, rarity in RARITIES do
+					if (owned[Albums.CardId(a.Id, member.Key, rarity.Key)] or 0) > 0 then
+						mine += 1
+					end
+				end
+				if any and filter.Missing and mine > 0 then
+					continue
+				end
+				if any and filter.Owned and mine == 0 then
+					continue
+				end
+				table.insert(entries, { Album = a, Member = member })
+			end
+		end
+	else
+		for _, member in album.Members do
+			table.insert(entries, { Album = album, Member = member })
+		end
+	end
+
+	-- the header's count: the album's, or the whole set's
+	local have, total, complete, bonus = 0, 0, true, 0
+	for _, a in (if event then albums else { album }) do
+		local h, t = albumCount(a, owned)
+		have += h
+		total += t
+		if not Albums.Complete(owned, a) then
+			complete = false
+			bonus += Albums.SetBonus(a)
+		end
+	end
 	head.Progress.Count.Text = `{have} / {total} cards`
-	-- the album's one-time set bonus (every member owned, any rarity: Engine/BinderService)
-	head.Progress.Rate.Amount.Text = if Albums.Complete(owned, album) then "Set complete" else `+{fmt(Albums.SetBonus(album))} set bonus`
+	-- the one-time set bonus (every member owned, any rarity: Engine/BinderService); an event set
+	-- adds up its acts' bonuses still to earn
+	head.Progress.Rate.Amount.Text = if complete then "Set complete" else `+{fmt(bonus)} set bonus`
 	-- the bonus is a fixed box (≤ 118 wide) and the count gets the rest, both in design px
 	local progress = head.Progress
 	local amountW = designBox(progress.Rate.Amount, 118)
@@ -879,53 +1012,98 @@ function BinderController:_fillPage()
 		end
 	end
 
-	-- the album tabs
+	-- the album tabs (an event set: the filter chips, All · Missing · Owned · each act)
 	local tabs = head.Albums
 	for _, child in tabs:GetChildren() do
 		if child:GetAttribute("Album") then
 			child:Destroy()
 		end
 	end
-	for i, a in albums do
+	local function makeTab(order: number, key: string, label: string, year: string?, h: number?, t: number?, on: boolean, onTap: () -> ())
 		local tab = tabs.Template:Clone()
 		tab.Name = "Album"
-		tab:SetAttribute("Album", a.Id)
-		tab.LayoutOrder = i
-		local on = a == album
-		local h, t = albumCount(a, owned)
+		tab:SetAttribute("Album", key)
+		tab.LayoutOrder = order
 		tab.BackgroundColor3 = if on then INK else CREAM
 		tab.BackgroundTransparency = if on then 0 else 0.25
-		tab.Label.Text = string.upper(if event then a.Artist else a.Name) -- (an event set's tab: the act)
+		tab.Label.Text = label
 		tab.Label.TextColor3 = if on then CREAM else INK
-		tab.Year.Text = if a.Year then tostring(a.Year) else ""
-		tab.Year.Visible = a.Year ~= nil and not event
+		tab.Year.Text = year or ""
+		tab.Year.Visible = year ~= nil
 		tab.Year.TextColor3 = if on then CREAM else INK
-		tab.Count.Text = `{h}/{t}`
-		tab.Count.BackgroundTransparency = if h > 0 then 0 else 1
-		tab.Count.TextTransparency = if h > 0 then 0 else 0.4
-		tab.Count.TextColor3 = if h > 0 or not on then INK else CREAM
-		tab.Activated:Connect(function()
-			if self._album ~= i then
-				Sounds.Play("Click")
-				self._album = i
-				self:_fillPage()
-			end
-		end)
+		tab.Count.Visible = h ~= nil
+		if h then
+			tab.Count.Text = `{h}/{t}`
+			tab.Count.BackgroundTransparency = if h > 0 then 0 else 1
+			tab.Count.TextTransparency = if h > 0 then 0 else 0.4
+			tab.Count.TextColor3 = if h > 0 or not on then INK else CREAM
+		end
+		tab.Activated:Connect(onTap)
 		tab.Visible = true
 		tab.Parent = tabs
+	end
+	if event then
+		local filter = self._eventFilter
+		local function toggle(key: string?)
+			Sounds.Play("Click")
+			if not key then
+				table.clear(filter)
+			elseif key == "Missing" or key == "Owned" then
+				local was = filter[key]
+				filter.Missing, filter.Owned = nil, nil
+				filter[key] = if was then nil else true
+			else
+				filter[key] = if filter[key] then nil else true
+			end
+			self:_fillPage()
+		end
+		makeTab(0, "All", "ALL", nil, have, total, next(filter) == nil, function()
+			toggle(nil)
+		end)
+		for i, a in albums do
+			local h, t = albumCount(a, owned)
+			makeTab(i + 2, a.Id, string.upper(a.Artist), nil, h, t, filter[a.Id] == true, function()
+				toggle(a.Id)
+			end)
+		end
+		-- (Missing and Owned straight after All, where they can be seen without scrolling the row)
+		makeTab(1, "Missing", "MISSING", nil, nil, nil, filter.Missing == true, function()
+			toggle("Missing")
+		end)
+		makeTab(2, "Owned", "OWNED", nil, nil, nil, filter.Owned == true, function()
+			toggle("Owned")
+		end)
+	else
+		for i, a in albums do
+			local h, t = albumCount(a, owned)
+			makeTab(i, a.Id, string.upper(a.Name), if a.Year then tostring(a.Year) else nil, h, t, a == album, function()
+				if self._album ~= i then
+					Sounds.Play("Click")
+					self._album = i
+					self:_fillPage()
+				end
+			end)
+		end
 	end
 
 	-- the member rows: reused from a pool (a slot reads its card id from its "Card" attribute)
 	local rows = p.Rows
-	if self._shownAlbum ~= album.Id then
-		self._shownAlbum = album.Id
+	local shownKey = album.Id
+	if event then
+		local keys = {}
+		for _, e in entries do
+			table.insert(keys, e.Album.Id .. ":" .. e.Member.Key)
+		end
+		shownKey = "event|" .. table.concat(keys, ",")
+	end
+	if self._shownAlbum ~= shownKey then
+		self._shownAlbum = shownKey
 		self._rows = {}
-		for i, member in album.Members do
+		for i, e in entries do
 			local row = self._rowPool[i]
 			if not row then
 				row = rows.Template:Clone()
 				row.Name = "Member"
-				row.LayoutOrder = i
 				for k = 1, #RARITIES do
 					local slot = row:FindFirstChild("Slot" .. k)
 					if slot then
@@ -942,31 +1120,34 @@ function BinderController:_fillPage()
 				row.Parent = rows
 				self._rowPool[i] = row
 			end
+			row.LayoutOrder = i
 			for k, rarity in RARITIES do
 				local slot = row:FindFirstChild("Slot" .. k)
 				if slot then
-					slot:SetAttribute("Card", Albums.CardId(album.Id, member.Key, rarity.Key))
+					slot:SetAttribute("Card", Albums.CardId(e.Album.Id, e.Member.Key, rarity.Key))
 				end
 			end
 			row.Visible = true
-			self._rows[member.Key] = row
+			self._rows[e.Album.Id .. ":" .. e.Member.Key] = row
 		end
-		for i = #album.Members + 1, #self._rowPool do
+		for i = #entries + 1, #self._rowPool do
 			self._rowPool[i].Visible = false
 		end
 		rows.CanvasPosition = Vector2.zero
 	end
 	local biasArtist, biasMember = Albums.BiasParts(b)
-	local owners = self._owners[album.Id]
 	local pinnedSet = {}
 	for _, id in pins() do
 		pinnedSet[id] = true
 	end
-	for _, member in album.Members do
-		local row = self._rows[member.Key]
+	local asked = {}
+	for _, e in entries do
+		local a, member = e.Album, e.Member
+		local row = self._rows[a.Id .. ":" .. member.Key]
 		if not row then
 			continue
 		end
+		local owners = self._owners[a.Id]
 		local isBias = biasArtist == artist and biasMember == member.Key
 		row.Member.Text = escape(string.upper(member.Name)) .. (if isBias then ` <font color="#FF5A4E" size="14">♥</font>` else "")
 		row.Bias.Visible = isBias
@@ -977,7 +1158,7 @@ function BinderController:_fillPage()
 			if not slot then
 				continue
 			end
-			local id = Albums.CardId(album.Id, member.Key, rarity.Key)
+			local id = Albums.CardId(a.Id, member.Key, rarity.Key)
 			local copies = owned[id] or 0
 			local unique = slot:FindFirstChild("Unique")
 			if copies > 0 then
@@ -1006,9 +1187,18 @@ function BinderController:_fillPage()
 				end
 			end
 		end
-		row.Count.Text = `{mine} / {#RARITIES} cards`
+		-- (in an event set, a group's member says which act: "MIYEON & MINNIE · 1 / 7")
+		local act = if event and #a.Members > 1 then `{string.upper(a.Artist)} · ` else ""
+		row.Count.Text = `{act}{mine} / {#RARITIES} cards`
+		if not asked[a.Id] then
+			asked[a.Id] = true
+			self:_askOwners(a.Id)
+		end
 	end
-	self:_askOwners(album.Id)
+	local empty = p:FindFirstChild("NoneShown")
+	if empty then
+		empty.Visible = #entries == 0
+	end
 end
 
 function BinderController:_askOwners(albumId: string)
@@ -1021,6 +1211,40 @@ function BinderController:_askOwners(albumId: string)
 end
 
 -- [[ All cards ]]
+
+-- the All cards grid: a pool of tiles for the rows in view only (Modules/UI/VirtualGrid). It
+-- used to make a tile for every card shown (up to ALL_LIMIT, ~185 instances each), 24 a frame,
+-- which stalled the first open for ~10 frames
+function BinderController:_allGrid()
+	if not self._allPool then
+		local grid = self._frame.All.Page.Grid
+		self._allPool = VirtualGrid.new(grid, grid.Template, {
+			Make = function(tile)
+				tile.Activated:Connect(function()
+					local id = tile:GetAttribute("Card")
+					if type(id) == "string" then
+						Sounds.Play("Click")
+						self:_showPreview(id)
+					end
+				end)
+			end,
+			Fill = function(tile, e)
+				tile:SetAttribute("Card", e.Id)
+				fillFace(tile.Face, e.Id, e.Copies)
+				tile.Copies.Visible = e.Copies > 1
+				tile.Copies.Text = `×{e.Copies}`
+				local pin = tile:FindFirstChild("Pin")
+				if pin then
+					pin.Visible = table.find(pins(), e.Id) ~= nil
+					-- a One of One's 1/1 seal sits in that corner: the pin goes behind the card, so
+					-- the seal shows over it (like My Pins)
+					pin.ZIndex = if e.Info.Rarity.Key == "oneofone" then 0 else 4
+				end
+			end,
+		})
+	end
+	return self._allPool
+end
 
 function BinderController:_fillAll()
 	local all = self._frame.All
@@ -1039,7 +1263,7 @@ function BinderController:_fillAll()
 	self._allDirty = false
 	self._allSort = self._sort
 	self._allToken += 1
-	local token = self._allToken
+	-- (a refill bumps _allToken: anything waiting on the old list stops)
 
 	local owned = cards()
 	local entries, total, dupes = {}, 0, 0
@@ -1089,50 +1313,7 @@ function BinderController:_fillAll()
 	all.Page.Empty.Visible = shown == 0
 	all.Page.Empty.Text = if total == 0 then "No cards yet. Open a pack to start your binder!" else "No duplicates right now"
 
-	local function place(i: number)
-		local e = entries[i]
-		local tile = self._tiles[i]
-		if not tile then
-			tile = grid.Template:Clone()
-			tile.Name = "Tile"
-			tile.LayoutOrder = i
-			tile.Activated:Connect(function()
-				local id = tile:GetAttribute("Card")
-				if type(id) == "string" then
-					Sounds.Play("Click")
-					self:_showPreview(id)
-				end
-			end)
-			tile.Parent = grid
-			self._tiles[i] = tile
-		end
-		tile:SetAttribute("Card", e.Id)
-		fillFace(tile.Face, e.Id, e.Copies)
-		tile.Copies.Visible = e.Copies > 1
-		tile.Copies.Text = `×{e.Copies}`
-		tile.Visible = true
-	end
-	for i = shown + 1, #self._tiles do
-		self._tiles[i].Visible = false
-	end
-	-- tiles that already exist refill at once; new ones are made a batch a frame
-	local ready = math.min(shown, #self._tiles)
-	for i = 1, ready do
-		place(i)
-	end
-	if shown > ready then
-		task.spawn(function()
-			for i = ready + 1, shown do
-				if self._allToken ~= token then
-					return
-				end
-				place(i)
-				if (i - ready) % TILE_BATCH == 0 then
-					task.wait()
-				end
-			end
-		end)
-	end
+	self:_allGrid():SetItems(table.move(entries, 1, shown, 1, {}))
 end
 
 -- [[ Tabs ]]
@@ -1266,9 +1447,56 @@ function BinderController:_fillPreview()
 	col.Chips.Rarity.Text = string.upper(rarity.Name)
 	col.Chips.Rarity.BackgroundColor3 = RARITY_CHIP[rarity.Key] or WHITE
 	local foil = CardDecor.FOILS[rarity.Key] -- (the card's own look: Lucky Draw is gold)
+	-- a One of One gets its own chip (Build.OneOfOneChip): night ink, gold letters, a spinning
+	-- rainbow rim and a gold light sweeping across, like the card
+	local chipOne = rarity.Key == "oneofone"
+	local rarityChip = col.Chips.Rarity
+	local outline = rarityChip:FindFirstChildOfClass("UIStroke")
+	local rim = outline and outline:FindFirstChild("Rim")
+	local shine = rarityChip:FindFirstChild("Shine")
+	if chipOne then
+		foil = nil
+		rarityChip.BackgroundColor3 = C("1E1B2E")
+		rarityChip.TextColor3 = C("FFE07A")
+	else
+		rarityChip.TextColor3 = INK
+	end
+	if outline then
+		if outline:GetAttribute("BaseThickness") == nil then
+			outline:SetAttribute("BaseThickness", outline.Thickness)
+			outline:SetAttribute("BaseColour", outline.Color)
+		end
+		outline.Thickness = if chipOne then 3 else outline:GetAttribute("BaseThickness")
+		outline.Color = if chipOne then Color3.new(1, 1, 1) else outline:GetAttribute("BaseColour")
+	end
+	if rim then
+		rim.Enabled = chipOne
+		if chipOne and not rim:GetAttribute("Spinning") then
+			rim:SetAttribute("Spinning", true)
+			TierShine.AddFx(rim, "Spin")
+		end
+	end
+	if shine then
+		shine.Visible = chipOne
+		local band = shine:FindFirstChild("Band")
+		if chipOne and band and not band:GetAttribute("Sweeping") then
+			band:SetAttribute("Sweeping", true)
+			band:SetAttribute("Every", 2.5)
+			TierShine.AddFx(band, "Sweep")
+		end
+	end
 	col.Chips.Rarity.Foil.Enabled = foil ~= nil
 	if foil then
 		col.Chips.Rarity.Foil.Color = foil
+	end
+	-- an event set's card: the event's chip next to its rarity (Build.EventBits)
+	local eventChip = col.Chips:FindFirstChild("Event")
+	if eventChip then
+		local event = album.Event and LiveEvents.Get(album.Event)
+		eventChip.Visible = event ~= nil
+		if event then
+			eventChip.Text = string.upper(event.Set or event.Name)
+		end
 	end
 	local numbered = rarity.Serial == true
 	col.Chips.Numbered.Visible = numbered
@@ -1322,6 +1550,10 @@ function BinderController:_fillPreview()
 	col.Copies.Value.Level.BackgroundColor3 = if level == "Gold" then GOLD else WHITE
 	col.Copies.Value.Level.Rainbow.Enabled = level == "Rainbow"
 	local levels = col.Levels
+	-- a One of One is the only copy there is: no copies or Gold / Rainbow levels to chase
+	local unique = rarity.Key == "oneofone"
+	col.Copies.Visible = not unique
+	levels.Visible = not unique
 	levels.Bar.Fill.Size = UDim2.fromScale(math.clamp(copies / rainbowAt, 0, 1), 1)
 	levels.Gold.Text = `Gold · {goldAt}`
 	levels.Rainbow.Text = if copies < rainbowAt then `Rainbow · {rainbowAt} ({rainbowAt - copies} more)` else `Rainbow · {rainbowAt}`
@@ -1339,6 +1571,20 @@ function BinderController:_fillPreview()
 	end
 	col.Earns.Value.Why.Visible = #why > 0
 	col.Earns.Value.Why.Text = `({rateText(rarity.Earn)} × {table.concat(why, " × ")})`
+	-- a card from the live event's set also earns its currency (LiveEvents Binder)
+	local live = earningEvent()
+	local card = Albums.Card(id)
+	local flakes = live and card and card.Album.Event == live.Id and live.Binder[card.Rarity.Key]
+	for _, n in { "EventGap", "EventIcon", "EventAmount" } do
+		local piece = col.Earns.Value:FindFirstChild(n)
+		if piece then
+			piece.Visible = flakes ~= nil and flakes ~= false
+		end
+	end
+	if flakes and col.Earns.Value:FindFirstChild("EventIcon") then
+		col.Earns.Value.EventIcon.Image = live.Currency.Icon
+		col.Earns.Value.EventAmount.Text = `{rateText(flakes)} an hour`
+	end
 
 	-- rolled: the day you first rolled it; a numbered copy asks the server for its history
 	local at = PlayerData.Inventory.CardDates[id].Get() or 0
@@ -1604,7 +1850,7 @@ function BinderController:_onBinder(packet)
 	if packet.Action == "Owners" then
 		if type(packet.Album) == "string" and type(packet.Owners) == "table" then
 			self._owners[packet.Album] = packet.Owners
-			if self.State == "Active" and self._tab == "Binder" and self._shownAlbum == packet.Album then
+			if self.State == "Active" and self._tab == "Binder" and (self._shownAlbum == packet.Album or string.find(self._shownAlbum or "", packet.Album .. ":", 1, true)) then
 				self:_fillPage()
 			end
 			if self._preview then
@@ -1655,7 +1901,16 @@ function BinderController:_onBinder(packet)
 		self._collecting = false
 		if packet.Ok then
 			Sounds.Play("Coins")
-			self:_toast(`+{fmt(packet.Coins or 0)} coins collected`)
+			local live = LiveEvents.Current()
+			local flakes = packet.Event or 0
+			local parts = {}
+			if (packet.Coins or 0) > 0 then
+				table.insert(parts, `+{fmt(packet.Coins)} coins`)
+			end
+			if flakes > 0 and live then
+				table.insert(parts, `+{fmt(flakes)} {if flakes == 1 then live.Currency.Name else live.Currency.Plural}`)
+			end
+			self:_toast(`{table.concat(parts, " and ")} collected`)
 			Juice.Pop(self._frame.Collect)
 		else
 			Sounds.Play("Wrong")
@@ -2003,6 +2258,7 @@ function BinderController:Prewarm()
 	self._group = self._group or self:_defaultGroup()
 	self._album = 1
 	self:_showTab("Binder", "Group")
+	self:_allGrid():Warm() -- (All cards' tiles made now: its first open only fills them)
 	for _ = 1, 2 do
 		RunService.RenderStepped:Wait()
 	end

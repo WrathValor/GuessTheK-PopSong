@@ -1565,7 +1565,7 @@ function Shop:Initialize(interface)
 	local rolls = scroll:FindFirstChild("Rolls")
 	for cardName, id in ROLL_CARDS do
 		local face = rolls and rolls:FindFirstChild(cardName)
-		for i = 1, 3 do
+		for i = 1, 5 do -- (×1 ×5 ×12 ×25 ×50, like _fillRolls)
 			local tile = face and face:FindFirstChild("Bundle" .. i)
 			if tile then
 				j:Add(tile.Buy.Activated:Connect(function()

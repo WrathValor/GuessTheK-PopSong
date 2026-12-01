@@ -344,10 +344,242 @@ function Build.Build(frames: Instance)
 	local body = new("Frame", { Name = "Body", Position = UDim2.fromOffset(0, 67), Size = UDim2.new(1, 0, 1, -67), BackgroundTransparency = 1 }, panel)
 	buildPlay(body)
 	buildResult(body)
+	Build.Advent(body)
 
 	root.Parent = frames
 	require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons).Apply(root)
 	return root
+end
+
+-- [[ Christmas dressing (design: "make it obvious it's Christmas themed") ]]
+-- Shown only while State.Advent is on (the controller toggles them):
+--   Body.AdventCard  a red present with a gold bow + snow on its lid: "ADVENT DOOR 4",
+--                    "+30 Snowflakes" and OPEN; the whole card opens the calendar
+--   Panel.Header.Snow   snow piled along the header's top edge
+--   Panel.Lights        a string of fairy lights hanging off the header rule
+--   Body.Play.Mystery.Flakes   faint snowflakes on the mystery card
+local TREE_ICON = "rbxassetid://80478991714480" -- the event's tree (LiveEvents Icon)
+local FLAKE_ICON = "rbxassetid://76169455721527" -- Snowflakes (LiveEvents Currency.Icon)
+local XMAS_RED = C("FF6B6B")
+local BULBS = { C("FF5A4E"), C("FFE07A"), C("A7E9B8"), C("9ED8F5"), C("FF9EC4") }
+
+-- a row of white circles along the top of `parent` (half of each above its edge)
+local function snowCap(parent: Instance, name: string, width: number, z: number)
+	local cap = new("Frame", { Name = name, Size = UDim2.new(1, 0, 0, 12), BackgroundTransparency = 1, ZIndex = z }, parent)
+	local rng = Random.new(7)
+	local x = -6
+	local i = 0
+	while x < width - 14 do
+		i += 1
+		local d = math.min(rng:NextInteger(16, 26), width - x)
+		local blob = new("Frame", { Name = "Snow" .. i, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x + d / 2, rng:NextInteger(-2, 3)), Size = UDim2.fromOffset(d, d), BackgroundColor3 = WHITE, ZIndex = z }, cap)
+		corner(blob, UDim.new(0.5, 0))
+		x += d * 0.7
+	end
+	-- a flat base so the blobs read as one drift
+	local base = new("Frame", { Name = "Base", Size = UDim2.new(1, 0, 0, 6), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = z }, cap)
+	return cap
+end
+
+function Build.AdventCard(body: Instance)
+	local W, H = 340, 70
+	local cardFace = card(body, "AdventCard", UDim2.fromOffset(24, 474), UDim2.fromOffset(W, H), XMAS_RED, 14, 4, 3, "TextButton")
+	cardFace.ZIndex = 2
+	cardFace.Visible = false
+	body.AdventCardShadow.Visible = false
+	-- the present's ribbon (under the door tile) + snow on the lid
+	local ribbon = new("Frame", { Name = "Ribbon", Position = UDim2.fromOffset(38, 0), Size = UDim2.new(0, 14, 1, 0), BackgroundColor3 = YELLOW, BorderSizePixel = 0, ZIndex = 2 }, cardFace)
+	stroke(ribbon, 2)
+	local lid = snowCap(cardFace, "Snow", W, 3)
+	lid.Position = UDim2.fromOffset(0, -2)
+	-- the door tile
+	local tile = new("Frame", { Name = "Door", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(45, H / 2 + 3), Size = UDim2.fromOffset(50, 50), Rotation = -5, BackgroundColor3 = CREAM, ZIndex = 4 }, cardFace)
+	corner(tile, 10)
+	stroke(tile, 3)
+	text(tile, "Top", { Position = UDim2.fromOffset(0, 4), Size = UDim2.new(1, 0, 0, 12), FontFace = HEAD, TextSize = 9, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, Text = "DOOR", ZIndex = 5 })
+	text(tile, "Num", { Position = UDim2.fromOffset(0, 14), Size = UDim2.new(1, 0, 0, 30), FontFace = HEAD, TextSize = 26, TextXAlignment = Enum.TextXAlignment.Center, Text = "4", ZIndex = 5 })
+	-- the bow on top of the tile
+	local bow = new("Frame", { Name = "Bow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(45, 6), Size = UDim2.fromOffset(40, 20), BackgroundTransparency = 1, ZIndex = 6 }, cardFace)
+	for k, side in { -1, 1 } do
+		local loop = new("Frame", { Name = "Loop" .. k, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, side * 10, 0.5, 0), Size = UDim2.fromOffset(20, 14), Rotation = side * 22, BackgroundColor3 = YELLOW, ZIndex = 6 }, bow)
+		corner(loop, 6)
+		stroke(loop, 2)
+	end
+	local knot = new("Frame", { Name = "Knot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(11, 11), BackgroundColor3 = YELLOW, ZIndex = 7 }, bow)
+	corner(knot, 4)
+	stroke(knot, 2)
+	-- words
+	text(cardFace, "Title", { Position = UDim2.fromOffset(82, 12), Size = UDim2.fromOffset(150, 22), FontFace = HEAD, TextSize = 16, TextColor3 = WHITE, Text = "ADVENT DOOR", ZIndex = 4 })
+	local prize = new("Frame", { Name = "Prize", Position = UDim2.fromOffset(82, 37), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = CREAM, ZIndex = 4 }, cardFace)
+	corner(prize, 11)
+	stroke(prize, 2)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 9) }, prize)
+	rowLayout(prize, 4)
+	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Image = FLAKE_ICON, ZIndex = 5 }, prize)
+	text(prize, "Amount", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), TextSize = 13, TextTruncate = Enum.TextTruncate.None, Text = "+30 Snowflakes", ZIndex = 5 })
+	local open = card(cardFace, "Open", UDim2.new(1, -96, 0.5, -19), UDim2.fromOffset(84, 38), YELLOW, 11, 3, 3, "TextButton")
+	open.Text = "OPEN"
+	open.FontFace = HEAD
+	open.TextSize = 15
+	open.TextColor3 = INK
+	open.ZIndex = 5
+	cardFace.OpenShadow.ZIndex = 4
+	return cardFace
+end
+
+function Build.Festive(panel: Instance)
+	for _, name in { "Lights" } do
+		local old = panel:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	local header = panel.Header
+	local oldSnow = header:FindFirstChild("Snow")
+	if oldSnow then
+		oldSnow:Destroy()
+	end
+	local cap = snowCap(header, "Snow", 1040, 4)
+	cap.Visible = false
+	-- fairy lights off the header rule
+	local lights = new("Frame", { Name = "Lights", Position = UDim2.fromOffset(0, 64), Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, Visible = false, ZIndex = 8 }, panel)
+	local n = 0
+	for x = 30, 1010, 46 do
+		n += 1
+		local sag = if n % 2 == 0 then 3 else 0
+		new("Frame", { Name = "Cap" .. n, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, 2 + sag), Size = UDim2.fromOffset(6, 4), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 8 }, lights)
+		local bulb = new("Frame", { Name = "Bulb" .. n, AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(x, 5 + sag), Size = UDim2.fromOffset(10, 13), BackgroundColor3 = BULBS[(n - 1) % #BULBS + 1], ZIndex = 8 }, lights)
+		corner(bulb, UDim.new(0.5, 0))
+		stroke(bulb, 2)
+	end
+	-- faint flakes on the mystery card
+	local mystery = panel.Body.Play.Mystery
+	local oldFlakes = mystery:FindFirstChild("Flakes")
+	if oldFlakes then
+		oldFlakes:Destroy()
+	end
+	local flakes = new("Frame", { Name = "Flakes", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false }, mystery)
+	for i, spot in { { 60, 70, 22 }, { 120, 190, 14 }, { 330, 60, 18 }, { 250, 150, 12 }, { 370, 140, 26 }, { 90, 130, 12 }, { 300, 205, 14 } } do
+		text(flakes, "Flake" .. i, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(spot[1], spot[2]), Size = UDim2.fromOffset(spot[3] + 6, spot[3] + 6), TextSize = spot[3], TextColor3 = WHITE, TextTransparency = 0.55, TextXAlignment = Enum.TextXAlignment.Center, Text = "❄" })
+	end
+	return lights
+end
+
+-- [[ Advent (design board 86 "XmasAdvent") ]]
+-- During an event with an Advent calendar (LiveEvents Advent), the booth's song each day is a
+-- winter song and solving it opens that day's door. Body.AdventStrip sits at the bottom left
+-- of both views ("DOOR 4 · +30 Snowflakes" + CALENDAR); Body.Advent is the calendar itself,
+-- drawn over the body: 25 doors in rows of 7, Door25 a wide Christmas Day door. Hidden unless
+-- the State packet has Advent. Run on its own on an existing frame:
+--   B.Advent(game.StarterGui.Interface.Frames.DailySong.Panel.Body)
+Build.ADVENT_DOORS = 25
+local PINKISH = C("FFE4EF")
+local ICE = C("DFF3FF")
+local FADED = C("9A93A8")
+
+function Build.Advent(body: Instance)
+	for _, name in { "AdventStrip", "AdventStripShadow", "AdventCard", "AdventCardShadow", "Advent" } do
+		local old = body:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	Build.AdventCard(body)
+	Build.Festive(body.Parent)
+
+	-- the calendar view
+	local view = new("Frame", { Name = "Advent", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, BorderSizePixel = 0, ZIndex = 5, Visible = false }, body)
+	new("ImageLabel", { Name = "Tree", Position = UDim2.fromOffset(20, 28), Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1, Image = TREE_ICON, ScaleType = Enum.ScaleType.Fit, ZIndex = 6 }, view)
+	text(view, "Title", { Position = UDim2.fromOffset(66, 34), Size = UDim2.fromOffset(380, 30), FontFace = HEAD, TextSize = 22, Text = "YOUR ADVENT CALENDAR", ZIndex = 6 })
+	local chips = new("Frame", { Name = "Chips", Position = UDim2.fromOffset(420, 34), Size = UDim2.fromOffset(440, 30), BackgroundTransparency = 1, ZIndex = 6 }, view)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, chips)
+	local so = chip(chips, "SoFar", "3 of 4 so far", ICE)
+	so.LayoutOrder = 1
+	so.ZIndex = 6
+	local nx = chip(chips, "Next", "Next door in 6h 12m", INK)
+	nx.LayoutOrder = 2
+	nx.TextColor3 = YELLOW
+	nx.ZIndex = 6
+	local back = button(view, "Back", UDim2.fromOffset(1040 - 24 - 120, 30), UDim2.fromOffset(120, 38), WHITE, "BACK", HEAD, 15)
+	back.ZIndex = 6
+	view.BackShadow.ZIndex = 6
+
+	local cols, gap, h = 7, 12, 84
+	local cw = math.floor((1040 - 48 - gap * (cols - 1)) / cols)
+	local top = 84 -- (below the fairy lights)
+	local doors = new("Frame", { Name = "Doors", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 6 }, view)
+	for i = 1, Build.ADVENT_DOORS do
+		local col, row = (i - 1) % cols, math.floor((i - 1) / cols)
+		local pos = UDim2.fromOffset(24 + col * (cw + gap), top + row * (h + gap))
+		local size = UDim2.fromOffset(cw, h)
+		if i == Build.ADVENT_DOORS then
+			size = UDim2.fromOffset(cw * 4 + gap * 3, h)
+		end
+		local d = card(doors, "Door" .. i, pos, size, CREAM, 12, 3, 3)
+		d.ZIndex = 7
+		doors["Door" .. i .. "Shadow"].ZIndex = 6
+		-- (the shut look's dashed inner line: a faint inset)
+		local inset = new("Frame", { Name = "Inset", Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -10), BackgroundTransparency = 1, ZIndex = 7 }, d)
+		corner(inset, 8)
+		stroke(inset, 2, C("E0D6C2"))
+		-- a gold bow on the corner: the door is a present until it's opened
+		local bow = new("Frame", { Name = "Bow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -16, 0, 4), Size = UDim2.fromOffset(30, 16), BackgroundTransparency = 1, ZIndex = 9 }, d)
+		for k, side in { -1, 1 } do
+			local loop = new("Frame", { Name = "Loop" .. k, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, side * 8, 0.5, 0), Size = UDim2.fromOffset(15, 11), Rotation = side * 22, BackgroundColor3 = RED, ZIndex = 9 }, bow)
+			corner(loop, 5)
+			stroke(loop, 2)
+		end
+		local knot = new("Frame", { Name = "Knot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(9, 9), BackgroundColor3 = RED, ZIndex = 10 }, bow)
+		corner(knot, 3)
+		stroke(knot, 2)
+		local isLast = i == Build.ADVENT_DOORS
+		text(d, "Num", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, if isLast then 18 else 16),
+			Size = UDim2.new(1, -8, 0, 26),
+			FontFace = HEAD,
+			TextSize = if isLast then 20 else 26,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Text = if isLast then "25 · CHRISTMAS DAY" else tostring(i),
+			ZIndex = 8,
+		})
+		text(d, "Label", {
+			AnchorPoint = Vector2.new(0.5, 0),
+			Position = UDim2.new(0.5, 0, 0, 48),
+			Size = UDim2.new(1, -8, 0, 18),
+			FontFace = BODY,
+			TextSize = 13,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			Text = "",
+			ZIndex = 8,
+		})
+	end
+
+	-- legend + the prize line
+	local legendY = top + 4 * (h + gap) + 8
+	local legend = new("Frame", { Name = "Legend", Position = UDim2.fromOffset(24, legendY), Size = UDim2.fromOffset(992, 22), BackgroundTransparency = 1, ZIndex = 6 }, view)
+	rowLayout(legend, 18)
+	for n, entry in { { "Guessed", MINT, INK }, { "Missed (the rest still count)", SAND, LINE }, { "Bonus days", PINKISH, INK } } do
+		local item = new("Frame", { Name = "Key" .. n, LayoutOrder = n, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), BackgroundTransparency = 1, ZIndex = 6 }, legend)
+		rowLayout(item, 6)
+		local sw = new("Frame", { Name = "Swatch", LayoutOrder = 1, Size = UDim2.fromOffset(14, 14), BackgroundColor3 = entry[2], ZIndex = 6 }, item)
+		corner(sw, 4)
+		stroke(sw, 2, entry[3])
+		text(item, "Text", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextTruncate = Enum.TextTruncate.None, Text = entry[1], ZIndex = 6 })
+	end
+	text(view, "Note", {
+		Position = UDim2.fromOffset(24, legendY + 32),
+		Size = UDim2.fromOffset(992, 40),
+		FontFace = BODY_BOLD,
+		TextSize = 14,
+		TextColor3 = MUTED,
+		TextWrapped = true,
+		TextTruncate = Enum.TextTruncate.None,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Text = "Guess the booth's winter song each day to open its door. Christmas Day's door holds the big prize.",
+		ZIndex = 6,
+	})
+	return view
 end
 
 return Build

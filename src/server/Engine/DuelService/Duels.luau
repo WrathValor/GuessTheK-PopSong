@@ -17,6 +17,8 @@ local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local Levels = require(ReplicatedStorage.Modules.Levels)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Server
 local Analytics = require(script.Parent.Parent.Analytics)
+local EventService = require(script.Parent.Parent.EventService)
+local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 local Scoring = require(script.Parent.Scoring)
 
 --| Variables
@@ -221,6 +223,10 @@ function Duels.new(stage, playerA: Player?, playerB: Player?, solo: boolean?, pa
 	-- ghost rival (SetGhost): a solo game underneath (one player on an open stage) that plays
 	-- as a duel against a recorded game. Practice() is solo without one.
 	self.Ghost = nil :: any
+	-- the Christmas event's winter round (LiveEvents Winter.Round): which round it is (nil = none)
+	-- and what the first right answer gets. Picked in Start once the game's shape is known.
+	self.WinterRound = nil :: number?
+	self.WinterFlakes = 0
 
 	stage.Model:SetAttribute("Round", 0)
 	return self
@@ -311,6 +317,8 @@ function Duels:Start()
 			Analytics.Event(me, "SoloStarted", 1, self.Theme, if self.Boost then "On" else "Off")
 			Analytics.Funnel(me, "Solo", self.Sessions[me] or Analytics.SoloSession(me), "Started")
 		end
+
+		self:_pickWinterRound()
 
 		-- Open: solo practice on a stage a rival can still step onto (the STAGE OPEN chip)
 		self:_fire({ Message = "Start", Mode = self.Mode, Open = if self.Solo and self.Stage.OpenSolo then true else nil })
@@ -529,9 +537,27 @@ end
 
 -- [[ Rounds ]]
 
--- the final round counts FINAL_ROUND_MULTIPLIER times over (not in the tutorial)
+-- The winter round (LiveEvents Winter.Round): a real duel (1v1 or a ghost: not practice, a Party
+-- Stage or the tutorial) during an event with it, once the library has its MinSongs winter
+-- songs. Never the first round or the final ENCORE.
+function Duels:_pickWinterRound()
+	self.WinterRound = nil
+	local event = LiveEvents.Current()
+	local spec = event and event.Winter and event.Winter.Round
+	if not spec or self.Party or self.Tutorial or self:Practice() or self.Mode ~= "Song" or self.RoundCount < 3 then
+		return
+	end
+	if #SongLibrary.Winter() < (spec.MinSongs or 4) then
+		return
+	end
+	self.WinterRound = math.random(2, self.RoundCount - 1)
+	self.WinterFlakes = spec.Snowflakes or 0
+end
+
+-- the final round counts FINAL_ROUND_MULTIPLIER times over (not in the tutorial); the winter
+-- round counts double
 function Duels:_multiplier(round: number): number
-	return Scoring.RoundMultiplier(round, self.RoundCount, self.Tutorial)
+	return Scoring.RoundMultiplier(round, self.RoundCount, self.Tutorial) * (if round == self.WinterRound then 2 else 1)
 end
 
 -- what each tier pays this round (+) and what a wrong answer on it costs (as a positive number)
@@ -544,7 +570,7 @@ function Duels:_playRound(round: number)
 	-- the final ENCORE round gets its own moment first: every client shows the neon sign with
 	-- what's at stake for them (scores + the most this round can pay), then the round starts
 	local mult = self:_multiplier(round)
-	if mult > 1 then
+	if Scoring.RoundMultiplier(round, self.RoundCount, self.Tutorial) > 1 then
 		local scores = {}
 		for p, s in self.Scores do
 			scores[key(p)] = s
@@ -564,6 +590,13 @@ function Duels:_playRound(round: number)
 		-- the scores going into the ENCORE, so a comeback can be spotted (StreetScreens)
 		self.EncoreScores = table.clone(self.Scores)
 		task.wait(DuelConstants.ENCORE_INTRO)
+		if not self._running then
+			return
+		end
+	elseif round == self.WinterRound then
+		-- the event's winter round gets a shorter moment of its own (the WINTER ROUND sign)
+		self:_fire({ Message = "Winter", Snowflakes = self.WinterFlakes })
+		task.wait(DuelConstants.WINTER_INTRO)
 		if not self._running then
 			return
 		end
@@ -668,6 +701,7 @@ function Duels:_playRound(round: number)
 			First = state.FirstCorrect == GHOST,
 		}
 	end
+	local flakes = self:_winterRewards(round, song, picks, state.FirstCorrect)
 	table.insert(self.Rounds, { Song = song, Picks = picks, Owners = owners, Multiplier = self:_multiplier(round) })
 	self:_logRound(round, song, picks, owners)
 	self:_recordMastery(song, picks)
@@ -696,6 +730,8 @@ function Duels:_playRound(round: number)
 		Next = if round < self.RoundCount then self:_revealTime(round) else 0,
 		Tutorial = self.Tutorial or nil,
 		Multiplier = self:_multiplier(round),
+		Winter = if round == self.WinterRound then true else nil,
+		WinterFlakes = flakes, -- userId → Snowflakes the winter round paid them
 	})
 	task.wait(self:_revealTime(round))
 	self.Current = nil
@@ -709,9 +745,21 @@ function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
 		self.Used[id] = true -- every picker skips used songs
 	end
 	local song
+	local winter = round == self.WinterRound
+	local winterPool = nil
+	if winter then
+		-- the winter round: a winter song (the ghost answers it like a swapped-in song)
+		winterPool = {}
+		for _, s in SongLibrary.Winter() do
+			if not self.Used[s.Id] then
+				table.insert(winterPool, s)
+			end
+		end
+		song = SongLibrary.Pick(winterPool)
+	end
 	-- a ghost replays its recording's songs in order (a swapped-out clip takes any song)
 	local ghostRound = self.Ghost and self.Ghost.Record.R[round]
-	if ghostRound and not swapped then
+	if ghostRound and not swapped and not song then
 		local s = SongLibrary.GetById(ghostRound.Id)
 		if s and not self.Used[s.Id] then
 			song = s
@@ -786,7 +834,8 @@ function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
 
 	local options = { song }
 	-- a themed solo game keeps its options in the theme ("Pack" answers use the whole library)
-	local within = if self:Practice() and self.Theme ~= Themes.DEFAULT and self.Theme ~= Themes.PACK
+	local within = if winter then SongLibrary.Winter()
+		elseif self:Practice() and self.Theme ~= Themes.DEFAULT and self.Theme ~= Themes.PACK
 		then Themes.SongsFor(self.Theme)
 		else partyPool
 	-- the ghost's recorded wrong pick has to be one of the options it can pick
@@ -853,6 +902,8 @@ function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
 		Options = publicOptions,
 		Cap = self.Cap,
 		OwnedTag = ownedTag,
+		-- the winter round: the client shows its banner (double points, Snowflakes for first)
+		Winter = if winter then { Snowflakes = self.WinterFlakes } else nil,
 		Theme = if self:Practice() and self.Theme ~= Themes.DEFAULT and self.Theme ~= Themes.PACK
 			then Themes.Get(self.Theme).Name
 			else nil,
@@ -913,6 +964,42 @@ end
 -- [[ Analytics: one RoundResult per player, plus funnel steps ]]
 
 local FUNNEL_ROUNDS = { Duel = { [1] = "Round1", [4] = "Round4", [7] = "Round7" }, Solo = { [1] = "Round1", [7] = "Round7" } }
+
+-- [[ Winter songs: the Christmas event's guessing missions + the winter round's Snowflakes ]]
+
+-- Counts every right answer on a winter song (any game: duels, practice, Party Stages) for the
+-- event's missions (WinterCorrect, WinterTop on the first clip), and pays the winter round's
+-- Snowflakes to whoever got it right first (WinterRounds). Returns userId → Snowflakes paid.
+function Duels:_winterRewards(round: number, song, picks: { [Player]: Pick }, first: any): { [string]: number }?
+	local event = LiveEvents.Current()
+	if not event or type(song) ~= "table" or not song.Winter then
+		return nil
+	end
+	local paid = nil
+	for p, pick in picks do
+		if typeof(p) ~= "Instance" or not p:IsA("Player") or not p.Parent or not pick.Correct then
+			continue
+		end
+		local stats = { WinterCorrect = 1, WinterTop = if pick.Tier == 1 then 1 else nil }
+		if round == self.WinterRound and first == p then
+			stats.WinterRounds = 1
+			local data = PlayerData.Get(p)
+			if data and self.WinterFlakes > 0 then
+				EventService.Settle(p)
+				if data.Events.Id.Get() == event.Id then
+					PlayerData.Batch(p, function()
+						data.Events.Currency.Increment(self.WinterFlakes)
+					end)
+					paid = paid or {}
+					paid[key(p)] = self.WinterFlakes
+					Analytics.Economy(p, "Source", "EventCurrency", self.WinterFlakes, data.Events.Currency.Get(), "WinterRound", "WinterRound")
+				end
+			end
+		end
+		task.spawn(EventService.Record, p, stats)
+	end
+	return paid
+end
 
 -- [[ Mastery: every Song-mode round counts towards knowing that song (Modules/Library/Mastery) ]]
 

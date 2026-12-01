@@ -48,8 +48,8 @@
 --                        bought with Robux, Currencies.GenPacks; no Gen = the Full Shuffle)
 --                      { Action = "Open", Kind = "Event" } (an unopened pack of the live event,
 --                        Currencies.EventPacks: PACK_SIZE - 1 cards from every group, then one
---                        from the event's set, Pack.CardMin or rarer: Christmas Stage '26 for the
---                        Winter Special. Engine/EventService, Constants/LiveEvents)
+--                        from the event's set, Pack.CardMin or rarer: Christmas '26 for the
+--                        Christmas '26. Engine/EventService, Constants/LiveEvents)
 --                      { Action = "Star", Group } → { Message = "Starred", Ok, Text?, Favourites }
 --                      { Action = "First", Group = artist }
 -- Reply:               { Message = "Opened", Ok, Text?, Kind, Group?, Gen?, How, Packs, Size, Short?,

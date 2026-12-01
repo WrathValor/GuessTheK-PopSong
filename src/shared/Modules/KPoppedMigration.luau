@@ -3,10 +3,8 @@
 -- so nobody loses value and they start collecting photocards with a head start (design doc,
 -- "Migration for existing players"; board "1 · Welcome to K-POPPED!").
 --
--- NOT WIRED IN YET. This is a release gate: Scribe steps can never be edited once shipped, so
--- the numbers below get checked against real saves first (model a few options, test on copies
--- of real saves in Studio). At release it becomes the next DataMigrations step:
---     Migrations[4] = require(script.Parent.KPoppedMigration).Step
+-- Wired in as DataMigrations step [4] (K-POPPED! launch, 2 Dec 2026). Scribe steps can never be
+-- edited once shipped: from here on, change nothing below that affects what Step gives.
 --
 -- What it does, once per profile (also marked Rewards.Claimed KEY, so it can't run twice):
 --   • every owned song → COINS_PER_SONG, plus COINS_PER_COPY for each copy past the first

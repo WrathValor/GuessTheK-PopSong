@@ -12,6 +12,24 @@ return {
 	PackArt = "rbxassetid://110378417378631", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Snowy Wish",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2010,
+			MusicId = "rbxassetid://93560978319143",
+			PlaybackSpeed = 0.64,
+			TimePosition = 1,
+			ChorusPosition = 26.2,
+		},
+		{
+			Name = "Dear Santa", -- Girls' Generation-TTS (TaeTiSeo)
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2015,
+			MusicId = "rbxassetid://89152139319475",
+			PlaybackSpeed = 0.58,
+			TimePosition = 1,
+			ChorusPosition = 55.6,
+		},
+		{
 			Name = "Gee",
 			Year = 2009,
 			MusicId = "rbxassetid://105275162115918",
@@ -83,7 +101,7 @@ return {
 		{
 			Name = "Into the New World",
 			Year = 2007,
-			MusicId = "rbxassetid://94299993741177",
+			MusicId = "rbxassetid://140070111008295",
 			PlaybackSpeed = 0.87,
 			TimePosition = 25,
 			ChorusPosition = 89,
@@ -104,7 +122,7 @@ return {
 			Id = "snsd-forever-1",
 			Name = "FOREVER 1",
 			Year = 2022,
-			Colour = "FFC2DA",
+			Colour = "F9B4E1",
 			Cover = "rbxassetid://134000960868783",
 			Songs = { "FOREVER 1" },
 			Members = { "TAEYEON", "SUNNY", "TIFFANY", "HYOYEON", "YURI", "SOOYOUNG", "YOONA", "SEOHYUN" },
@@ -123,9 +141,9 @@ return {
 			Id = "girlsgeneration-lion-heart",
 			Name = "Lion Heart",
 			Year = 2015,
-			Colour = "F9B3C8",
+			Colour = "F6DCB7",
 			Cover = "rbxassetid://101107669787514",
-			Songs = {},
+			Songs = { "Lion Heart" },
 			Members = { "HYOYEON", "SEOHYUN", "SOOYOUNG", "SUNNY", "TAEYEON", "TIFFANY", "YOONA", "YURI" },
 			Art = {
 				["HYOYEON"] = "rbxassetid://134070849896305",

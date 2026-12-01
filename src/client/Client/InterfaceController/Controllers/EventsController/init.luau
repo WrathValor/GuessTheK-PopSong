@@ -1,10 +1,10 @@
 --| EventsController ("Events")
--- The Events screen (design boards "79a · Events · Winter Special missions", "79b · … shop",
+-- The Events screen (design boards "79a · Events · Christmas '26 missions", "79b · … shop",
 -- built by ./Build): the live in-game event (Constants/LiveEvents, Engine/EventService).
 --   • the list on the left: the live event, the next one ("soon"), and Fan Club (opens Quests)
 --   • Missions: today's (reset at midnight UTC) and the whole event's, each with its progress,
 --     reward and Claim / Go / Done. Go opens where you do it (a duel, Packs, the Binder, the shop tab)
---   • Shop: what the event currency buys; the pack card also opens the packs you have
+--   • Shop: what the event currency buys; Winter packs are opened from the Packs screen
 --     (straight into the Packs page's reveal)
 -- Everything repaints from your data (PlayerData.Events) as it changes.
 -- The HUD's event button opens it while an event is live (HUDController._bindEvent).
@@ -12,6 +12,7 @@
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local MarketplaceService = game:GetService("MarketplaceService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -21,6 +22,13 @@ local Promise = require(ReplicatedStorage.Packages.promise)
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
+local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
+local Albums = require(ReplicatedStorage.Modules.Library.Albums)
+local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
+local Prices = require(ReplicatedStorage.Modules.Prices)
+local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
+local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
+local CosmeticView = require(ReplicatedStorage.Modules.UI.CosmeticView)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local FrameTransition = require(ReplicatedStorage.Modules.UI.Animations.FrameTransition)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -70,6 +78,25 @@ local function day(t: number): string
 end
 
 -- reads a saved value, nil-safe (the mirror can be missing a key until it's first written)
+-- a rarity's card colour, for the odds rows' dots (AlbumsController's STYLE; foils from CardDecor)
+local RARITY_COLOUR = { selca = C("FFD2E5"), store = C("A7E9B8"), polaroid = C("FBF7F0") }
+
+local function pct(p: number): string
+	if p <= 0 then
+		return "-"
+	end
+	local s = string.format("%.2f", p * 100)
+	s = s:gsub("0+$", ""):gsub("%.$", "")
+	return s .. "%"
+end
+
+-- the Luck you pull with: the upgrade, plus a running potion
+local function currentLuck(): any
+	local ends = LOCAL_PLAYER:GetAttribute("BoostLuck")
+	local potion = type(ends) == "number" and ends > workspace:GetServerTimeNow()
+	return Albums.Luck(Upgrades.Luck(Upgrades.Levels(PlayerData)), potion)
+end
+
 local function read(fn: () -> any, default: any): any
 	local ok, value = pcall(fn)
 	if ok and value ~= nil then
@@ -105,6 +132,9 @@ local function state(event)
 		return out
 	end
 	return {
+		Cards = read(function()
+			return PlayerData.Inventory.Cards.Get()
+		end, {}), -- (an All mission counts the set's people you own: LiveEvents.Progress)
 		Daily = map(ev.Daily, today),
 		Total = map(ev.Total, true),
 		DailyClaimed = set(ev.DailyClaimed, today),
@@ -134,21 +164,15 @@ function Events.new()
 	return (self :: any) :: UITypes.Controller
 end
 
-function Events:_toast(message: string)
-	local toast = self._frame.Toast
-	toast.Text = message
-	toast.Visible = true
-	local token = (toast:GetAttribute("Token") or 0) + 1
-	toast:SetAttribute("Token", token)
-	task.delay(2.2, function()
-		if toast:GetAttribute("Token") == token then
-			toast.Visible = false
-		end
-	end)
+-- through the game's one notification stack (Modules/UI/Notify)
+-- (Silent after a claim/buy: GiftClaim / MarketBuy already played)
+function Events:_toast(message: string, kind: Notify.Kind?, silent: boolean?)
+	Notify.Toast(message, { Kind = kind, Silent = silent })
 end
 
 function Events:_show(tab: string)
 	self._tab = tab
+	self:_hideOdds()
 	local panel = self._frame.Panel
 	panel.Missions.Visible = tab == "Missions"
 	panel.Shop.Visible = tab == "Shop"
@@ -160,11 +184,153 @@ function Events:_show(tab: string)
 	end
 end
 
+-- [[ The pack's odds ]]
+
+-- cards 1-4 roll like any gen pack; the last is the set's card, at Pack.CardMin or better
+function Events:_showOdds(link: GuiObject)
+	local event = live()
+	local pop = self._frame.OddsPop
+	if not event then
+		return
+	end
+	local size = AlbumConstants.PACK_SIZE
+	local luck = currentLuck() -- (the odds you pull with, potion included)
+	local each = Albums.LastOdds(1, nil, nil, nil, luck)
+	local last = Albums.LastOdds(1, nil, event.Pack.CardMin, nil, luck)
+	pop.Title.Text = event.Pack.Name
+	pop.Header.Each.Text = `CARDS 1-{size - 1}`
+	pop.Header.Last.Text = string.upper(event.Set or event.Name)
+	for i, entry in Albums.RarityOdds(nil, nil, luck) do
+		local r = pop:FindFirstChild("Row" .. i)
+		if r then
+			local key = entry.Rarity.Key
+			r.Label.Text = entry.Rarity.Name
+			r.Each.Text = pct(each[key] or 0)
+			r.Last.Text = pct(last[key] or 0)
+			local foil = CardDecor.FOILS[key]
+			r.Dot.BackgroundColor3 = if foil then WHITE else (RARITY_COLOUR[key] or WHITE)
+			r.Dot.Foil.Enabled = foil ~= nil
+			if foil then
+				r.Dot.Foil.Color = foil
+			end
+		end
+	end
+	local min = Albums.Rarity(event.Pack.CardMin)
+	pop.Note.Text = `{size} cards: {size - 1} from every group, then 1 {event.Set or event.Name} card, {if min then min.Name else "Selca"} or better. These cards only come from this pack.`
+	self:_place(pop, link)
+end
+
+-- what the pack gives: the chance of a set card, who can be on it (people with card art), then
+-- the chance of any other card
+function Events:_showContents(link: GuiObject)
+	local event = live()
+	if not event then
+		return
+	end
+	local pop = self._frame.ContentsPop
+	local list = pop.List
+	local size = AlbumConstants.PACK_SIZE
+	local setName = event.Set or event.Name
+	list.Title.Text = event.Pack.Name
+	list.Event.Label.Text = `{setName} card`
+	list.Event.Chance.Text = pct(1 / size)
+	local names = {}
+	for _, album in Albums.EventAlbums(event.Id) do
+		for _, member in album.Members do
+			if (member.Art or "") ~= "" then
+				table.insert(names, member.Name)
+			end
+		end
+	end
+	table.sort(names, function(a, b)
+		return string.lower(a) < string.lower(b)
+	end)
+	list.Names.Text = table.concat(names, " · ")
+	list.Other.Label.Text = "Any other card"
+	list.Other.Chance.Text = pct((size - 1) / size)
+	local min = Albums.Rarity(event.Pack.CardMin)
+	list.Note.Text = `Every pack has {size} cards: 1 {setName} card ({if min then min.Name else "Selca"} or better), then {size - 1} from every group.`
+	self:_place(pop, link)
+end
+
+-- shows a pop-up beside its link, kept on the canvas (one at a time)
+function Events:_place(pop: GuiObject, link: GuiObject)
+	self:_hideOdds()
+	local root = self._frame
+	local scale = root.AbsoluteSize.X / 1280
+	if scale <= 0 then
+		return
+	end
+	pop.Visible = true
+	local at = (link.AbsolutePosition - root.AbsolutePosition) / scale
+	local w, h = pop.AbsoluteSize.X / scale, pop.AbsoluteSize.Y / scale
+	local x = math.clamp(at.X + link.AbsoluteSize.X / scale + 12, 16, 1280 - w - 16)
+	pop.Position = UDim2.fromOffset(x, math.clamp(at.Y - 40, 16, 720 - h - 16))
+	self._oddsLink = link
+end
+
+-- hides the pop-ups (only if `link` is the one showing, when given)
+function Events:_hideOdds(link: GuiObject?)
+	if link == nil or self._oddsLink == link then
+		self._frame.OddsPop.Visible = false
+		self._frame.ContentsPop.Visible = false
+		self._oddsLink = nil
+	end
+end
+
 -- [[ Header, list + banner ]]
+
+-- live vs upcoming: which parts show (the tabs, pages and balances only while it's live)
+function Events:_mode(isLive: boolean)
+	local f = self._frame
+	local panel = f.Panel
+	panel.Tabs.Visible = isLive
+	panel.Upcoming.Visible = not isLive
+	if not isLive then
+		panel.Missions.Visible = false
+		panel.Shop.Visible = false
+		self:_hideOdds()
+	else
+		self:_show(self._tab or "Missions")
+	end
+	f.Header.Balance.Visible = isLive
+	panel.Banner.Chips.Balance.Visible = isLive
+	f.List.Live.Chip.BackgroundColor3 = if isLive then MINT else C("FFE07A")
+end
+
+-- no event live: the next one, as a preview (the Events button always shows: HUDController)
+function Events:_paintUpcoming(nextEv)
+	local f = self._frame
+	local now = workspace:GetServerTimeNow()
+	self:_mode(false)
+	local banner = f.Panel.Banner
+	local up = f.Panel.Upcoming.Body
+	local list = f.List
+	if nextEv then
+		banner.Title.Text = nextEv.Name
+		banner.Blurb.Text = nextEv.Blurb
+		banner.Chips.Ends.Label.Text = `Starts {day(nextEv.Starts + 1)} · {left(nextEv.Starts - now)}`
+		up.IconHolder.Box.Icon.Image = nextEv.Icon or nextEv.Currency.Icon
+		up.When.Text = `Starts in {left(nextEv.Starts - now)}`
+		up.Sub.Text = `Missions, the {nextEv.Currency.Name} shop and {nextEv.Pack.Name}s open on {day(nextEv.Starts + 1)}.`
+		list.Live.Title.Text = nextEv.Name
+		list.Live.Chip.Label.Text = `SOON · {left(nextEv.Starts - now)}`
+		list.Live.Thumb.Icon.Image = nextEv.Icon or nextEv.Currency.Icon
+	else
+		banner.Title.Text = "Events"
+		banner.Blurb.Text = "Limited-time missions and a shop to spend what you earn."
+		banner.Chips.Ends.Label.Text = "Nothing on right now"
+		up.When.Text = "No event right now"
+		up.Sub.Text = "New events show up here. Fan Club quests are always on."
+		list.Live.Title.Text = "Next event"
+		list.Live.Chip.Label.Text = "SOON"
+	end
+end
 
 function Events:_paintTop(event)
 	local f = self._frame
 	local now = workspace:GetServerTimeNow()
+	self:_mode(true)
 	local balance = Currencies.Count(LOCAL_PLAYER, "EventCurrency")
 	f.Header.Balance.Amount.Text = fmt(balance)
 	f.Header.Balance.Icon.Image = event.Currency.Icon
@@ -177,7 +343,7 @@ function Events:_paintTop(event)
 	local list = f.List
 	list.Live.Title.Text = event.Name
 	list.Live.Chip.Label.Text = `LIVE · {left(event.Ends - now)} left`
-	list.Live.Thumb.Icon.Image = event.Currency.Icon
+	list.Live.Thumb.Icon.Image = event.Icon or event.Currency.Icon
 	local nextOne = LiveEvents.Next(os.time())
 	if nextOne and nextOne.Id ~= event.Id then
 		list.Soon.Title.Text = nextOne.Name
@@ -197,6 +363,8 @@ function Events:_go(where: string?)
 		self._interface:Open("Albums", { Page = "Shop" })
 	elseif where == "Binder" then
 		self._interface:Open("Binder")
+	elseif where == "DailySong" then
+		self._interface:Open("DailySong", { Advent = true })
 	elseif where == "Play" then
 		self._interface:Close(self.Name)
 		QueueRemote:Fire("QuickPlay")
@@ -227,8 +395,9 @@ function Events:_paintMissions(event, st)
 		order += 1
 		local counts = if daily then st.Daily else st.Total
 		local claimed = if daily then st.DailyClaimed[m.Id] else st.Claimed[m.Id]
-		local have = math.min(counts[m.Stat] or 0, m.Goal)
-		local done = have >= m.Goal
+		local raw, goal = LiveEvents.Progress(event, m, counts, st.Cards)
+		local have = math.min(raw, goal)
+		local done = have >= goal
 		local r = scroll.RowTemplate:Clone()
 		r.Name = "Row_" .. m.Id
 		r.LayoutOrder = order
@@ -237,11 +406,14 @@ function Events:_paintMissions(event, st)
 		r.Hint.Text = m.Hint or ""
 		r.Hint.Visible = m.Hint ~= nil
 		r.Text.Position = UDim2.fromOffset(16, if m.Hint then 10 else 20)
-		r.Bar.Fill.Size = UDim2.fromScale(have / m.Goal, 1)
+		r.Bar.Fill.Size = UDim2.fromScale(have / goal, 1)
 		r.Bar.Fill.Visible = have > 0
-		r.Count.Text = `{fmt(have)} / {fmt(m.Goal)}`
-		-- the reward: currency, or packs
-		if (m.Reward.Packs or 0) > 0 then
+		r.Count.Text = `{fmt(have)} / {fmt(goal)}`
+		-- the reward: a title (its Hint lists the rest), currency, or packs
+		if m.Reward.Title then
+			r.Reward.Icon.Image = event.Icon or event.Currency.Icon
+			r.Reward.Amount.Text = "Title"
+		elseif (m.Reward.Packs or 0) > 0 then
 			r.Reward.Icon.Image = event.Pack.Icon
 			r.Reward.Amount.Text = `×{m.Reward.Packs}`
 		else
@@ -298,13 +470,16 @@ function Events:_paintMissions(event, st)
 		row(m, true)
 	end
 	head(`{string.upper(event.Name)} · ALL EVENT`)
-	-- (ready ones first, then the rest in order, claimed last)
+	-- (the whole-set mission always on top, then ready ones, then the rest in order, claimed last)
 	local list = table.clone(event.Missions)
 	local function rank(m): number
-		if st.Claimed[m.Id] then
+		if m.All then
+			return -1
+		elseif st.Claimed[m.Id] then
 			return 2
 		end
-		return if (st.Total[m.Stat] or 0) >= m.Goal then 0 else 1
+		local have, goal = LiveEvents.Progress(event, m, st.Total, st.Cards)
+		return if have >= goal then 0 else 1
 	end
 	local index = {}
 	for i, m in event.Missions do
@@ -350,10 +525,72 @@ function Events:_buy(event, item)
 	EventRemote:Fire({ Action = "Buy", Id = item.Id })
 end
 
+-- the "Get Snowflakes" section: ShopCatalog.EventCurrencyBundles for Robux, small to big in the
+-- 2 × 2 grid and the Big one beside it (live prices, Modules/Prices). Each says how much more it
+-- gives per Robux than the smallest.
+function Events:_paintRobux(event)
+	local shop = self._frame.Panel.Shop
+	shop.RobuxHead.Text.Title.Text = `Get {event.Currency.Plural}`
+	shop.RobuxHead.Text.Sub.Text = `Short on {event.Currency.Plural}? Top up with Robux.`
+	self._bundles = self._bundles or {}
+	local list = ShopCatalog.EventCurrencyBundles
+	local base = list[1]
+	local basePrice = base and Prices.Get("Product", base.ProductId)
+	for i, bundle in list do
+		local cell = self._bundles[bundle.Id]
+		if not cell then
+			cell = if bundle.Big then shop.Robux.BigTemplate:Clone() else shop.Robux.Grid.BundleTemplate:Clone()
+			cell.Name = "Bundle_" .. bundle.Id
+			cell.LayoutOrder = i
+			cell.Visible = true
+			cell.Parent = if bundle.Big then shop.Robux else shop.Robux.Grid
+			self._bundles[bundle.Id] = cell
+			ButtonScale.Apply(cell.Card.Buy)
+			cell.Card.Buy.Activated:Connect(function()
+				if (bundle.ProductId or 0) <= 0 or not live() then
+					Sounds.Play("Wrong")
+					Juice.Shake(cell.Card.Buy, 0.12)
+					return
+				end
+				Sounds.Play("Click")
+				MarketplaceService:PromptProductPurchase(LOCAL_PLAYER, bundle.ProductId)
+			end)
+		end
+		local card = cell.Card
+		cell.Tag.Visible = bundle.Tag ~= nil
+		cell.Tag.Text = bundle.Tag or ""
+		card.Amount.Text = fmt(bundle.Amount)
+		card.Unit.Text = event.Currency.Plural
+		card.PileBox.Pile.Image = bundle.Pile or event.Currency.Icon
+		local line = card:FindFirstChild("Line")
+		if line then
+			local packPrice = 0
+			for _, item in event.Shop do
+				if item.Kind == "Pack" then
+					packPrice = item.Price
+				end
+			end
+			line.Text = if packPrice > 0 then `Enough for {bundle.Amount // packPrice} {event.Pack.Name}s` else ""
+		end
+		local price, forSale = Prices.Get("Product", bundle.ProductId)
+		local ok = (bundle.ProductId or 0) > 0 and price ~= nil
+		card.Buy.Icon.Visible = ok
+		card.Buy.Price.Text = if ok then fmt(price :: number) elseif (bundle.ProductId or 0) > 0 and forSale == nil then "…" else "Soon"
+		card.Buy.BackgroundColor3 = if ok then MINT else PAPER
+		card.BuyShadow.Visible = ok
+		-- "+16% MORE" per Robux than the smallest (once both prices are in)
+		local more = 0
+		if ok and basePrice and basePrice > 0 and bundle ~= base and (price :: number) > 0 then
+			more = math.floor(((bundle.Amount / (price :: number)) / (base.Amount / basePrice) - 1) * 100 + 0.5)
+		end
+		cell.Bonus.Visible = more >= 1
+		cell.Bonus.Text = `+{more}% MORE`
+	end
+end
+
 function Events:_paintShop(event, st)
-	local scroll = self._frame.Panel.Shop
+	local scroll = self._frame.Panel.Shop.Grid
 	local balance = Currencies.Count(LOCAL_PLAYER, "EventCurrency")
-	local packs = Currencies.Count(LOCAL_PLAYER, "EventPacks")
 	for i, item in event.Shop do
 		local cell = self._items[item.Id]
 		if not cell then
@@ -365,7 +602,6 @@ function Events:_paintShop(event, st)
 			self._items[item.Id] = cell
 			local card = cell.Card
 			ButtonScale.Apply(card.Buy)
-			ButtonScale.Apply(card.Art.OpenPack)
 			card.Buy.Activated:Connect(function()
 				local ev = live()
 				local it = ev and LiveEvents.Item(ev, item.Id)
@@ -381,25 +617,62 @@ function Events:_paintShop(event, st)
 				if Currencies.Count(LOCAL_PLAYER, "EventCurrency") < it.Price then
 					Sounds.Play("Wrong")
 					Juice.Shake(card.Buy, 0.12)
-					self:_toast(`Not enough {ev.Currency.Plural}: do missions for more`)
+					Notify.Show("Error", `Not enough {ev.Currency.Plural}`, "Do missions to earn more", {
+						Silent = true,
+						Action = "Missions",
+						OnAction = function()
+							self:_show("Missions")
+						end,
+					})
 					return
 				end
 				self:_buy(ev, it)
 			end)
-			card.Art.OpenPack.Activated:Connect(function()
-				Sounds.Play("Click")
-				self._interface:Open("Albums", { Page = "Shop", OpenEvent = true })
-			end)
+			if item.Kind == "Pack" then
+				-- Contents + Odds: hover shows its pop-up, leaving hides it; a tap toggles it
+				for _, spec in { { card.Links.Contents, self._showContents }, { card.Links.Odds, self._showOdds } } do
+					local link, show = spec[1], spec[2]
+					link.MouseEnter:Connect(function()
+						show(self, link)
+					end)
+					link.MouseLeave:Connect(function()
+						self:_hideOdds(link)
+					end)
+					link.Activated:Connect(function()
+						if self._oddsLink == link then
+							self:_hideOdds(link)
+						else
+							Sounds.Play("Click")
+							show(self, link)
+						end
+					end)
+				end
+			end
 		end
 		local card = cell.Card
 		card.Tag.Visible = item.Exclusive == true
 		card.Art.BackgroundColor3 = C(item.Colour or "DFF3FF")
+		-- a pack shows its sleeve (the event's Pack.Art) and its Contents + Odds
+		local isPack = item.Kind == "Pack" and (event.Pack.Art or "") ~= ""
 		card.Art.Pic.Image = item.Art or ""
-		card.Art.Pic.Visible = item.Art ~= nil
+		-- a premium pack shows its own art (Build: Art.Premium_<key>)
+		local premiumArt = if item.Kind == "Premium" then card.Art:FindFirstChild("Premium_" .. (item.Pack or "")) else nil
+		for _, child in card.Art:GetChildren() do
+			if string.sub(child.Name, 1, 8) == "Premium_" then
+				child.Visible = child == premiumArt
+			end
+		end
+		card.Art.Pic.Visible = item.Art ~= nil and not isPack and premiumArt == nil
+		card.Art.Pack.Image = if isPack then event.Pack.Art else ""
+		card.Art.Pack.Visible = isPack
+		card.Art.PackShadow.Visible = isPack
+		card.Links.Visible = isPack
 		card.Art.TitleChip.Visible = item.Kind == "Title"
+		-- a set shows its real stage + mic (and your avatar on it), like the main shop's cards
+		if item.Kind == "Set" and item.Set then
+			CosmeticView.Show(card.Art, "Set", item.Set)
+		end
 		card.Art.TitleChip.Text = item.Title or ""
-		card.Art.OpenPack.Visible = item.Kind == "Pack" and packs > 0
-		card.Art.OpenPack.Label.Text = if packs > 1 then `Open ×{packs}` else "Open"
 		card.Title.Text = item.Name
 		card.Hint.Text = item.Hint or ""
 		local bought, today = st.Bought[item.Id] or 0, st.BoughtToday[item.Id] or 0
@@ -432,6 +705,7 @@ function Events:_paintShop(event, st)
 			self._items[id] = nil
 		end
 	end
+	self:_paintRobux(event)
 	local note = scroll.Note.Box.Label
 	note.Text = `Left-over {event.Currency.Plural} turn into coins when the event ends (1 = {event.Leftover} coins), so nothing is wasted. Unopened {event.Pack.Name}s become gen packs.`
 end
@@ -442,6 +716,7 @@ function Events:_paint()
 	end
 	local event = live()
 	if not event then
+		self:_paintUpcoming(LiveEvents.Next(os.time()))
 		return
 	end
 	local st = state(event)
@@ -513,7 +788,7 @@ function Events:Initialize(interface)
 	end))
 	j:Add(f.List.Soon.Activated:Connect(function()
 		Sounds.Play("Wrong")
-		self:_toast("Coming soon: keep an eye on this page")
+		self:_toast("Coming soon: keep an eye on this page", "Neutral")
 	end))
 
 	-- repaint whenever the event's save or the balances move (one repaint a frame at most)
@@ -542,13 +817,62 @@ function Events:Initialize(interface)
 	for _, key in { "EventCurrency", "EventPacks" } do
 		j:Add(LOCAL_PLAYER:GetAttributeChangedSignal(Currencies[key].Attribute):Connect(changed))
 	end
-	j:Add(ReplicatedStorage:GetAttributeChangedSignal("LiveEvent"):Connect(function()
-		if not live() and self.State ~= "Inactive" then
-			self._interface:Close(self.Name)
-		else
-			changed()
+	-- your cards: the set mission's count, and "Set complete!" the moment the last person lands
+	local wasComplete: boolean? = nil
+	local function cardsChanged()
+		changed()
+		local event = live()
+		if not event then
+			return
 		end
+		local st = state(event)
+		for _, m in event.Missions do
+			if m.All then
+				local have, goal = LiveEvents.Progress(event, m, st.Total, st.Cards)
+				local complete = have >= goal and not st.Claimed[m.Id]
+				-- (only when it turns complete now, not on joining with it already done)
+				if complete and wasComplete == false then
+					Notify.Show("Success", "Set complete!", `You collected every {event.Set or event.Name} photocard. Claim {m.Reward.Title or "your reward"} in Events.`, {
+						Duration = 8,
+						Action = "Claim",
+						OnAction = function()
+							self._interface:Open(self.Name, "Missions")
+						end,
+					})
+				end
+				wasComplete = have >= goal
+			end
+		end
+	end
+	local okCards, cardsConn = pcall(function()
+		return PlayerData.Inventory.Cards.Observe(cardsChanged)
+	end)
+	if okCards and cardsConn then
+		j:Add(cardsConn)
+	end
+	j:Add(ReplicatedStorage:GetAttributeChangedSignal("LiveEvent"):Connect(function()
+		changed() -- (live → the missions and shop; over → the next one's preview)
 	end))
+
+	-- Robux: prices arriving repaint the row; a bought bundle says so (Scribe grants it)
+	j:Add(Prices.Changed:Connect(function()
+		local event = live()
+		if self.State ~= "Inactive" and event then -- (a price can land while it's still opening)
+			self:_paintRobux(event)
+		end
+	end), "Disconnect")
+	j:Add(MarketplaceService.PromptProductPurchaseFinished:Connect(function(userId, productId, purchased)
+		if userId ~= LOCAL_PLAYER.UserId or not purchased then
+			return
+		end
+		local event = live()
+		for _, bundle in ShopCatalog.EventCurrencyBundles do
+			if bundle.ProductId == productId then
+				local plural = if event then event.Currency.Plural else "Snowflakes"
+				Notify.Show("Success", `+{fmt(bundle.Amount)} {plural}`, "Spend them in the event shop")
+			end
+		end
+	end), "Disconnect")
 
 	j:Add(EventRemote:Connect(function(packet)
 		if type(packet) ~= "table" or packet.Message ~= "Result" then
@@ -559,18 +883,49 @@ function Events:Initialize(interface)
 			return
 		end
 		if packet.Ok then
-			Sounds.Play(if packet.Action == "Claim" then "GiftClaim" else "MarketBuy")
+			Sounds.Play(if packet.Action == "Claim" then "Success" else "MarketBuy") -- (a claim: the daily / weekly quest sound)
 			local event = live()
 			if packet.Action == "Claim" and event then
 				local r = packet.Reward or {}
-				self:_toast(if (r.Packs or 0) > 0 then `+{r.Packs} {event.Pack.Name}{if r.Packs == 1 then "" else "s"}` else `+{fmt(r.Currency or 0)} {event.Currency.Plural}`)
+				local m = event and LiveEvents.Mission(event, packet.Id)
+				if r.Title then
+					-- the set's title: a card saying so, and what came with it
+					local bits = {}
+					if (r.Currency or 0) > 0 then
+						table.insert(bits, `{fmt(r.Currency)} {event.Currency.Plural}`)
+					end
+					if (r.Packs or 0) > 0 then
+						table.insert(bits, `{r.Packs} {event.Pack.Name}{if r.Packs == 1 then "" else "s"}`)
+					end
+					Notify.Show("Success", `{r.Title} title unlocked`, `+{table.concat(bits, " and ")}. Wear it from your Inventory.`, { Silent = true, Duration = 6 })
+				else
+					self:_toast(
+						(if (r.Packs or 0) > 0 then `+{r.Packs} {event.Pack.Name}{if r.Packs == 1 then "" else "s"}` else `+{fmt(r.Currency or 0)} {event.Currency.Plural}`)
+							.. (if m then ` · {m.Text}` else ""),
+						"Success",
+						true
+					)
+				end
 			elseif packet.Action == "Buy" then
 				local item = packet.Item
-				self:_toast(if item and item.Kind == "Pack" then `Got a {item.Name}: tap Open on it` elseif item and item.Kind == "Premium" then `Got a {item.Name}: open it on the Packs page` else packet.Text)
+				if item and item.Kind == "Pack" then
+					-- the pack: a card with a button straight into its reveal
+					Notify.Show("Success", `Got a {item.Name}`, "Open it now, or any time from the Packs page", {
+						Silent = true,
+						Action = "Open",
+						OnAction = function()
+							self._interface:Open("Albums", { Page = "Shop", OpenEvent = true })
+						end,
+					})
+				elseif item and item.Kind == "Premium" then
+					Notify.Show("Success", `Got a {item.Name}`, "It's waiting under \"Open yours\" on the Packs page", { Silent = true })
+				else
+					self:_toast(packet.Text, "Success", true)
+				end
 			end
 		else
 			Sounds.Play("Wrong")
-			self:_toast(packet.Text or "That didn't work")
+			self:_toast(packet.Text or "That didn't work", "Error")
 		end
 		self:_paint()
 	end), "Disconnect")
@@ -600,15 +955,9 @@ function Events:Initialize(interface)
 end
 
 function Events:Activate(tab: string?)
-	if not live() then
-		Notify.Toast("No event is on right now")
-		task.defer(function()
-			self._interface:Close(self.Name)
-		end)
-		return Promise.resolve()
-	end
 	self._frame.Visible = true
-	self:_show(if tab == "Shop" then "Shop" else "Missions")
+	self._tab = if tab == "Shop" then "Shop" else "Missions"
+	self:_show(self._tab)
 	self:_paint()
 	self._frame.Panel.Missions.CanvasPosition = Vector2.zero
 	self._frame.Panel.Shop.CanvasPosition = Vector2.zero
@@ -628,6 +977,7 @@ function Events:Deactivate()
 		return Promise.resolve()
 	end
 	self.State = "Deactivating"
+	self:_hideOdds()
 	return FrameTransition.Close(self._frame):andThen(function()
 		self._frame.Visible = false
 		self.State = "Inactive"

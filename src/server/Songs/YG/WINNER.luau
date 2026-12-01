@@ -17,7 +17,8 @@ return {
 			Id = "winner-fate-number-for",
 			Name = "FATE NUMBER FOR",
 			Year = 2019,
-			Colour = "9ED8F5",
+			Colour = "D9DCE8",
+			Cover = "rbxassetid://73903735764736",
 			Songs = {},
 			Members = { "YOON", "JINU", "HOONY", "MINO" },
 			Art = {

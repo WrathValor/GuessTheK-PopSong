@@ -11,7 +11,9 @@
 --             Market NEW chip, Quests count), then the Daily Rewards pill (count)
 --   Buttons   Invite · News (Updates) · Settings as small icon-only squares top right; Profile
 --             and Gifts tiles down the right side
---   Menu      the coins on a dark band that fades out at both ends, Quick Play, the level bar
+--   Menu      the coins on a dark band that fades out at both ends, Quick Play, the level bar.
+--             Build.MenuCurrencies puts the other currencies either side of the coins (Left /
+--             Right: Cur_<Id>); HUDController shows only the ones you have
 --   BottomLeft the running boost potions (Coins / XP / Luck) with their time left
 -- HUDController fills and wires all of it.
 
@@ -429,6 +431,66 @@ function Build.Apply(hud: Instance)
 		end
 	end
 	return true
+end
+
+-- The Menu's dark band shows more than coins. The coins stay in the middle (Main: Amount +
+-- Icon); the other currencies in Constants/Currencies sit either side, a Cur_<Id> group each
+-- (Amount + Icon): pack tickets in Left, the event's currency in Right. Not gen packs or the
+-- event's packs (packs, not currencies) or the retired card upgrades. Every number has a 3 px ink stroke. HUDController shows each only while you have one, keeps Left and
+-- Right against the coins and widens the band to fit (its ends still fade). Safe to run again:
+--   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.HUDController.BuildV3
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).MenuCurrencies(game.StarterGui.Interface.HUD); c:Destroy()
+local LEFT = { Tickets = true }
+local SKIP = { Coins = true, Upgrades = true, GenPacks = true, EventPacks = true }
+
+function Build.MenuCurrencies(hud: Instance)
+	local Currencies = require(game:GetService("ReplicatedStorage").Constants.Currencies)
+	local band = hud.Menu.Coins
+	-- (the coins' Amount + Icon move into Main; a rebuild finds them there)
+	local main = band:FindFirstChild("Main")
+	local amount = band:FindFirstChild("Amount") or (main and main:FindFirstChild("Amount"))
+	local coinIcon = band:FindFirstChild("Icon") or (main and main:FindFirstChild("Icon"))
+	assert(amount and coinIcon, "Menu.Coins has no Amount / Icon")
+	amount.Parent = nil
+	coinIcon.Parent = nil
+	for _, child in band:GetChildren() do
+		if child:IsA("UIListLayout") or child:IsA("UIPadding") or child.Name == "Main" or child.Name == "Left" or child.Name == "Right" or string.sub(child.Name, 1, 4) == "Cur_" then
+			child:Destroy()
+		end
+	end
+	band.AutomaticSize = Enum.AutomaticSize.None
+	band.Size = UDim2.fromOffset(300, 30)
+	local function holder(name: string, anchorX: number, x: number, align: Enum.HorizontalAlignment, gap: number): Frame
+		local f = new("Frame", { Name = name, AnchorPoint = Vector2.new(anchorX, 0.5), Position = UDim2.new(0.5, x, 0.5, 0), Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 3 }, band)
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = align, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, gap), SortOrder = Enum.SortOrder.LayoutOrder }, f)
+		return f
+	end
+	main = holder("Main", 0.5, 0, Enum.HorizontalAlignment.Center, 6)
+	amount.LayoutOrder = 1
+	amount.Parent = main
+	-- a heavier outline keeps the numbers crisp on the dark band (the clones below inherit it)
+	local edge = amount:FindFirstChildWhichIsA("UIStroke") or new("UIStroke", { Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual }, amount)
+	edge.Color = INK
+	edge.Thickness = 3
+	edge.LineJoinMode = Enum.LineJoinMode.Round
+	coinIcon.LayoutOrder = 2
+	coinIcon.Parent = main
+	local left = holder("Left", 1, -50, Enum.HorizontalAlignment.Right, 14)
+	local right = holder("Right", 0, 50, Enum.HorizontalAlignment.Left, 14)
+	for i, c in Currencies.All do
+		if not SKIP[c.Id] then
+			local g = new("Frame", { Name = "Cur_" .. c.Id, LayoutOrder = i, Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, Visible = false, ZIndex = 3 }, if LEFT[c.Id] then left else right)
+			new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, g)
+			local a = amount:Clone()
+			a.Text = "0"
+			a.TextColor3 = c.Colour
+			a.Parent = g
+			local ic = coinIcon:Clone()
+			ic.Image = c.Icon
+			ic.ScaleType = Enum.ScaleType.Fit
+			ic.Parent = g
+		end
+	end
 end
 
 return Build

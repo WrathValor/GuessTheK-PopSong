@@ -27,7 +27,7 @@ return table.freeze({
 		["8935175166617584403"] = {
 			Name = "Christmas",
 			Icon = "rbxassetid://139354612591708", -- the tree
-			Live = { Name = "Winter Special", Opens = "Events" }, -- (Constants/LiveEvents)
+			Live = { Name = "Christmas '26", Opens = "Events" }, -- (Constants/LiveEvents)
 			Starts = 1796083200, -- 2026-12-01 00:00 UTC
 			Ends = 1799280000, -- 2027-01-07 00:00 UTC
 		},

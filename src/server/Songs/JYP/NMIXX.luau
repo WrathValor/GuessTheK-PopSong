@@ -12,6 +12,15 @@ return {
 	PackArt = "rbxassetid://81826498922796", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Funky Glitter Christmas",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2022,
+			MusicId = "rbxassetid://95023017705666",
+			PlaybackSpeed = 0.94,
+			TimePosition = 0.5,
+			ChorusPosition = 58.9,
+		},
+		{
 			Name = "O.O",
 			Year = 2022,
 			MusicId = "rbxassetid://81996619275994",
@@ -98,7 +107,8 @@ return {
 			Id = "nmixx-blue-valentine",
 			Name = "Blue Valentine",
 			Year = 2025,
-			Colour = "A8D8FF",
+			Colour = "C0D1ED",
+			Cover = "rbxassetid://73337544217089",
 			Songs = { "Blue Valentine" },
 			Members = { "LILY", "HAEWON", "SULLYOON", "BAE", "JIWOO", "KYUJIN" },
 			Art = {

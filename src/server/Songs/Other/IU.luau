@@ -12,6 +12,15 @@ return {
 	PackArt = "rbxassetid://100198439133850", -- group art: pack sleeve + binder (assets/Photocards/Groups)
 	Songs = {
 		{
+			Name = "Winter Sleep",
+			Winter = true, -- Christmas event: winter rounds, Winter Songs theme, advent
+			Year = 2021,
+			MusicId = "rbxassetid://117531319213594",
+			PlaybackSpeed = 0.73,
+			TimePosition = 1,
+			ChorusPosition = 156,
+		},
+		{
 			Name = "Good Day",
 			Year = 2010,
 			MusicId = "rbxassetid://134973663987593",
@@ -107,7 +116,8 @@ return {
 			Id = "iu-palette",
 			Name = "Palette",
 			Year = 2017,
-			Colour = "D9C9FF",
+			Colour = "EDCBC0",
+			Cover = "rbxassetid://89592195365051",
 			Songs = { "Palette", "Through the Night", "Can't Love You Anymore" },
 			Members = { "IU" },
 			Versions = 5, -- photocards this era: add art as ["IU 2"] … ["IU 5"] (Songs/init.luau)

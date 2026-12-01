@@ -104,7 +104,8 @@ return {
 			Id = "kiiikiii-delulu-pack",
 			Name = "Delulu Pack",
 			Year = 2026,
-			Colour = "FFE0F0",
+			Colour = "EDC0C8",
+			Cover = "rbxassetid://121539267131181",
 			Songs = { "Delulu" },
 			Members = { "JIYU", "LEESOL", "SUI", "HAUM", "KYA" },
 			Art = {

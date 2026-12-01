@@ -116,7 +116,7 @@ return {
             Id = "lesserafim-pureflow",
             Name = "PUREFLOW",
             Year = 2026,
-            Colour = "BFE3F2",
+            Colour = "B4D7F8",
             Cover = "rbxassetid://90891673775062",
             Songs = {}, -- (none of PUREFLOW pt.1's songs are in the game yet)
             Members = { "CHAEWON", "SAKURA", "YUNJIN", "KAZUHA", "EUNCHAE" },
@@ -132,7 +132,7 @@ return {
             Id = "lesserafim-spaghetti",
             Name = "Spaghetti",
             Year = 2025,
-            Colour = "A9C8F0",
+            Colour = "C5C0ED",
             Cover = "rbxassetid://115618579057770",
             Songs = {},
             Members = { "CHAEWON", "EUNCHAE", "KAZUHA", "SAKURA", "YUNJIN" },

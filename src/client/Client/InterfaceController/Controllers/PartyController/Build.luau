@@ -208,6 +208,7 @@ local function buildSettings(root: Instance)
 	local songs = row(c, "SongsRow", 22, 140, RW, 46, "Songs")
 	text(songs, "Value", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -86, 0, 0), Size = UDim2.new(0, 250, 1, 0), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Right, Text = "Every song" })
 	mini(songs, "Edit", RW - 76, 8, 64, 30, "Edit")
+	Build.WinterButton(c)
 	local owned = row(c, "OwnedRow", 22, 194, RW, 46, "Owned songs count")
 	toggle(owned, "Toggle", RW - 56, 11)
 	local spots = row(c, "SpotsRow", 22, 248, RW, 46, "Spots")
@@ -395,6 +396,28 @@ local function buildWatch(root: Instance)
 		new("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, chip)
 	end
 	button(c, "Stop", W / 2 - 90, 100, 180, 36, WHITE, 0, "Stop watching")
+end
+
+-- the Songs row's Winter button (Christmas event, design board 88): one tap makes the pool
+-- the Winter Songs theme. Hidden unless the theme is live (PartyController). Run on its own:
+--   B.WinterButton(game.StarterGui.Interface.Frames.Party.Settings)
+function Build.WinterButton(settings: Instance)
+	local songs = settings:FindFirstChild("SongsRow")
+	if not songs then
+		return
+	end
+	local old = songs:FindFirstChild("Winter")
+	if old then
+		old:Destroy()
+	end
+	local edit = songs.Edit
+	local w = mini(songs, "Winter", 0, 8, 76, 30, "Winter")
+	-- beside Edit, whatever its anchor (CenterButtons gives buttons a centre AnchorPoint)
+	w.AnchorPoint = edit.AnchorPoint
+	w.Position = edit.Position - UDim2.fromOffset(84, 0)
+	w.BackgroundColor3 = WHITE
+	w.Visible = false
+	return w
 end
 
 function Build.Build(frames: Instance)

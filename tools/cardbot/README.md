@@ -86,3 +86,23 @@ saved cards move with them.
 The photo is cropped to a centred square (the top of a tall photo) and saved in
 `assets/Photocards/Groups/<Group>/Art/Group.jpg` or `assets/Photocards/<Group>/<Album>/Cover.jpg`.
 An album without a cover shows the group's art.
+
+### Album art from Spotify / iTunes / Deezer
+
+`/cards` looks up the album's cover when it has none (a new album always). The cover shows in
+the preview with where it came from, and uploads with the cards. **Upload without art** leaves it
+out if it's the wrong one.
+
+```
+/checkalbumart                                   every album in the game with no cover
+/checkalbumart group:TWS                         just one group
+/checkalbumart skip:Palette, DRIP                leave out covers it got wrong
+```
+It looks each album up (Spotify first if there's a key in `.env`, then iTunes, then Deezer),
+posts the covers it found and the ones it didn't, then uploads on **Upload**, 3 at a time.
+The artist has to match the group and the title has to match the album, so game eras like
+Christmas '26 are left out. Add store names that differ from the group's in
+`cards.ARTIST_ALIASES` (`"TXT": ["TOMORROW X TOGETHER"]`).
+
+Check one without Discord: `py tools\cardbot\cards.py --art "TWS" "Sparkling Blue"`
+(saves `cover_check.jpg`).

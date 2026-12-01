@@ -1,7 +1,7 @@
 --| Juice
 -- Small reusable UI animations so screens feel alive:
 --   Juice.Stagger(list)        cards pop in one after another (scale from 0.6 with a bounce)
---   Juice.Pop(gui, amount)     a quick punch (grows then springs back) – for "something changed"
+--   Juice.Pop(gui, amount)     a quick punch (grows then springs back to its own scale) – for "something changed"
 --   Juice.Shake(gui)           a short side-to-side wobble – for "no" (not enough coins…)
 --   Juice.CountUp(label, a, b, format)   rolls a number from a to b
 --   Juice.SlideIn(gui, fromY)  toasts / banners rise into place with a pop
@@ -37,8 +37,13 @@ local function centre(gui: GuiObject)
 	if a == Vector2.new(0.5, 0.5) then
 		return
 	end
+	-- a UIScale already on it (a layout one, like the Style preview card's "Grow") scales
+	-- around the anchor too, so the centre is that much further away: without this the
+	-- object jumps by the extra scale when it's re-anchored
+	local existing = gui:FindFirstChildOfClass("UIScale")
+	local k = if existing then existing.Scale else 1
 	gui.AnchorPoint = Vector2.new(0.5, 0.5)
-	gui.Position = pos + UDim2.new(size.X.Scale * (0.5 - a.X), size.X.Offset * (0.5 - a.X), size.Y.Scale * (0.5 - a.Y), size.Y.Offset * (0.5 - a.Y))
+	gui.Position = pos + UDim2.new(size.X.Scale * (0.5 - a.X) * k, size.X.Offset * (0.5 - a.X) * k, size.Y.Scale * (0.5 - a.Y) * k, size.Y.Offset * (0.5 - a.Y) * k)
 end
 
 local function scaleOf(gui: GuiObject): UIScale
@@ -82,9 +87,25 @@ function Juice.Pop(gui: GuiObject?, amount: number?)
 	end
 	centre(gui)
 	local s = scaleOf(gui)
-	local up = TweenService:Create(s, POP_UP, { Scale = 1 + (amount or 0.12) })
+	-- spring back to the scale it had, not to 1: an object that's scaled for its layout
+	-- (a UIScale the pop borrows) would otherwise shrink and stay small. A pop that lands
+	-- mid-pop keeps the first one's resting scale.
+	local base = s:GetAttribute("JuiceBase")
+	if base == nil then
+		base = s.Scale
+		s:SetAttribute("JuiceBase", base)
+	end
+	local token = (s:GetAttribute("JuicePop") or 0) + 1
+	s:SetAttribute("JuicePop", token)
+	local up = TweenService:Create(s, POP_UP, { Scale = base * (1 + (amount or 0.12)) })
 	up.Completed:Once(function()
-		TweenService:Create(s, POP_DOWN, { Scale = 1 }):Play()
+		local down = TweenService:Create(s, POP_DOWN, { Scale = base })
+		down.Completed:Once(function()
+			if s:GetAttribute("JuicePop") == token then
+				s:SetAttribute("JuiceBase", nil)
+			end
+		end)
+		down:Play()
 	end)
 	up:Play()
 end

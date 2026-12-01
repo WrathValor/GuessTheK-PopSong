@@ -42,6 +42,13 @@ local QueueRemote = Bridgenet.ReferenceBridge("QueueRemote")
 local DuelRemote = Bridgenet.ReferenceBridge("DuelRemote")
 local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
 local ME = tostring(LOCAL_PLAYER.UserId)
+
+-- 12345 → "12,345"
+local function commas(n: number): string
+	local s = tostring(math.floor(n))
+	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+	return (out:gsub("^,", ""))
+end
 local WELCOME_DELAY = 0.6 -- seconds after the loading screen goes before the Welcome card
 
 -- the coach marks, in the order they show
@@ -243,8 +250,17 @@ function Tutorial:_show(view: string, packet: any?)
 		local hello = self._frame.Hello
 		hello.Badge.Text = if opts.Returning then "WELCOME BACK TO" else "WELCOME TO"
 		hello.Steps.Step4.Visible = not opts.Returning
-		hello.Sub.Text = if opts.Returning
-			then "There's a new way to play: collect photocards, pin them and earn."
+		-- a returning player's song collection became coins + tickets (Modules/KPoppedMigration)
+		local okC, welcomeCoins = pcall(PlayerData.Rewards.WelcomeCoins.Get)
+		local okT, welcomeTickets = pcall(PlayerData.Rewards.WelcomeTickets.Get)
+		welcomeCoins = if okC and type(welcomeCoins) == "number" then welcomeCoins else 0
+		welcomeTickets = if okT and type(welcomeTickets) == "number" then welcomeTickets else 0
+		local gift = if welcomeCoins > 0 and welcomeTickets > 0 then `{commas(welcomeCoins)} coins and {welcomeTickets} {if welcomeTickets == 1 then "ticket" else "tickets"}`
+			elseif welcomeCoins > 0 then `{commas(welcomeCoins)} coins`
+			else nil
+		hello.Sub.Text = if opts.Returning and gift
+			then `Your songs became {gift}. Now collect photocards, pin them and earn.`
+			elseif opts.Returning then "There's a new way to play: collect photocards, pin them and earn."
 			else "Collect K-pop photocards. Guess the songs. Build your binder."
 	elseif view == "AllSet" then
 		local card = self._frame.AllSet

@@ -63,7 +63,7 @@ Currencies.GenPacks = table.freeze({
 	Name = "Gen pack",
 	Plural = "Gen packs",
 	Label = "GEN PACKS",
-	Icon = "rbxassetid://91499562174663", -- the HUD's Packs icon
+	Icon = "rbxassetid://122020013891306", -- the gen pack itself: the Full Shuffle sleeve (assets/ui/Shop/GenPack.png)
 	Colour = C("FFE07A"),
 	Attribute = "GenPacks",
 	Path = table.freeze({ "Inventory", "GenPacks" }),
@@ -92,13 +92,13 @@ Currencies.UPGRADE_COINS = 150
 
 -- The live event's currency and its unopened packs (Constants/LiveEvents, Engine/EventService):
 -- one counter shared by every event, so its name and look come from the event that's live (the
--- Winter Special's Snowflakes). Whatever's left when an event ends is paid out (coins, gen packs).
+-- Christmas '26's Snowflakes). Whatever's left when an event ends is paid out (coins, gen packs).
 Currencies.EventCurrency = table.freeze({
 	Id = "EventCurrency",
 	Name = "Snowflake",
 	Plural = "Snowflakes",
 	Label = "SNOWFLAKES",
-	Icon = "rbxassetid://119208551988683", -- the Winter Special's snowflake (assets/ui/Events/Snowflake.png)
+	Icon = "rbxassetid://76169455721527", -- the Christmas '26's snowflake (assets/ui/Events/Snowflake.png)
 	Colour = C("9ED8F5"),
 	Attribute = "EventCurrency",
 	Path = table.freeze({ "Events", "Currency" }),

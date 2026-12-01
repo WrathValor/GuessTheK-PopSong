@@ -105,7 +105,8 @@ return {
 			Id = "zb1-youth-in-the-shade",
 			Name = "Youth in the Shade",
 			Year = 2023,
-			Colour = "CDEFF2",
+			Colour = "BDD8F0",
+			Cover = "rbxassetid://118965495809227",
 			Songs = { "In Bloom" },
 			Members = { "SUNG HANBIN", "KIM JIWOONG", "ZHANG HAO", "SEOK MATTHEW", "KIM TAERAE", "RICKY", "KIM GYUVIN", "PARK GUNWOOK", "HAN YUJIN" },
 			Art = {

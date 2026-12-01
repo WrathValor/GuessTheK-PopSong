@@ -61,7 +61,8 @@ return {
 			Id = "tuide-tune-and-play",
 			Name = "TUNE & PLAY",
 			Year = 2026,
-			Colour = "A7E9D8",
+			Colour = "EDD2C0",
+			Cover = "rbxassetid://131495632994803",
 			Songs = { "SUN KISS", "GRLS", "Flip-Flop Girl", "Echo", "ABD" },
 			Members = { "SEOHEE", "SEOYEON", "ELENA", "JIA", "SAKI", "SEAH", "YIHANI" },
 			Art = {
