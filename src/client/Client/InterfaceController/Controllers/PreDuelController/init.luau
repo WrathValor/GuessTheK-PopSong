@@ -347,7 +347,8 @@ function PreDuel:Setup(packet)
 		result.Streak.Visible = mult ~= 1
 		result.Streak.Label.Text = if packet.MultiplierText ~= "" then packet.MultiplierText else `×{mult}`
 	else
-		local mult = if solo then 1 else (me and me.Multiplier or 1)
+		-- (a ghost game never uses the win streak: a win pays GHOST_COIN_SCALE of the stake)
+		local mult = if solo or packet.Ghost then 1 else (me and me.Multiplier or 1)
 		result.Streak.Visible = mult > 1
 		result.Streak.Label.Text = `×{mult} your streak`
 	end
@@ -367,7 +368,11 @@ function PreDuel:Setup(packet)
 		-- big stakes get a sticker, shake and confetti
 		result.Amount.Value.Text = if solo then "0 XP" else "0 coins"
 		StakeReel.Spin(f.Stake, packet.Reel, spin, function(n)
-			return if solo then `{n} XP` elseif party then `{n} coin pot` else `{n} coins`
+			-- a ghost win pays GHOST_COIN_SCALE of the stake (DuelService/Rewards), so say that
+			return if solo then `{n} XP`
+				elseif party then `{n} coin pot`
+				elseif packet.Ghost then `{math.floor(n * DuelConstants.GHOST_COIN_SCALE + 0.5)} coins`
+				else `{n} coins`
 		end, packet.Chips)
 		if not voteOn then
 			return

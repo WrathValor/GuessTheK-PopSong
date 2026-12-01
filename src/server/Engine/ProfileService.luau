@@ -72,7 +72,7 @@ local function showCards(player: Player, data)
 	player:SetAttribute("CardShowcase", table.concat(out, "|"))
 
 	-- their collection, for their profile when someone else opens it
-	local count = 0 -- (cards of albums you can pull, like the binder counts them)
+	local count = 0 -- (every card you own, exclusives included, like the binder counts them)
 	local sets, allKills = {}, 0
 	for _, artist in Albums.PullArtists() do
 		for _, album in Albums.PullAlbums(artist) do
@@ -87,6 +87,17 @@ local function showCards(player: Player, data)
 				local kill = Albums.AllKill(owned, album)
 				allKills += if kill then 1 else 0
 				table.insert(sets, { Id = album.Id, Kill = kill, Artist = album.Artist })
+			end
+		end
+	end
+	-- exclusive cards you own count too (event / group rewards), as the binder and your own
+	-- profile count them, so others see the same total you do
+	for _, album in Albums.AllExclusives() do
+		for _, member in album.Members do
+			for _, rarity in AlbumConstants.RARITIES do
+				if (owned[Albums.CardId(album.Id, member.Key, rarity.Key)] or 0) > 0 then
+					count += 1
+				end
 			end
 		end
 	end

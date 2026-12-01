@@ -401,6 +401,16 @@ function Results:Show(packet, info)
 	self:_stopAuto()
 	self._solo = packet.Solo
 	self._ghost = packet.Ghost == true
+	-- answered at least one round: an AFK player isn't counted into game after game (each one
+	-- still pays the base XP), so the auto next only runs for someone who played
+	self._answered = false
+	for _, round in packet.Rounds or {} do
+		local pick = round.Picks and round.Picks[ME]
+		if pick and pick.Picked ~= nil then
+			self._answered = true
+			break
+		end
+	end
 	self._wasDuel = not packet.Solo and not packet.Tutorial
 	self._staying = false
 	self._max = maxScore(packet.Rounds)
@@ -944,7 +954,7 @@ function Results:_reveal(packet, rivalKey: string?, mine)
 				Juice.Pop(w.Rematch, 0.2)
 				-- duel: the Rematch pop; solo: Play again's own bounce
 				-- then the next game counts down, unless a Save Streak offer is up
-				if (mine.StreakLost or 0) < 2 then
+				if (mine.StreakLost or 0) < 2 and self._answered then
 					self:_startAuto()
 				end
 			end
