@@ -64,6 +64,14 @@ return {
 			TimePosition = 0.3,
 			ChorusPosition = 33,
 		},
+		{
+			Name = "NOT BY THE MOON",
+			Year = 2020,
+			MusicId = "rbxassetid://108421836145884",
+			PlaybackSpeed = 0.95,
+			TimePosition = 0.6,-- TODO: tune (Song Tuner)
+			ChorusPosition = 49,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -73,7 +81,7 @@ return {
 			Year = 2020,
 			Colour = "EDD9C0",
 			Cover = "rbxassetid://92660461131103",
-			Songs = {},
+			Songs = { "NOT BY THE MOON" },
 			Members = { "JB", "MARK", "JACKSON", "JINYOUNG", "YOUNGJAE", "BAMBAM", "YUGYEOM" },
 			Art = {
 				["JB"] = "rbxassetid://96533142947753",

@@ -41,6 +41,7 @@ local DailyLogin = require(script.Parent.DailyLoginController)
 -- -------------------------------- Variables ------------------------------- --
 local LOCAL_PLAYER = Players.LocalPlayer
 local RewardsRemote = Bridgenet.ReferenceBridge("RewardsRemote")
+local Currencies = require(ReplicatedStorage.Constants.Currencies)
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -665,9 +666,11 @@ function Rewards:_fillGroup()
 	local group = self._frame.Panel.Body.Content.GroupReward.Group
 	local g = Catalog.GROUP
 	if group:FindFirstChild("CoinsTile") then
-		group.CoinsTile.Amount.Text = tostring(g.Coins)
+		-- the tile kept its old name: it shows the gen packs now
+		group.CoinsTile.Amount.Text = `×{g.GenPacks}`
+		group.CoinsTile.Coin.Image = Currencies.GenPacks.Icon
 		group.TitleTile.Tag.Text = g.Title
-		group.Sub.Text = `{g.Coins} coins, the Group Exclusive stage and the {g.Title} title. Join our Roblox group, then claim. One time only.`
+		group.Sub.Text = `{g.GenPacks} gen packs, the Group Exclusive stage and the {g.Title} title. Join our Roblox group, then claim. One time only.`
 		CosmeticView.Show(group.StageTile.Art, "Stage", g.Stage) -- the real stage + your avatar
 	end
 	if has(PlayerData.Rewards.Claimed, g.ClaimedKey) then
@@ -729,8 +732,15 @@ function Rewards:_claimToast(info)
 					-- potion time from the daily login
 					cell.Icon.Image = DailyLogin.Icons({ [item.Boost .. "Boost"] = item.Amount })[1] or Build.ICONS.Coins
 					cell.Amount.Text = `+{Catalog.MinutesText(item.Amount)}`
+				elseif item.Kind == "Premium" then
+					-- a premium pack from the daily login (Day 7 / 14)
+					local look = ShopCatalog.ContentLook({ Kind = "Premium", Id = item.Id, Amount = 1 })
+					cell.Icon.Image = look and look.Image or Build.ICONS.Coins
+					cell.Amount.Text = `+1 {look and look.Sub or "pack"}`
+					cell.Amount.TextSize = 13
 				else
-					cell.Icon.Image = Build.ICONS[item.Kind] or Build.ICONS.Coins
+					local currency = Currencies.Get(item.Kind)
+					cell.Icon.Image = Build.ICONS[item.Kind] or (currency and currency.Icon) or Build.ICONS.Coins
 					cell.Amount.Text = if item.Kind == "XP" then `+{item.Amount} XP` else `+{item.Amount}`
 				end
 			end

@@ -187,7 +187,12 @@ function Game:_setupDuel(info, mode)
 	self.FFA = nil
 	if info and info.Party and count > 2 and board then
 		local party = LOCAL_PLAYER:GetAttribute("PartyStage")
-		local title = if type(party) == "string" then (party:gsub("PartyStage", "Party Stage ")) else "Party Stage"
+		-- a duel stage lent as a party stage carries its title (PartyService.Adopt)
+		local map = workspace:FindFirstChild("Map")
+		local lent = type(party) == "string" and map and map:FindFirstChild("DuelStages") and map.DuelStages:FindFirstChild(party)
+		local title = if lent and lent:GetAttribute("PartyTitle") then lent:GetAttribute("PartyTitle")
+			elseif type(party) == "string" then (party:gsub("PartyStage", "Party Stage "))
+			else "Party Stage"
 		self.FFA = FFABoard.new(board, info.Players, `{title} · free-for-all · {count} players`)
 		self.FFA:Initialize(7)
 	end

@@ -27,6 +27,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
+local CardUpConstants = require(ReplicatedStorage.Constants.CardUpConstants)
 local Songs = require(script.Parent.Songs)
 local Upgrades = require(script.Parent.Upgrades)
 
@@ -35,7 +36,9 @@ local Albums = {}
 -- Person: who's on the card (a group member's name, or the soloist). Version: a soloist era's
 -- photocard number (Songs/init.luau "Versions"), or a Specials card's number; nil for group
 -- members. Base: a Specials card's member key (its person's bias key); nil otherwise.
-export type Member = { Key: string, Name: string, Art: string, Person: string, Version: number?, Base: string? }
+-- ArtHigh / ArtOne: the member's rarer photos (AlbumConstants.ART_BANDS; Albums.ForRarity / Card
+-- swap them in), nil when the album has only the one.
+export type Member = { Key: string, Name: string, Art: string, Person: string, Version: number?, Base: string?, ArtHigh: string?, ArtOne: string? }
 export type Album = {
 	Id: string,
 	Name: string,
@@ -88,6 +91,8 @@ end
 -- `luck` (Upgrades.Luck, 1 = none) multiplies Lucky Draw and up; Standard gives up the difference.
 -- It can also be Albums.Luck's { Upgrade, Potion }: a running Luck potion adds its +50% to the
 -- upgrade's (1.25 + 0.5 = ×1.75 at most), for every lucky rarity but One of One (only the upgrade).
+-- With a floor (minKey) the potion keeps One of One's share what it would be without the potion:
+-- scaling up to 1 would otherwise squeeze it (2 Dec 2026, Fansign Event 3.5% → 2.4% a pack).
 function Albums.Luck(upgrade: number, potion: boolean): any
 	if not potion then
 		return upgrade
@@ -136,6 +141,26 @@ function Albums.RarityOdds(closed: { [string]: boolean }?, minKey: string?, luck
 		if total > 0 then
 			for _, entry in kept do
 				entry.Odds /= total
+			end
+			if potion > 0 then
+				local plain = Albums.RarityOdds(closed, minKey, { Upgrade = upgrade, Potion = 0 })
+				local share = 0
+				for _, entry in plain do
+					if entry.Rarity.Key == "oneofone" then
+						share = entry.Odds
+					end
+				end
+				local rest = 0
+				for _, entry in kept do
+					if entry.Rarity.Key ~= "oneofone" then
+						rest += entry.Odds
+					end
+				end
+				if share > 0 and rest > 0 then
+					for _, entry in kept do
+						entry.Odds = if entry.Rarity.Key == "oneofone" then share else entry.Odds / rest * (1 - share)
+					end
+				end
 			end
 			return kept
 		end
@@ -211,6 +236,19 @@ for _, raw in Songs.Albums or {} do
 			end
 			seen[key] = true
 			local member = { Key = key, Name = name, Art = art, Person = name, Version = if versions > 1 then v else nil }
+			-- the rarer photos (AlbumConstants.ART_BANDS): Art["HAEWON|High"], Art["HAEWON|One"]
+			if type(raw.Art) == "table" then
+				for _, band in { "High", "One" } do
+					local photo = raw.Art[`{label}|{band}`]
+					if type(photo) == "string" and photo ~= "" then
+						if band == "High" then
+							member.ArtHigh = photo
+						else
+							member.ArtOne = photo
+						end
+					end
+				end
+			end
 			if album.Specials then
 				member.Base = if type(raw.Keys) == "table" and type(raw.Keys[name]) == "string" then raw.Keys[name] else Albums.MemberKey(name)
 			end
@@ -517,6 +555,30 @@ function Albums.HistoryKey(cardId: string, serial: number): string
 end
 
 -- everything a card id points at, or nil if any part isn't in the game (any more)
+-- A member as a card of `rarityKey` shows: the band's photo (AlbumConstants.ART_BANDS) in Art
+-- when the member has one (One falls back to High), else the member itself. Copies are kept, so
+-- the same card always gets the same table.
+local banded: { [any]: { [string]: Member } } = {}
+function Albums.ForRarity(member: Member, rarityKey: string): Member
+	local band = AlbumConstants.ART_BANDS[rarityKey]
+	local photo = if band == "One" then (member.ArtOne or member.ArtHigh) elseif band == "High" then member.ArtHigh else nil
+	if not photo then
+		return member
+	end
+	local copies = banded[member]
+	if not copies then
+		copies = {}
+		banded[member] = copies
+	end
+	local copy = copies[photo]
+	if not copy then
+		copy = table.clone(member)
+		copy.Art = photo
+		copies[photo] = copy
+	end
+	return copy
+end
+
 function Albums.Card(cardId: string): Card?
 	local a, m, r = Albums.Parse(cardId)
 	local album = a and byId[a]
@@ -525,7 +587,7 @@ function Albums.Card(cardId: string): Card?
 	if not (album and member and rarity) then
 		return nil
 	end
-	return { Id = cardId, Album = album, Member = member, Rarity = rarity }
+	return { Id = cardId, Album = album, Member = Albums.ForRarity(member, rarity.Key), Rarity = rarity }
 end
 
 -- [[ Levels ]]
@@ -695,6 +757,51 @@ function Albums.RollGroup(artist: string, bias: string?, rng: Random, closed: { 
 	return album, member, rarity
 end
 
+-- One card of a set rarity from a group (a trade-in, Modules/Library/TradeIns): the album as
+-- RollGroup picks it, then a member (bias weighted). Nil if the group has no albums with art.
+function Albums.RollGroupAt(artist: string, bias: string?, rng: Random, rarityKey: string): (Album?, string?, string?)
+	local albums = Albums.PullAlbums(artist)
+	if #albums == 0 then
+		return nil, nil, nil
+	end
+	local weights, total = albumWeights(albums)
+	local pick = rng:NextNumber() * total
+	local album = albums[#albums]
+	for i, a in albums do
+		pick -= weights[i]
+		if pick < 0 then
+			album = a
+			break
+		end
+	end
+	local mw, mt = memberWeights(album, bias)
+	local roll = rng:NextNumber() * mt
+	local member = album.Members[#album.Members]
+	for i, m in album.Members do
+		roll -= mw[i]
+		if roll < 0 then
+			member = m
+			break
+		end
+	end
+	return album, member.Key, rarityKey
+end
+
+-- the chance each card of a group at one rarity is the one RollGroupAt gives:
+-- { [card id] = chance }, adding up to 1
+function Albums.GroupAtOdds(artist: string, bias: string?, rarityKey: string): { [string]: number }
+	local albums = Albums.PullAlbums(artist)
+	local weights, total = albumWeights(albums)
+	local out = {}
+	for i, album in albums do
+		local mw, mt = memberWeights(album, bias)
+		for j, member in album.Members do
+			out[Albums.CardId(album.Id, member.Key, rarityKey)] = weights[i] / total * mw[j] / mt
+		end
+	end
+	return out
+end
+
 -- A pack's cards are shown worst to best, so its last card is the best of `size`: the chance
 -- the last card is each rarity, { [rarity key] = chance } (the per-card odds for size 1).
 -- Premium packs roll size - 1 cards from `cardMin` up and one from `lastMin` up.
@@ -848,8 +955,10 @@ end
 
 -- [[ Binder ]]
 
--- coins one owned card id earns an hour (0 for a card that's no longer in the game)
-function Albums.EarnPerHour(cardId: string, copies: number, bias: string?): number
+-- coins one owned card id earns an hour (0 for a card that's no longer in the game); pass `cards`
+-- (everything owned) for the finished-album bonus (AlbumConstants.ALBUM_EARN)
+-- (`ups`: Inventory.CardUps, for the card's Earn upgrade: CardUpConstants.EARN_STEP a level)
+function Albums.EarnPerHour(cardId: string, copies: number, bias: string?, cards: { [string]: number }?, ups: { [string]: string }?): number
 	local card = Albums.Card(cardId)
 	local level = Albums.Level(copies)
 	if not card or not level then
@@ -858,6 +967,14 @@ function Albums.EarnPerHour(cardId: string, copies: number, bias: string?): numb
 	local rate = card.Rarity.Earn * AlbumConstants.LEVEL_EARN[level]
 	if Albums.IsBias(card.Album, card.Member.Key, bias) then
 		rate *= AlbumConstants.BIAS_EARN
+	end
+	-- a finished album's cards earn ALBUM_EARN more (`cards`: everything owned; left out, no bonus)
+	if cards and Albums.Complete(cards, card.Album) then
+		rate *= AlbumConstants.ALBUM_EARN
+	end
+	local earn = ups and tonumber(string.match(ups[cardId] or "", "earn:(%d+)"))
+	if earn then
+		rate *= 1 + CardUpConstants.EARN_STEP * earn
 	end
 	return rate
 end
@@ -944,6 +1061,70 @@ function Albums.PinSlots(lv: Upgrades.Levels?): number
 	return Upgrades.PinSlots(lv)
 end
 
+-- Auto-pin (Settings.AutoPin, on by default; BinderService.AutoPin): the pins with every
+-- unlocked slot filled by your best earners. Pins you still own stay in their slots; empty
+-- slots take the best unpinned cards, then a pinned card is swapped out for a better one
+-- (more coins an hour) in its own slot. Returns the new pins and the card ids it added.
+function Albums.AutoPins(cards: { [string]: number }, bias: string?, pins: string?, slots: number, ups: { [string]: string }?): ({ string }, { string })
+	local function score(id: string): number
+		return Albums.EarnPerHour(id, cards[id] or 0, bias, cards, ups)
+	end
+	local function better(a: string, b: string): boolean
+		local ea, eb = score(a), score(b)
+		if ea ~= eb then
+			return ea > eb
+		end
+		local ra = Albums.RarityRank((Albums.Card(a) :: any).Rarity.Key)
+		local rb = Albums.RarityRank((Albums.Card(b) :: any).Rarity.Key)
+		if ra ~= rb then
+			return ra > rb
+		end
+		if (cards[a] or 0) ~= (cards[b] or 0) then
+			return (cards[a] or 0) > (cards[b] or 0)
+		end
+		return a < b
+	end
+	local kept = {}
+	for i, id in Albums.Pins(pins) do
+		if i <= slots and (cards[id] or 0) > 0 and Albums.Card(id) then
+			table.insert(kept, id)
+		end
+	end
+	local pool = {}
+	for id, copies in cards do
+		if (copies or 0) > 0 and not table.find(kept, id) and Albums.Card(id) and score(id) > 0 then
+			table.insert(pool, id)
+		end
+	end
+	table.sort(pool, better)
+	local added = {}
+	local n = 1
+	while #kept < slots and pool[n] do
+		table.insert(kept, pool[n])
+		table.insert(added, pool[n])
+		n += 1
+	end
+	while pool[n] do
+		local worst
+		for i, id in kept do
+			if not worst or better(kept[worst], id) then
+				worst = i
+			end
+		end
+		if not worst or not better(pool[n], kept[worst]) or score(pool[n]) <= score(kept[worst]) then
+			break
+		end
+		local out = table.find(added, kept[worst])
+		if out then
+			table.remove(added, out)
+		end
+		kept[worst] = pool[n]
+		table.insert(added, pool[n])
+		n += 1
+	end
+	return kept, added
+end
+
 -- The groups your duels lean towards: your bias's group ("Bias") and the groups of your pinned
 -- cards ("Pinned"), artist → kind. Their songs come up more often (DuelConstants.OWNED_WEIGHT).
 function Albums.FavouredGroups(cards: { [string]: number }, bias: string?, pins: string?, lv: Upgrades.Levels?): { [string]: string }
@@ -981,9 +1162,77 @@ function Albums.Rate(cards: { [string]: number }, bias: string?, pins: string?, 
 		if i > Albums.PinSlots(lv) then
 			break
 		end
-		total += Albums.EarnPerHour(id, cards[id] or 0, bias)
+		total += Albums.EarnPerHour(id, cards[id] or 0, bias, cards, lv and (lv :: any).CardUps)
 	end
 	return total * (boost or 1)
+end
+
+-- What a card earns an hour when pinned, factor by factor (the binder close-up's (i), design
+-- board "111 · Earnings breakdown"). The same sum as EarnPerHour × Boost:
+--   { Base = { Name, Value }, Rows = { { Key, Name, Sub, Mult, On } }, Total }
+-- On rows boost the card now (in that order); off rows (On = false) are what you could still add.
+-- passes = data.GamePasses, lv = Upgrades.Levels (its CardUps for the Earn upgrade).
+function Albums.EarnBreakdown(cardId: string, copies: number, bias: string?, cards: { [string]: number }, passes: any, lv: Upgrades.Levels?): any
+	local card = Albums.Card(cardId)
+	if not card then
+		return nil
+	end
+	local ups = lv and (lv :: any).CardUps
+	local on, off = {}, {}
+	local function add(row)
+		table.insert(if row.On then on else off, row)
+	end
+	local function mult(x: number): string
+		local t = if x % 1 == 0 then tostring(x) else string.format("%.2f", x):gsub("0$", "")
+		return `×{t}`
+	end
+	-- stars
+	if card.Rarity.Key ~= "oneofone" then
+		local level = Albums.Level(copies) or "Normal"
+		local gold, rainbow = AlbumConstants.GOLD_COPIES, AlbumConstants.RAINBOW_COPIES
+		if level ~= "Normal" then
+			add({ Key = "Stars", Name = `{level} stars`, Sub = `{copies} copies`, Mult = mult(AlbumConstants.LEVEL_EARN[level]), On = true })
+		end
+		if level ~= "Rainbow" then
+			local next = if level == "Normal" then "Gold" else "Rainbow"
+			local need = if next == "Gold" then gold else rainbow
+			add({ Key = "NextStars", Name = `{next} stars`, Sub = `{need} copies · you have {copies} ({need - copies} more)`, Mult = mult(AlbumConstants.LEVEL_EARN[next]), On = false })
+		end
+	end
+	-- bias
+	local isBias = Albums.IsBias(card.Album, card.Member.Key, bias)
+	add({ Key = "Bias", Name = "Bias", Sub = if isBias then `{card.Member.Name} is your bias` else `Make {card.Member.Name} your bias`, Mult = mult(AlbumConstants.BIAS_EARN), On = isBias })
+	-- the finished album
+	local done = Albums.Complete(cards, card.Album)
+	local have = 0
+	for _, member in card.Album.Members do
+		if Albums.Best(cards, card.Album, member.Key) then
+			have += 1
+		end
+	end
+	add({ Key = "Album", Name = "Album complete", Sub = if done then `Every {card.Album.Name} member owned` else `Own every {card.Album.Name} member · {have}/{#card.Album.Members}`, Mult = mult(AlbumConstants.ALBUM_EARN), On = done })
+	-- the card's Earn upgrade
+	local earn = ups and tonumber(string.match(ups[cardId] or "", "earn:(%d+)")) or 0
+	if earn > 0 then
+		add({ Key = "Earn", Name = `Earn upgrade · Lv {earn}`, Sub = `+{math.floor(CardUpConstants.EARN_STEP * 100 + 0.5)}% a level, from card upgrades`, Mult = mult(1 + CardUpConstants.EARN_STEP * earn), On = true })
+	else
+		add({ Key = "Earn", Name = "Earn upgrade", Sub = "Roll it at the Duplicate Exchanger", Mult = `up to {mult(1 + CardUpConstants.EARN_STEP * CardUpConstants.MAX_LEVEL)}`, On = false })
+	end
+	-- the 2× Coins pass and the Payout upgrade (every pinned card)
+	local pass = passes and passes.Has(Albums.PIN_PASS) == true
+	add({ Key = "Pass", Name = "2× Coins pass", Sub = "Doubles every pinned card", Mult = "×2", On = pass })
+	local payout = Upgrades.Payout(lv)
+	local payoutLv = lv and (lv :: any).Payout or 0
+	add({ Key = "Payout", Name = if payoutLv > 0 then `Payout upgrade · Lv {payoutLv}` else "Payout upgrade", Sub = "Every pinned card, from the Shop", Mult = if payoutLv > 0 then mult(math.floor(payout * 100 + 0.5) / 100) else "+2% a level", On = payoutLv > 0 })
+	for _, row in off do
+		table.insert(on, row)
+	end
+	local base = card.Rarity.Earn
+	return {
+		Base = { Name = `{card.Rarity.Name} base`, Value = base },
+		Rows = on,
+		Total = Albums.EarnPerHour(cardId, copies, bias, cards, ups) * Albums.Boost(passes, lv),
+	}
 end
 
 -- The event currency the binder earns an hour (Constants/LiveEvents Binder): the pinned

@@ -5,11 +5,14 @@
 -- Soft steps (pin a card, open a pack, collect) don't block anything and wait for the player to
 -- do it; the others wait for the bubble's button.
 --   Welcome   – Tutorial.Hello: LET'S GO, or Skip (returning players: "WELCOME BACK TO", no 4th tile)
---   Bias      – Albums { First = true }: pick a bias, then the free first pack (skipped once done)
+--   Bias      – Albums { First = true }: pick a group, its free first pack, then (or LATER) a
+--               bias from the cards pulled (board 98b; skipped once the free pack is used)
 --   Pin       – Binder on the bias's group: pin a card, then what pins earn
---   Upgrade   – Shop › Upgrades: the first Payout level on a 500-coin gift (once), then the tour
---   Practice  – (new players) a 3-round solo game (DuelService "Tutorial"); its "You're ready!"
---               card is skipped and the flow goes on
+--   Upgrade   – Shop › Upgrades: the first Payout level, its price as a gift (once), then the tour
+--   Practice  – OFF (PRACTICE = false): a 3-round solo game (DuelService "Tutorial"); its "You're
+--               ready!" card is skipped and the flow goes on. Taken out 2 Dec 2026: the Onboard
+--               funnel lost 22% of players in it, and the first session is about cards now. The
+--               All set card's PLAY button (a background duel search) is where songs come in.
 --   FreePacks – Albums: open the free packs (skipped with none banked)
 --   Collect   – (new players) Binder › COLLECT what the pins earned
 --   Done      – Tutorial.AllSet: the rewards (SettingsService "OnboardDone"), Quick Play / Lobby
@@ -32,6 +35,7 @@ local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
+local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -53,11 +57,12 @@ local MARGIN = 16 -- the bubble keeps this far from the canvas edge
 local W, H = 1280, 720
 local BUBBLE = Build.COACH_BUBBLE
 local ORDER = { "Welcome", "Bias", "Pin", "Upgrade", "Practice", "FreePacks", "Collect", "Done" }
+local PRACTICE = false -- the forced practice game (see the header): off since 2 Dec 2026
 local INDEX = {}
 for i, step in ORDER do
 	INDEX[step] = i
 end
-INDEX.FirstPack = INDEX.Bias -- (saved once the bias is picked; it resumes on the same screen)
+INDEX.FirstPack = INDEX.Bias -- (saved once the free pack is opened; a rejoin skips past it)
 
 -- ---------------------------------- Helpers ------------------------------- --
 local function get(value: any, fallback: any): any
@@ -363,8 +368,8 @@ function Flow:_welcome(): boolean
 end
 
 function Flow:_bias()
-	if bias() ~= "" and claimed(AlbumConstants.FIRST_ALBUM_KEY) then
-		return
+	if claimed(AlbumConstants.FIRST_ALBUM_KEY) then
+		return -- (the bias itself can wait: LATER on the Offer page is fine)
 	end
 	send("Bias")
 	local closed = false
@@ -373,13 +378,11 @@ function Flow:_bias()
 	end })
 	self:_opened("Albums")
 	self:_skipOnly()
-	local picked = bias() ~= ""
-	if picked then
-		send("FirstPack")
-	end
+	-- "FirstPack": a group picked and its free pack opened (the Analytics step GroupPicked)
+	local opened = false
 	self:_wait(function()
-		if not picked and bias() ~= "" then
-			picked = true
+		if not opened and claimed(AlbumConstants.FIRST_ALBUM_KEY) then
+			opened = true
 			send("FirstPack")
 		end
 		return closed
@@ -389,7 +392,8 @@ end
 
 function Flow:_pin()
 	send("Pin")
-	local group = Albums.BiasParts(bias())
+	-- your bias's group, or the free pack's (no bias picked yet)
+	local group = Albums.BiasParts(bias()) or self._interface:GetController("Albums")._firstGroup
 	if not self:_open("Binder", { Group = group }) then
 		return
 	end
@@ -411,8 +415,8 @@ function Flow:_pin()
 		task.wait(0.6) -- (the detail closing, the pin landing)
 	end
 	self:_spot(panel, {
-		Title = if before == 0 then "Now it's earning!" else "Your pins",
-		Body = `Your pins earn <b>{rateText()} coins an hour</b>. Rarer cards earn more, and your bias's cards earn extra.`,
+		Title = if before == 0 then "Now it's earning!" else "Your pins earn coins",
+		Body = `Your best cards pin themselves and earn <b>{rateText()} coins an hour</b>, even while you're away. Pull rarer cards to earn more.`,
 		Button = "NEXT",
 		Dim = true,
 		Side = "Right",
@@ -435,7 +439,7 @@ function Flow:_upgrade()
 	if levels().Payout == 0 and cost and not claimed("OnboardGift") then
 		self:_spot(card, {
 			Title = "Upgrades last for good",
-			Body = "<b>Payout</b> makes every pinned card earn more. Here's <b>500 coins</b> for your first level!",
+			Body = `<b>Payout</b> makes every pinned card earn more. Here's <b>{ShopCatalog.Format(cost)} coins</b> for your first level!`,
 			Button = "BUY PAYOUT LV 1",
 			Dim = true,
 		})
@@ -577,7 +581,7 @@ function Flow:_done()
 		Lines = {
 			if packs > 0 then `<b>{packs} free pack{if packs == 1 then "" else "s"}</b> waiting in Packs`
 				elseif wait then `Next free pack in <b>{clock(wait)}</b>`
-				else "Free packs refill every few hours",
+				else "Free packs refill every 25 minutes",
 			`Your pins earn <b>{rateText()} coins an hour</b>`,
 			"New <b>daily quests</b> every day in Rewards",
 		},
@@ -603,7 +607,7 @@ function Flow:Start(resume: string?, returning: boolean?)
 	for i, step in ORDER do
 		local wanted = true
 		if step == "Practice" then
-			wanted = new
+			wanted = new and PRACTICE
 		elseif step == "Collect" then
 			wanted = new or from > INDEX.Practice
 		end

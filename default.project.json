@@ -1,6 +1,6 @@
 {
   "name": "GuessTheK-PopSong",
-  "globIgnorePaths": ["**/node_modules", "**/node_modules/**", "**/.wrangler/**", "tools/cloudflare/**"],
+  "globIgnorePaths": ["**/node_modules", "**/node_modules/**", "**/.wrangler/**", "tools/cloudflare/**", "**/tools", "**/tools/**"],
   "tree": {
     "$className": "DataModel",
     "ReplicatedStorage": {
@@ -45,33 +45,33 @@
     "Lighting": {
       "$properties": {
         "Ambient": [
-          0.13,
-          0.11,
-          0.2
+          0.118,
+          0.125,
+          0.212
         ],
         "OutdoorAmbient": [
-          0.42,
-          0.36,
-          0.58
+          0.278,
+          0.298,
+          0.455
         ],
-        "Brightness": 2,
+        "Brightness": 1.4,
         "ClockTime": 22.5,
         "GlobalShadows": true,
         "Outlines": false,
         "Technology": "Future",
-        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentDiffuseScale": 0.7,
         "EnvironmentSpecularScale": 1,
-        "ExposureCompensation": 0.25,
-        "ShadowSoftness": 0.35,
+        "ExposureCompensation": 0.15,
+        "ShadowSoftness": 0.5,
         "ColorShift_Top": [
-          0.55,
-          0.45,
-          0.85
+          0.498,
+          0.561,
+          0.851
         ],
         "ColorShift_Bottom": [
-          0.25,
-          0.15,
-          0.35
+          0.251,
+          0.149,
+          0.349
         ]
       }
     },

@@ -1,8 +1,11 @@
 --| Market away pop-up UI builder
 -- Builds Interface.Frames.MarketAway from the design board "67b · Market · Away pop-up + ended
--- toast": a scrim and one card: WHILE YOU WERE AWAY and its line, up to 3 cards (Slot1–3: the
--- card, its Name and a SOLD · +coins / ENDED · in binder Tag) and a "+N more" line, the yellow
--- Collect bar (coin + "12,240 to collect"), then SEE MY LISTINGS / COLLECT ALL.
+-- toast": a scrim and one card: WHILE YOU WERE AWAY and how long you were gone (Sub), what your
+-- pinned cards earned while you were away (Binder: pin, label, detail line, +coins), your Market
+-- listings (MarketHeading, up to 3 cards: Slot1–3 with the card, its Name and a SOLD · +coins /
+-- ENDED · in binder Tag, and a "+N more" line), the yellow Collect bar (coin + "12,240 to
+-- collect"), then SEE MY LISTINGS (OPEN BINDER with no listings) / COLLECT ALL.
+-- The controller shows the sections there's news for and stacks them (the panel's height follows).
 -- Run once in Edit (an existing one is replaced):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("MarketAwayController", true).Build
 --   local c = m:Clone(); c.Parent = m.Parent; require(c).Build(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
@@ -10,6 +13,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
+local PIN_ICON = "rbxassetid://103300285748511" -- a red pushpin (assets/UI/HUD/Pin.png)
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
 
@@ -82,7 +86,27 @@ function Build.Build(frames: Instance)
 	stroke(panel, 4)
 
 	text(panel, "Title", { Position = UDim2.fromOffset(0, 24), Size = UDim2.fromOffset(W, 32), TextSize = 26, Text = "WHILE YOU WERE AWAY" })
-	text(panel, "Sub", { Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(W, 18), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, Text = "Your Market listings since you last played" })
+	text(panel, "Sub", { Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(W, 18), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, Text = "You were gone 5h 12m" })
+
+	-- what your pins earned while you were away
+	local bx, bw0, bh = 28, W - 56, 64
+	local bs = new("Frame", { Name = "BinderShadow", Position = UDim2.fromOffset(bx + 4, 88 + 4), Size = UDim2.fromOffset(bw0, bh), BackgroundColor3 = INK, BorderSizePixel = 0 }, panel)
+	corner(bs, 14)
+	local binder = new("Frame", { Name = "Binder", Position = UDim2.fromOffset(bx, 88), Size = UDim2.fromOffset(bw0, bh), BackgroundColor3 = WHITE }, panel)
+	corner(binder, 14)
+	stroke(binder, 3)
+	local box = new("Frame", { Name = "IconBox", Position = UDim2.fromOffset(10, 10), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = YELLOW }, binder)
+	corner(box, 10)
+	stroke(box, 2)
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 1, Image = PIN_ICON, ScaleType = Enum.ScaleType.Fit }, box)
+	text(binder, "Label", { Position = UDim2.fromOffset(66, 12), Size = UDim2.fromOffset(300, 20), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left, Text = "YOUR PINS EARNED" })
+	text(binder, "Detail", { Position = UDim2.fromOffset(66, 33), Size = UDim2.fromOffset(340, 18), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "3 pinned · 412 an hour · half rate while away" })
+	local earned = new("Frame", { Name = "Earned", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -16, 0.5, 0), Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, binder)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, earned)
+	new("ImageLabel", { Name = "Coin", LayoutOrder = 1, Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 1, Image = Currencies.Coins.Icon, ScaleType = Enum.ScaleType.Fit }, earned)
+	text(earned, "Amount", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, TextSize = 24, Text = "+1,240" })
+
+	text(panel, "MarketHeading", { Position = UDim2.fromOffset(28, 166), Size = UDim2.fromOffset(W - 56, 18), TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "YOUR MARKET LISTINGS" })
 
 	-- up to 3 cards, centred by the controller (each slot 114 wide)
 	local cards = new("Frame", { Name = "Cards", Position = UDim2.fromOffset(0, 88), Size = UDim2.fromOffset(W, 186), BackgroundTransparency = 1 }, panel)

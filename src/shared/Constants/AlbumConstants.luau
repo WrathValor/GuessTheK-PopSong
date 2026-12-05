@@ -22,17 +22,16 @@
 --               next one ends with one.
 -- A pack's cards are shown worst to best, so the best one is always last.
 
--- Robux products made only in the development place so far (universe 10769393267): the live game
--- gets 0 (no Robux button) until its own product is made and its id put in place of the 0 here
+-- Robux products: the live game (universe 10774118391) and the development place each have their
+-- own (live ones made 1 Dec 2026)
 local LIVE = game.GameId == 10774118391
-local function DEV_ONLY(devId: number): number
-	return if LIVE then 0 else devId
-end
 
 return table.freeze({
 	PACK_SIZE = 5,
-	GEN_PACK_COST = 400,
-	GROUP_PACK_COST = 1000, -- 2.5× a gen pack: picking exactly who you get costs more
+	-- 1 Dec 2026: gen and group packs cut (were 400 / 1000) so there's a pack to open every few
+	-- games; the premium packs below keep their prices
+	GEN_PACK_COST = 250,
+	GROUP_PACK_COST = 600, -- 2.4× a gen pack: picking exactly who you get costs more
 	PACK_COUNTS = table.freeze({ 1, 5, 10 }), -- ×1 / ×5 / ×10 packs at a time (no discount)
 	GENERATIONS = table.freeze({ "2nd", "3rd", "4th", "5th" }),
 	MIXES = table.freeze({ -- gen packs over other pools (Albums.ArtistsIn), GEN_PACK_COST each
@@ -43,18 +42,23 @@ return table.freeze({
 	FAVOURITES_MAX = 5, -- starred groups (Inventory.FavGroups), pinned under "Your groups" with your bias's
 	-- premium packs (design board "26 · Packs v3", K-pop names for SHUFFLED's Gold / Prism /
 	-- Obsidian). CardMin / LastMin are rarity keys. ProductId 0 = no Robux button yet.
+	-- (2 Dec 2026, rare-card simulation: each was worse per rare than gen packs, the Fansign Event
+	-- 14× worse a Fansign. Now each beats a gen pack at its tier and the top two guarantee one:
+	-- Photobook any → Store+ / last Store+ → Lucky Draw+; Limited Selca+ → Store+ / last Lucky
+	-- Draw+ → Fansign+; Fansign Event 250,000 → 60,000, Store+ → Lucky Draw+ / last Fansign+ →
+	-- Signed Polaroid+. Robux prices unchanged.)
 	PREMIUM_PACKS = table.freeze({
-		table.freeze({ Key = "photobook", Name = "Photobook Pack", Short = "PHOTOBOOK", Cost = 2500, CardMin = "standard", LastMin = "store", Colour = "FFE07A", ProductId = DEV_ONLY(3737139532), Robux = 24 }),
-		table.freeze({ Key = "limited", Name = "Limited Edition", Short = "LIMITED", Cost = 10000, CardMin = "selca", LastMin = "luckydraw", Colour = "DCD3FF", ProductId = DEV_ONLY(3737139555), Robux = 80 }),
-		table.freeze({ Key = "fansign", Name = "Fansign Event", Short = "FANSIGN", Cost = 250000, CardMin = "store", LastMin = "fansign", Colour = "FBF7F0", ProductId = 0 }),
+		table.freeze({ Key = "photobook", Name = "Photobook Pack", Short = "PHOTOBOOK", Cost = 2500, CardMin = "store", LastMin = "luckydraw", Colour = "FFE07A", ProductId = if LIVE then 3738183351 else 3737139532, Robux = 24 }),
+		table.freeze({ Key = "limited", Name = "Limited Edition", Short = "LIMITED", Cost = 10000, CardMin = "store", LastMin = "fansign", Colour = "DCD3FF", ProductId = if LIVE then 3738183367 else 3737139555, Robux = 80 }),
+		table.freeze({ Key = "fansign", Name = "Fansign Event", Short = "FANSIGN", Cost = 60000, CardMin = "luckydraw", LastMin = "polaroid", Colour = "FBF7F0", ProductId = 0 }),
 	}),
 	PREMIUM_GUARANTEE = 100,
 	GUARANTEE_RARITY = "polaroid",
 	ROTATION_SIZE = 6, -- Today's picks: group packs on a deal at a time
 	TODAY_DISCOUNT = 0.2, -- Today's picks cost this much less (Albums.GroupPackCost)
 	ROTATION_SECONDS = 24 * 3600, -- they change at midnight UTC
-	FREE_PACK_SECONDS = 2 * 3600, -- one free pack refills this often (the Refill upgrade: −5 min a level)
-	FREE_PACK_CAP = 3, -- free packs bank up to this many: 6 h of refills (the clock stops while full; the Stash upgrade: +1 a level, to 9). Was 6; the daily pack can go one over
+	FREE_PACK_SECONDS = 25 * 60, -- one free pack refills this often (the Refill upgrade: −2 min a level). Was 2 h until 2 Dec 2026: players thought packs only came from duels
+	FREE_PACK_CAP = 6, -- free packs bank up to this many: 2.5 h of refills (the clock stops while full; the Stash upgrade: +1 a level, to 12). Was 3; the daily pack can go one over
 	FREE_PACK_START = 3, -- a new player's first free packs
 	FREE_OPEN_MAX = 10, -- "Open all" opens up to this many free packs at once
 	FIRST_ALBUM_KEY = "FirstAlbum", -- Rewards.Claimed key: the free group pack after the bias pick is used
@@ -89,15 +93,29 @@ return table.freeze({
 	--            server (Engine/SerialService): "#1" is the first one anyone ever pulled
 	-- One of One: one copy of each card id in the whole game (Engine/SerialService claims it).
 	-- When a member's One of One is already owned, the pull lands on FALLBACK_RARITY instead.
+	-- (1 Dec 2026, launch day: Lucky Draw 5.45% → 2.5%, Fansign 2% → 0.25%, Polaroid 0.5% → 0.05%:
+	-- at the old odds a pack had a Lucky Draw or better 1 time in 3, and numbered cards have to be
+	-- rare for their serials to mean anything. Standard took the difference. Their Sell went up with
+	-- them: Fansign 250 → 1,000, Polaroid 800 → 5,000; and their Earn: Fansign 70 → 150,
+	-- Polaroid 175 → 500, One of One 475 → 1,500.)
+	-- (2 Dec 2026, player feedback "I make 72.4 an hour, a pack costs 250": the common rates were
+	-- too low for the binder to feel like AFK income, so Earn went up on the cards new players
+	-- actually pin: Standard 6 → 12, Selca 12 → 20, Store Benefit 18 → 30, Lucky Draw 35 → 50.
+	-- Fansign and up are unchanged. A starter binder of three Standards online: 18 → 36 an hour.)
 	RARITIES = table.freeze({
-		table.freeze({ Key = "standard", Name = "Standard", Odds = 0.55, Earn = 6, Sell = 10, Live = true }),
-		table.freeze({ Key = "selca", Name = "Selca", Odds = 0.25, Earn = 12, Sell = 20, Live = true }),
-		table.freeze({ Key = "store", Name = "Store Benefit", Odds = 0.12, Earn = 18, Sell = 40, Live = true }),
-		table.freeze({ Key = "luckydraw", Name = "Lucky Draw", Odds = 0.0545, Earn = 35, Sell = 100, Live = true, Announce = true }),
-		table.freeze({ Key = "fansign", Name = "Fansign Benefit", Odds = 0.02, Earn = 70, Sell = 250, Live = true, Announce = true, Serial = true }),
-		table.freeze({ Key = "polaroid", Name = "Signed Polaroid", Odds = 0.005, Earn = 175, Sell = 800, Live = true, Announce = true, Serial = true }),
-		table.freeze({ Key = "oneofone", Name = "One of One", Odds = 0.0005, Earn = 475, Live = true, Announce = true, Unsellable = true, Serial = true }),
+		table.freeze({ Key = "standard", Name = "Standard", Odds = 0.6019, Earn = 12, Sell = 10, Live = true }),
+		table.freeze({ Key = "selca", Name = "Selca", Odds = 0.25, Earn = 20, Sell = 20, Live = true }),
+		table.freeze({ Key = "store", Name = "Store Benefit", Odds = 0.12, Earn = 30, Sell = 40, Live = true }),
+		table.freeze({ Key = "luckydraw", Name = "Lucky Draw", Odds = 0.025, Earn = 50, Sell = 100, Live = true, Announce = true }),
+		table.freeze({ Key = "fansign", Name = "Fansign Benefit", Odds = 0.0025, Earn = 150, Sell = 1000, Live = true, Announce = true, Serial = true }),
+		table.freeze({ Key = "polaroid", Name = "Signed Polaroid", Odds = 0.0005, Earn = 500, Sell = 5000, Live = true, Announce = true, Serial = true }),
+		table.freeze({ Key = "oneofone", Name = "One of One", Odds = 0.0001, Earn = 1500, Live = true, Announce = true, Unsellable = true, Serial = true }),
 	}),
+	-- Photos per rarity (4 Dec 2026): each member can have up to three photos in an album's Art,
+	-- "HAEWON" (the decent one: every rarity not listed here), "HAEWON|High" and "HAEWON|One".
+	-- A rarity listed here shows that band's photo; a band with no photo falls back (One → High →
+	-- the plain one). The card id is the same whichever photo it shows.
+	ART_BANDS = table.freeze({ luckydraw = "High", fansign = "High", polaroid = "High", oneofone = "One" }),
 	-- where a rarity that isn't live (or a claimed One of One) lands instead
 	FALLBACK_RARITY = "polaroid",
 	-- Engine/SerialService's DataStores (shared by every server) and the One of One broadcast
@@ -167,17 +185,25 @@ return table.freeze({
 	-- bias (Engine/BiasService): a group, then one member
 	BIAS_PULL_WEIGHT = 2, -- your bias's cards are this many times as likely in their group's packs
 	BIAS_EARN = 1.5, -- and earn this much more in the binder
+	ALBUM_EARN = 1.1, -- a card from an album you've finished (every member owned) earns this much more
+	-- the new player's quick pick (board 98b, 2 Dec 2026): the groups most players already know, as
+	-- big tiles; any that aren't Pullable are left out, and every other group is under "See all"
+	QUICK_GROUPS = { "BTS", "BLACKPINK", "Stray Kids", "TWICE", "NewJeans", "aespa", "SEVENTEEN", "IVE" },
 	BIAS_CHANGE_SECONDS = 7 * 24 * 3600, -- you can change it once a week
 
 	-- the binder (Engine/BinderService): your PINNED cards earn coins an hour (rarity Earn × level
 	-- × bias), while you're away too (at OFFLINE_EARN of the rate), up to BINDER_CAP_SECONDS of it.
 	-- Economy model: assets/KPOPPED_Economy.xlsx (rates and sell values set Nov 2026). Everyone has PIN_SLOTS
 	-- slots; the Slots upgrade unlocks the other PIN_SLOTS_MAX - PIN_SLOTS (Modules/Library/Upgrades).
-	BINDER_CAP_SECONDS = 6 * 3600, -- the base: the Storage upgrade adds 30 min a level, up to 12 h (Modules/Library/Upgrades)
+	BINDER_CAP_SECONDS = 8 * 3600, -- the base (was 6 h until 2 Dec 2026: covers a night or a school day): the Storage upgrade adds 30 min a level, up to 14 h (Modules/Library/Upgrades)
 	OFFLINE_EARN = 0.5, -- pins earn at this share of their rate while you're offline
 	ONLINE_BANK_SECONDS = 60, -- online players' earnings are banked at full rate this often
 	PIN_SLOTS = 3,
 	PIN_SLOTS_MAX = 5,
+	-- flexing (design board "96 · Flex"): your best pinned cards float behind you on the street,
+	-- FLEX_CARDS of them, FLEX_PASS_CARDS with the Flex +2 pass (ShopCatalog.Passes "FlexCards")
+	FLEX_CARDS = 3,
+	FLEX_PASS_CARDS = 5,
 	-- owning every member of an album (any rarity) pays once: this many coins a member
 	SET_BONUS_PER_MEMBER = 200,
 	SET_KEY = "Set:",
@@ -188,6 +214,20 @@ return table.freeze({
 	-- a running Luck potion (ShopCatalog.Boosts, Kind "Luck"): +50% on Lucky Draw and up, added to
 	-- the Luck upgrade's bonus. Not One of One (Albums.RarityOdds).
 	LUCK_POTION = 0.5,
+	-- trade-ins (Modules/Library/TradeIns, Engine/AlbumService Kind = "Trade"; design boards
+	-- "107 · Trade-in counter v2", "107b"): Need spare copies of one rarity, all from the same
+	-- group, for 1 random card of the next rarity from that group (rates simulated 3 Dec 2026,
+	-- economy sheet "Trade-ins": tools/econ/tradein/sim.py). Fansign → Polaroid is off and
+	-- nothing trades up to a One of One. Pinned cards and a card's last copy are never traded,
+	-- and Exclusive / event cards can't be. A player picks the copies by hand; AUTO-FILL (pick
+	-- every spare at once, keeping each card's Gold / Rainbow stars) is the TRADE_PASS game pass.
+	TRADE_INS = table.freeze({
+		table.freeze({ From = "standard", To = "selca", Need = 5 }),
+		table.freeze({ From = "selca", To = "store", Need = 5 }),
+		table.freeze({ From = "store", To = "luckydraw", Need = 12 }),
+		table.freeze({ From = "luckydraw", To = "fansign", Need = 25 }),
+	}),
+	TRADE_PASS = "TradeAutoFill", -- ShopCatalog.Passes id
 	REMOVED_MEMBERS = {
 		["bigbang-alive:seungri"] = true,
 		["bigbang-alive:top"] = true,

@@ -8,6 +8,8 @@
 --              delivering an invite, see SettingsService.AcceptsInvites), and Rivals can join
 --              my practice (Settings.SoloOpen, on by default: solo from the queue card keeps
 --              your stage open, see DuelService; the queue card's chip flips the same setting)
+--   • Binder – Auto-pin best cards on/off (Settings.AutoPin, on by default: empty pin slots fill
+--              with your best earners and better pulls swap in; Engine/BinderService.AutoPin)
 --   The rows sit in Content.List, a scrolling list (Graphics, Audio, Social); the Reset and
 --   Replay tutorial buttons stay pinned under it.
 --   • Reset to default
@@ -122,6 +124,23 @@ function Settings:_paintLowEffects(on: boolean)
 	}):Play()
 end
 
+local function autoPin(): boolean
+	local ok, on = pcall(PlayerData.Settings.AutoPin.Get)
+	return not ok or on ~= false -- on by default
+end
+
+function Settings:_paintAutoPin(on: boolean)
+	local row = self._frame.Panel.Content.List:FindFirstChild("AutoPin")
+	if not row then
+		return
+	end
+	row.State.Text = if on then "On" else "Off"
+	TweenService:Create(row.Toggle, TOGGLE_TWEEN, { BackgroundColor3 = if on then MINT else GREY }):Play()
+	TweenService:Create(row.Toggle.Knob, TOGGLE_TWEEN, {
+		Position = if on then UDim2.new(1, -15, 0.5, 0) else UDim2.new(0, 15, 0.5, 0),
+	}):Play()
+end
+
 local function soloOpen(): boolean
 	local ok, on = pcall(PlayerData.Settings.SoloOpen.Get)
 	return not ok or on ~= false -- on by default
@@ -137,6 +156,7 @@ function Settings:_refresh()
 	self:_paintInvites(not ok or on ~= false)
 	self:_paintSoloOpen(soloOpen())
 	self:_paintLowEffects(lowEffects())
+	self:_paintAutoPin(autoPin())
 end
 
 -- [[ Changing values ]]
@@ -244,6 +264,16 @@ function Settings:Initialize(interface)
 		end))
 	end
 
+	local pinRow = list:FindFirstChild("AutoPin")
+	if pinRow then
+		j:Add(pinRow.Toggle.Activated:Connect(function()
+			local nextValue = not autoPin()
+			self:_paintAutoPin(nextValue) -- the server confirms through PlayerData
+			SettingsRemote:Fire({ Action = "SetAutoPin", Value = nextValue })
+			Sounds.Play("Click")
+		end))
+	end
+
 	j:Add(panel.Content.Reset.Activated:Connect(function()
 		SettingsRemote:Fire({ Action = "Reset" })
 		for _, spec in Build.ROWS do
@@ -252,6 +282,7 @@ function Settings:Initialize(interface)
 		self:_paintInvites(true)
 		self:_paintSoloOpen(true)
 		self:_paintLowEffects(false)
+		self:_paintAutoPin(true)
 		Juice.Pop(panel.Content.Reset, 0.12)
 	end))
 
@@ -262,7 +293,7 @@ function Settings:Initialize(interface)
 			end
 		end))
 	end
-	for _, key in { "DuelInvites", "SoloOpen", "LowEffects" } do
+	for _, key in { "DuelInvites", "SoloOpen", "LowEffects", "AutoPin" } do
 		j:Add(PlayerData.Settings[key].Observe(function()
 			if self.State ~= "Inactive" then
 				self:_refresh()

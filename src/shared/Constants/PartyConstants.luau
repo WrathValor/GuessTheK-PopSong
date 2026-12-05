@@ -23,9 +23,9 @@ return table.freeze({
 
 	-- coins: a stake roll (like a duel's, weighted to the low end) sets the pot, times the match
 	-- multiplier below; the reel shows the multiplied amounts. The pot is paid by placement.
-	-- Same as a public duel's (average ~52 before the multiplier), so private rooms never pay
-	-- better than the public queue.
-	STAKES = table.freeze({ 30, 40, 50, 70, 90, 130 }),
+	-- Same as a public duel's (average ~104 before the multiplier), so private rooms never pay
+	-- better than the public queue. (Doubled with the duel's on 1 Dec 2026.)
+	STAKES = table.freeze({ 60, 80, 100, 140, 180, 260 }),
 	STAKE_WEIGHTS = table.freeze({ 30, 25, 18, 12, 10, 5 }),
 	PAYOUT = table.freeze({ 1, 0.7, 0.5, 0.2, 0.2, 0.2 }), -- 1st … 6th (a 1v1 pays 1st and 2nd)
 	DUEL_PAYOUT = table.freeze({ 1, 0.2 }),

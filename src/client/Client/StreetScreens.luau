@@ -2,7 +2,8 @@
 -- Draws the screens around the street from the server's feed (Engine/StreetScreens publishes
 -- it as JSON on Map.Landmarks.BigScreen's "Feed" attribute).
 --   • Jumbotron (Map.Landmarks.BigScreen.SurfaceGui.Jumbotron): one white panel in the frames'
---     style (yellow title tag, heading, grey subtitle) whose content takes turns every
+--     style (ink title tag, heading, subtitle) on a neon gradient that changes with the slide
+--     (design board "102b"), a ticker of highlights along its foot; its content takes turns every
 --     SLIDE_SECONDS: LIVE NOW · IN THE SHOP NOW · SERVER HIGHLIGHTS · TOP ON THIS SERVER.
 --     IN THE SHOP NOW flips through the shop's 6-hour rotation a page at a time
 --     (SHOP_PAGE_SECONDS each): stage sets → photocards → mics → stages, each card showing the
@@ -24,6 +25,8 @@
 --                  is a Display SurfaceGui                                    → Packs (Albums)
 --       PhotoBooth (Map.StreetMachines.PhotoBooth) YOUR card: photo, title, level, stats
 --                  (each player sees their own)                                → Profile
+--       NPCs       (Map.StreetMachines.<key>, Constants/NpcConstants: Duncan outside the
+--                  record store is the only way to the trade-in counter)      → Dialogue
 --       Daily Song (Map.DailySongBooth, the listening booth on the south paving by the spawn)
 --                  the jukebox Screen: today's number, % solved and YOUR squares
 --                  (from DailySongRemote's State)                              → DailySong
@@ -39,6 +42,7 @@ local TweenService = game:GetService("TweenService")
 
 local Constants = require(ReplicatedStorage.Constants.StreetScreens)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
+local NpcConstants = require(ReplicatedStorage.Constants.NpcConstants)
 local HUDConstants = require(ReplicatedStorage.Constants.HUDConstants)
 local RewardsCatalog = require(ReplicatedStorage.Constants.RewardsCatalog)
 local AnalyticsClient = require(ReplicatedStorage.Modules.AnalyticsClient)
@@ -56,15 +60,20 @@ local LOCAL_PLAYER = Players.LocalPlayer
 local PROMPT_DISTANCE = 9
 local RARITY = { Common = C("FFFFFF"), Uncommon = C("A7E9B8"), Rare = C("9ED8F5"), Epic = C("B9A6FF"), Legendary = C("FFE07A") }
 
--- each slide: its title tag, heading and grey subtitle (the frames' recipe: one white panel)
+-- each slide: its title tag, heading and subtitle, and the panel's gradient behind it
+-- (design board "102b · Big screen v3": a full-bleed neon gradient per slide)
+local function sheen(a: string, b: string, c: string): ColorSequence
+	return ColorSequence.new({ ColorSequenceKeypoint.new(0, C(a)), ColorSequenceKeypoint.new(0.5, C(b)), ColorSequenceKeypoint.new(1, C(c)) })
+end
 local SLIDES = {
-	{ Frame = "SlideLive", Tag = "LIVE NOW" },
-	{ Frame = "SlideShop", Tag = "IN THE SHOP NOW" },
-	{ Frame = "SlideHighlights", Tag = "SERVER HIGHLIGHTS", Heading = "Big moments on this server", Sub = "Comebacks, big pulls and win streaks, as they happen" },
-	{ Frame = "SlideTop", Tag = "TOP ON THIS SERVER", Heading = "Most wins on this server", Sub = "Win duels to get your card up here" },
-	{ Frame = "SlideDaily", Tag = "DAILY SONG" }, -- heading + subtitle from the feed (_titles)
-	{ Frame = "SlideShowcase", Tag = "SHOWCASE", Heading = "Rarest cards on this server", Sub = "Everyone here's best photocard · pin your best card to show it here" },
+	{ Frame = "SlideLive", Tag = "LIVE NOW", Sheen = sheen("FF3D9A", "8B6CFF", "2F7DFF") },
+	{ Frame = "SlideShop", Tag = "IN THE SHOP NOW", Sheen = sheen("FFB800", "FF8A3D", "FF3D9A") },
+	{ Frame = "SlideHighlights", Tag = "SERVER HIGHLIGHTS", Heading = "Big moments on this server", Sub = "Comebacks, big pulls and win streaks, as they happen", Sheen = sheen("2FB8FF", "18B8C9", "2FCF8A") },
+	{ Frame = "SlideTop", Tag = "TOP ON THIS SERVER", Heading = "Most wins on this server", Sub = "Win duels to get your card up here", Sheen = sheen("8B6CFF", "5B3CE0", "2F7DFF") },
+	{ Frame = "SlideDaily", Tag = "DAILY SONG", Sheen = sheen("C24BFF", "E04BC8", "FF6FB5") }, -- heading + subtitle from the feed (_titles)
+	{ Frame = "SlideShowcase", Tag = "SHOWCASE", Heading = "Rarest cards on this server", Sub = "Everyone here's best photocard · pin your best card to show it here", Sheen = sheen("5B3CE0", "C24BFF", "FF3D9A") },
 }
+local TICKER_SPEED = 46 -- the ticker's scroll, in panel pixels a second
 local TAKEOVER_SECONDS = 12 -- a big pull holds the screen this long
 local TAKEOVER_FRESH = 20 -- a big pull older than this (you joined after it) never plays
 local RARITY_CHIP = { -- the showcase's rarity chips
@@ -291,6 +300,38 @@ function Jumbo:_fillHighlights()
 			box.Chip.BackgroundColor3 = if chip then chip[2] else C("FFFFFF")
 		end
 	end
+	self:_fillTicker(list)
+end
+
+-- the ticker along the bottom: every highlight, scrolling right to left (hidden with none)
+function Jumbo:_fillTicker(list)
+	local ticker = self.Content:FindFirstChild("Ticker")
+	if not ticker then
+		return
+	end
+	local parts = {}
+	for _, h in list do
+		table.insert(parts, `★ {h.Text}`)
+	end
+	local line = table.concat(parts, "      ")
+	self.TickerOn = #parts > 0
+	ticker.Visible = self.TickerOn and self.Index ~= 4 -- (the podium runs to the panel's foot)
+	if line == self.TickerLine then
+		return
+	end
+	self.TickerLine = line
+	local label = ticker.Text
+	label.Text = line
+	if self.TickerTween then
+		self.TickerTween:Cancel()
+	end
+	task.defer(function()
+		local width = math.max(label.AbsoluteSize.X / math.max(label.AbsoluteSize.Y / 16, 1e-3), 1)
+		label.Position = UDim2.new(0, ticker.Size.X.Offset, 0.5, 0)
+		local tween = TweenService:Create(label, TweenInfo.new((ticker.Size.X.Offset + width) / TICKER_SPEED, Enum.EasingStyle.Linear, Enum.EasingDirection.In, -1), { Position = UDim2.new(0, -width, 0.5, 0) })
+		self.TickerTween = tween
+		tween:Play()
+	end)
 end
 
 function Jumbo:_fillTop()
@@ -455,6 +496,15 @@ function Jumbo:Show(i: number)
 	end
 	self.Tag.Text = SLIDES[i].Tag
 	self.Heading.Text, self.Subtitle.Text = self:_titles(i)
+	local face = self.Content.Panel.Face
+	local grad = face:FindFirstChild("Sheen")
+	if grad then
+		grad.Color = SLIDES[i].Sheen
+	end
+	local ticker = self.Content:FindFirstChild("Ticker")
+	if ticker then
+		ticker.Visible = self.TickerOn == true and i ~= 4
+	end
 end
 
 -- the next slide that has something to show (or stay put if none do)
@@ -788,6 +838,30 @@ function StreetScreens.Start()
 			local b = machines:FindFirstChild("PhotoBooth")
 			if b then
 				task.spawn(booth, b)
+			end
+			-- the street NPCs (Constants/NpcConstants): E opens their dialogue. Duncan, outside
+			-- the record store, is the only way in to the trade-in counter.
+			for key in NpcConstants do
+				local npc = machines:FindFirstChild(key)
+				local root = npc and npc:WaitForChild("HumanoidRootPart", 10)
+				if root then
+					local n = NpcConstants[key]
+					prompt(root, "Talk", `{n.Name} · {n.Job}`, "Dialogue", { Npc = key, Model = npc })
+					-- their idle, looped here on each client (the root stays anchored; the
+					-- limbs move on their Motor6Ds)
+					local humanoid = npc:FindFirstChildOfClass("Humanoid")
+					local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+					if animator and n.Idle then
+						local anim = Instance.new("Animation")
+						anim.AnimationId = n.Idle
+						local ok, track = pcall(animator.LoadAnimation, animator, anim)
+						if ok and track then
+							track.Looped = true
+							track.Priority = Enum.AnimationPriority.Idle
+							track:Play()
+						end
+					end
+				end
 			end
 		end)
 

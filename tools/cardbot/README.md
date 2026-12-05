@@ -43,6 +43,42 @@ tighter photo. Uploads go 3 at a time with a pause between, named "K-POPPED card
 numbers). Several rejections close together can earn the account a warning, so slow down if
 that happens.
 
+## From Pinterest
+
+```
+/pinterest group:NMIXX album:Fe3O4: BREAK member:Haewon       one member
+/pinterest group:NMIXX album:Fe3O4: BREAK member:Haewon, Lily  several
+/pinterest group:NMIXX album:Fe3O4: BREAK                      everyone in the album with no art yet
+```
+Each member gets a Pinterest search ("NMIXX Haewon Fe3O4: BREAK photocard") and the pins come up
+as a **numbered grid**, 12 a page, best matches first (pins naming the member and the album, then
+the member, then the rest, so you can judge them by eye). Pick a number from each dropdown:
+
+- a group member: **Low rarities** (the decent one: Standard to Store Benefit), **Lucky Draw–Polaroid**
+  and **One of One**. Only her photos still missing are asked for (all three if she has them all,
+  to replace them).
+- a soloist: Version 1, 2, 3.
+
+Flip pages with ◀ ▶; picks stay while you flip, and picking a pin for one slot takes it off
+another. **Done** / **Next member** moves on, **Stop** uploads what's picked so far. While you look
+at one member, the next one's search runs. Then everything picked goes to one preview, the same
+as `/cards`: check the crops, then **Upload** once for all.
+
+- `member` left out on a new album searches the group's lineup from its newest album (the
+  Songs files keep members per album). If the lineup changed, list them in `member`.
+- `search:` replaces "<album> photocard" (a Korean name, the album's other title); the group and
+  member are always searched.
+- `shift:8` moves every crop; `shift:Haewon 8, Lily -5` moves some. `year:` is for a new album.
+
+It runs [gallery-dl](https://github.com/mikf/gallery-dl) (in requirements.txt) and reads only the
+pins' details until you keep one. Pinterest shows far more to a signed-in search: export your
+cookies while signed in (a "cookies.txt" browser extension) to `tools/cardbot/pinterest_cookies.txt`
+(git-ignored; it signs in as you, so never share it). Searches go one at a time; lots of them close
+together can get the cookies flagged.
+
+Pinterest pins are mostly re-uploads of official photocards, so the same moderation advice
+applies, and they're the labels' art: check before you upload.
+
 ## Set up (once)
 
 1. **Python 3.10+** from python.org (tick "Add to PATH"). Then in this folder:

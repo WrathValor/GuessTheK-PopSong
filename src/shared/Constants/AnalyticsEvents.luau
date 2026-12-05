@@ -19,10 +19,19 @@ AnalyticsEvents.Custom = {
 	-- [[ Rounds + games ]]
 	RoundResult = { Fields = { "Song", "Result", "Tier" } }, -- value: seconds to answer (0 = no answer)
 	SongStar = { Fields = { "Song" } }, -- value: the song's new star count (Modules/Library/Mastery)
+	AchievementClaimed = { Fields = { "Id", "Kind" } }, -- value: points (Engine/AchievementService; Kind = Track | Album | Member | Gold | One)
+	TradeIn = { Fields = { "Group", "From" } }, -- value: copies traded in (Engine/AlbumService, Kind = "Trade"; From = the rarity key)
+	CardUpgraded = { Fields = { "Kind", "Rarity" } }, -- value: the level it reached (Engine/CardUpService)
+	CardUpRolled = { Fields = { "Kind1", "Kind2", "How" } }, -- value: card points spent (How = First | Reroll)
+	CardsMelted = { Fields = { "Points" } }, -- value: copies melted into card points
 	BadgeRung = { Fields = { "Ladder", "Group" } }, -- value: the rung reached (1 Bronze … 5 Diamond, 6 Legend; Engine/LadderService)
 	GameFinished = { Fields = { "Outcome", "Mode", "Packs" } }, -- value: correct answers (0-7)
 	PerfectGame = { Fields = { "Mode" } },
 	SoloStarted = { Fields = { "Theme", "OwnedMix" } },
+	-- Rapid Fire (DuelService): a run started; a run ended (value: best streak; Capped = the
+	-- daily cap cut its coins)
+	RapidStarted = { Fields = {} },
+	RapidFinished = { Fields = { "Capped" } },
 	StreakReached = { Fields = { "Streak" } }, -- value: new win streak
 	StreakLost = { Fields = { "Streak" } }, -- value: the streak that was lost
 	LevelUp = { Fields = { "Title" } }, -- value: new level
@@ -43,6 +52,10 @@ AnalyticsEvents.Custom = {
 	-- waiting alone, moved to a real rival on another stage instead of getting a ghost
 	-- (DuelService.scheduleGhost). value: seconds waited; To Waiting (someone alone) / Practice (open practice or a ghost game's results)
 	RivalMoved = { Fields = { "To" } },
+	SearchStarted = { Fields = {} }, -- PLAY › FIND A RIVAL: a background search began (Engine/DuelService)
+	-- the onboarding in detail (Analytics.OnboardStep / OnboardSkipped). value: seconds
+	OnboardStepTime = { Fields = { "Step" } }, -- seconds from the step before to this one
+	OnboardSkipped = { Fields = { "Step" } }, -- Skip pressed: the screen they were on, seconds into the onboarding
 	-- stepped onto someone's open practice (Settings.SoloOpen, DuelService). When MidGame (their
 	-- solo game was on: it ends after the round) / AfterGame (they were on its results)
 	JoinedOpenPractice = { Fields = { "Stage", "When" } },
@@ -53,6 +66,7 @@ AnalyticsEvents.Custom = {
 
 	-- [[ Party Stages (Engine/PartyService) ]]
 	PartyJoined = { Fields = { "Stage", "How" } }, -- How: Host / Walked / Invite / Request
+	PartyFromDuelStage = { Fields = { "Stage" } }, -- HOST A PARTY turned a duel stage into a party stage
 	PartyStarted = { Fields = { "Kind", "Pool" } }, -- value: players; Kind FFA / Duel; Pool All / Custom
 	PartyFinished = { Fields = { "Kind", "Place" } }, -- value: correct answers; Place 1st … / Left
 
@@ -60,6 +74,7 @@ AnalyticsEvents.Custom = {
 	SongRolled = { Fields = { "Result", "Level", "Count" } }, -- Result New / Duplicate; Count "x1" / "x10"
 	Equip = { Fields = { "Kind", "Item" } },
 	DailyClaimed = { Fields = { "Day" } }, -- value: coins
+	DailyPremium = { Fields = { "Pack" } }, -- a premium pack from the daily login (Day 7 / 14; RewardsCatalog.DAILY)
 	QuestClaimed = { Fields = { "Quest" } }, -- value: coins
 	SeasonClaim = { Fields = { "Kind" } }, -- value: milestone number
 	CardUpgrade = { Fields = { "Song" } }, -- value: copies after
@@ -100,10 +115,13 @@ AnalyticsEvents.Custom = {
 
 	-- [[ From the client ]]
 	ScreenOpened = { Fields = { "Screen" }, Client = true, Allowed = {
-		Screen = { "Shop", "Roll", "Inventory", "Index", "Rewards", "News", "Settings", "Queue", "Results", "SaveStreak", "Tutorial", "Party", "Profile", "PlayerCard", "Invite", "Market" },
+		Screen = { "Shop", "Roll", "Inventory", "Index", "Rewards", "News", "Settings", "Queue", "Results", "SaveStreak", "Tutorial", "Party", "Profile", "PlayerCard", "Invite", "Market",
+			-- K-POPPED! screens (controller names: Albums is the Packs screen)
+			"Albums", "Binder", "Events", "Gifts", "DailyLogin", "DailySong", "Season", "Discord", "Play", "Rapid" },
 	} },
 	ShopTabOpened = { Fields = { "Tab" }, Client = true, Allowed = {
-		Tab = { "Featured", "Perks", "Bundles", "Looks", "Coins", "Codes" }, -- the sidebar quick-jump tabs
+		-- the sidebar's tabs (ShopController TABS); the old ones stay so past data still reads
+		Tab = { "Featured", "Upgrades", "Stage", "Profile", "Boosts", "Coins", "Perks", "Bundles", "Looks", "Codes" },
 	} },
 	SoloPickerOpened = { Client = true },
 	-- the Save Streak popup answered (value: the streak on offer); shown = ScreenOpened SaveStreak
@@ -127,6 +145,9 @@ AnalyticsEvents.Custom = {
 	DailyLoginPopup = { Fields = { "From" }, Client = true, Allowed = {
 		From = { "Join" },
 	} },
+	-- DOUBLE IT tapped on the daily login (DailyLoginController; the purchase itself is a Robux
+	-- product, RewardsCatalog.DAILY_DOUBLE); value 1
+	DailyDoubleOpened = { Client = true },
 	-- the Discord window opened by itself for a player who could claim the Fanclub reward
 	-- (DiscordController); value: which time (1–3)
 	DiscordAsk = { Client = true },
@@ -144,7 +165,9 @@ AnalyticsEvents.Custom = {
 -- so SKUs are kinds, not items: shop sinks use the rarity ("Legendary", "Animated"), Robux
 -- sources the product kind ("CoinBundle"), the season track "Track". Per-item detail is in the
 -- ItemBought / RobuxPrompt events instead.
-AnalyticsEvents.Currencies = { Coins = "Coins", XP = "XP", Tickets = "Tickets", GenPacks = "GenPacks", Upgrades = "Upgrades" }
+AnalyticsEvents.Currencies = { Coins = "Coins", XP = "XP", Tickets = "Tickets", GenPacks = "GenPacks", Upgrades = "Upgrades",
+	-- the live event's (Constants/LiveEvents): its currency (Snowflakes) and its unopened packs
+	EventCurrency = "EventCurrency", EventPacks = "EventPacks" }
 AnalyticsEvents.Transactions = {
 	-- sources
 	DuelWin = "DuelWin",
@@ -170,6 +193,7 @@ AnalyticsEvents.Transactions = {
 	ShopStage = "ShopStage",
 	ShopMic = "ShopMic",
 	SeasonTrack = "SeasonTrack", -- (a source: milestone coins)
+	Achievement = "Achievement", -- source: an achievement claimed (sku: its id, "T:PackOpener:3" for a track tier)
 	ShopStyleSet = "ShopStyleSet", -- banner + photocard together
 	ShopStyleBanner = "ShopStyleBanner",
 	ShopStylePhotocard = "ShopStylePhotocard",
@@ -182,17 +206,62 @@ AnalyticsEvents.Transactions = {
 	Album = "Album", -- sink: photocard pulls (sku Coins1 / Coins10; Tickets sku Ticket)
 	CardSell = "CardSell", -- source: selling a card, or copies past Rainbow (sku: the rarity key)
 	Binder = "Binder", -- source: collecting binder earnings (and group badge rungs, sku Badge)
+	-- the live event (Engine/EventService, AlbumService): EventCurrency / EventPacks flows
+	EventMission = "EventMission", -- source: a mission's reward (sku Daily / Event)
+	EventShop = "EventShop", -- sink: Snowflakes spent in the event's shop (sku: the item's Kind)
+	EventPack = "EventPack", -- sink: an event pack opened (EventPacks)
+	Upgrade = "Upgrade", -- sink: a coin upgrade level (sku Upgrade<Key>)
 }
 
--- Funnels (10 max). Onboarding uses Roblox's own onboarding funnel: once per player, and
+-- What Roblox is actually sent. It keeps only 20 transaction types, and the names above (plus
+-- the literal ones some services pass: "Advent", "Code", …) are well past that, so each maps to
+-- one of these 14 and the SKU keeps the detail. Shop = true: the SKU becomes the old name minus
+-- "Shop" (ShopStage → Stage), since the rarity is in ItemBought already. A name not listed here
+-- is sent as it is (Engine/Analytics warns in Studio, so add it).
+AnalyticsEvents.TransactionTypes = {
+	-- playing: every game's coins + XP (sku: the outcome, PerfectBonus, or the mode for XP)
+	DuelWin = "Game", DuelLoss = "Game", DuelDraw = "Game", PerfectBonus = "Game", Solo = "Game", PartyMatch = "Game",
+	-- daily things
+	DailyReward = "DailyReward", VIPDaily = "DailyReward",
+	-- quests + progression
+	Quest = "Quest", QuestBonus = "Quest",
+	LevelReward = "Progression", SeasonTrack = "Progression", Achievement = "Progression",
+	-- one-off and social rewards
+	GroupReward = "Bonus", Fanclub = "Bonus", Code = "Bonus", Referral = "Bonus", LikeGoal = "Bonus", Onboarding = "Bonus",
+	-- Robux
+	RobuxBundle = "RobuxBundle",
+	-- the Market (source: a sale collected; sink: a card bought)
+	MarketSale = "Market", MarketBuy = "Market",
+	-- coin shop cosmetics (sku: Set / Stage / Mic / StyleSet / StyleBanner / StylePhotocard)
+	ShopSet = { Type = "ShopCosmetic", Shop = true }, ShopStage = { Type = "ShopCosmetic", Shop = true },
+	ShopMic = { Type = "ShopCosmetic", Shop = true }, ShopStyleSet = { Type = "ShopCosmetic", Shop = true },
+	ShopStyleBanner = { Type = "ShopCosmetic", Shop = true }, ShopStylePhotocard = { Type = "ShopCosmetic", Shop = true },
+	Gift = "Gift",
+	Upgrade = "Upgrade", SongRoll = "Upgrade", -- (SongRoll: what upgrades were logged as before)
+	-- photocards (ShopPack / RollRefund / ShopSong: the old song roll's, kept in case one turns up)
+	Album = "Album", ShopPack = "Album",
+	CardSell = "CardSell", RollRefund = "CardSell",
+	ShopSong = { Type = "ShopCosmetic", Shop = true },
+	Binder = "Binder",
+	-- the live event
+	EventMission = "Event", EventShop = "Event", EventPack = "Event", Advent = "Event", WinterRound = "Event",
+}
+
+-- Funnels (10 max; all 10 used). Onboarding uses Roblox's own onboarding funnel: once per player, and
 -- logging a step marks every step before it as done, so it only holds the first-game path,
 -- in the order everyone walks it. Things that can happen at any time (opening the shop,
 -- buying, the daily claim, rolling) stay out of it: they'd tick the earlier steps for players
 -- who never played. They have their own events (ScreenOpened, Economy, DailyClaimed, SongRolled).
+-- (2 Dec 2026: the first session is cards first now. Was Joined, SteppedOnStage, AnsweredRound,
+-- FinishedGame, FinishedRealDuel, WonRealDuel: Creator Hub reads steps by number, so compare
+-- from this update on.)
 AnalyticsEvents.Onboarding = {
 	"Joined",
-	"SteppedOnStage",
-	"AnsweredRound",
+	"PickedBias", -- a first bias (Engine/BiasService)
+	"OpenedFirstPack", -- any pack: the free first one, a free pack, a ticket, bought (Engine/AlbumService)
+	"PinnedCard", -- a card pinned, by hand or by auto-pin (Engine/BinderService)
+	"CollectedCoins", -- the binder's coins collected (Engine/BinderService)
+	"BoughtPackWithCoins", -- a pack bought with coins (Engine/AlbumService)
 	"FinishedGame", -- any game: the tutorial, solo practice or a duel
 	"FinishedRealDuel", -- a game against real players (a 1v1 or a party), not solo / tutorial
 	"WonRealDuel",
@@ -200,7 +269,9 @@ AnalyticsEvents.Onboarding = {
 AnalyticsEvents.Funnels = {
 	Duel = { "Queued", "Matched", "Round1", "Round4", "Round7", "Results", "Rematch" },
 	Solo = { "PickerOpened", "Started", "Round1", "Round7", "Results", "PlayedAgain" },
-	-- one per shop visit: opened the shop → a Robux prompt came up → bought (Engine/ShopService)
+	-- one per storefront visit: opened a screen that sells Robux items (Shop, Packs, Events, Save
+	-- Streak) or tapped a Robux offer (MoneyOffer) → a Robux prompt came up → bought
+	-- (Engine/Analytics starts it, Engine/ShopService logs the prompt)
 	Robux = { "ShopOpened", "Prompted", "Bought" },
 	-- the first-join tutorial, one session per player (their UserId). Skipping it is the
 	-- "Tutorial" "Skipped" setting event (SettingsService).
@@ -208,6 +279,30 @@ AnalyticsEvents.Funnels = {
 	-- the K-POPPED! onboarding (TutorialController/Flow), one session per player (their UserId).
 	-- Returning players skip Practice and Collect. Skipping it is the "Onboard" "Skipped" setting event.
 	Onboard = { "Welcome", "Bias", "FirstPack", "Pin", "Upgrade", "Practice", "FreePacks", "Collect", "Done" },
+	-- the same onboarding in detail (Analytics.OnboardStep, one session per player): each screen
+	-- shown, then the thing it asks for done, so the gap shows which instruction loses people.
+	-- Logged only while the onboarding runs; steps a player skips past (a bias already picked,
+	-- returning players' Practice / Collect) are just missing. Started = past the Welcome card.
+	-- Each step also sends OnboardStepTime (seconds since the step before); Skip sends
+	-- OnboardSkipped (the screen they were on, seconds into the onboarding). Added 2 Dec 2026.
+	OnboardSteps = {
+		"Welcome", "Started", "BiasShown", "GroupPicked", "FirstPackOpened", "PinShown", "Pinned",
+		"UpgradeShown", "UpgradeBought", "FreePacksShown", "FreePackOpened", "CollectShown",
+		"Collected", "Done",
+		-- (no Practice steps: the practice game left the onboarding the day this was added; since
+		-- board 98b the player picks a group for the free pack, then maybe their bias, which the
+		-- BiasPicked event counts with "First")
+	},
+	-- one per Packs screen visit (Engine/AlbumService): opened the screen → opened any pack (free,
+	-- ticket, gen pack, event) → bought one with coins → a premium pack
+	Packs = { "Opened", "OpenedPack", "BoughtWithCoins", "BoughtPremium" },
+	-- one per Market visit (Engine/MarketService): opened → looked at a listing → bought it
+	MarketBuy = { "Opened", "ViewedCard", "Bought" },
+	-- one per listing (its id; Engine/MarketService): listed → sold → the coins collected
+	MarketSell = { "Listed", "Sold", "Collected" },
+	-- one per player per event ("<UserId>-<event id>"; Engine/EventService): opened the Events
+	-- screen → claimed a mission → bought in its shop → opened one of its packs
+	Event = { "Opened", "ClaimedMission", "BoughtItem", "OpenedEventPack" },
 }
 
 return AnalyticsEvents

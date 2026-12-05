@@ -1,22 +1,20 @@
---| DiscordController
--- The HUD's Discord button, its window (design board "90 · Community · Discord window v2") and
--- the strip under Shop › Codes (board "90b"); DiscordController/Build makes all three. Only players PolicyService allows Discord links
--- for (AllowedExternalLinkReferences has "Discord") ever see the button; for everyone else it
--- stays hidden and the window won't open. (Studio playtests always show it: Studio's policy
--- lists no links, so it couldn't be tested otherwise.) The window shows the server's invite in a read-only
--- box: Roblox games can't write to the clipboard, so tapping the box or SELECT selects the whole
--- link for the player to copy. There's no reward here: codes are posted in the server itself
--- (RewardsCatalog.CODES, redeemed in Shop › Codes). The window's Teaser strip says a new code
--- is waiting there and when it ends (RewardsCatalog.DISCORD_TEASER), never the code itself.
--- The Shop › Codes strip: players allowed Discord links get "New codes drop in our Discord
--- first" + GET THE LINK (opens this window); everyone else a plain line about updates.
+--| DiscordController (the Fan Club)
+-- The HUD's Fan Club button, its window (design board "90e · Fan Club window · no links") and
+-- the strip under Shop › Codes (board "90b"); DiscordController/Build makes all three. Roblox
+-- ended in-game social links in Feb 2026 (PolicyService's AllowedExternalLinkReferences is
+-- always empty now), so nothing here names the site, shows its logo or links to it: the window
+-- sells the fan club and says it's in the game page's Social links. With no link in it,
+-- everyone sees the button. Codes are posted in the fan club itself (RewardsCatalog.CODES,
+-- redeemed in Shop › Codes). The window's Teaser strip says a new code is waiting there and when
+-- it ends (RewardsCatalog.DISCORD_TEASER), never the code itself.
+-- The Shop › Codes strip: "New codes drop in our fan club first" + FAN CLUB (opens this window).
 -- The window's Claim strip: the Fanclub reward (RewardsCatalog.FANCLUB). CLAIM asks the server
 -- (RewardsRemote "ClaimFanclub"), which checks Bloxlink; the button shows CHECKING… meanwhile,
 -- then a short lock (the cooldown's countdown if the server sent one). A "not verified" or other
 -- answer shows in the strip's Sub line; once claimed it reads CLAIMED for good (the reveal is
 -- PurchasedController's).
--- It also opens by itself now and then for players who could claim the Fanclub reward: allowed
--- Discord links, not claimed, onboarding done. At most once a session, only after ASK_AFTER
+-- It also opens by itself now and then for players who could claim the Fanclub reward: not
+-- claimed, onboarding done. At most once a session, only after ASK_AFTER
 -- seconds in the server, when they're back in the lobby with nothing open (not on a stage),
 -- and never if they already opened it this session. ASK_TIMES times ever (Settings.Hints
 -- "DiscordAsk1"… saved through SettingsService "HintSeen"), so it never nags.
@@ -25,8 +23,6 @@
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
-local PolicyService = game:GetService("PolicyService")
-local RunService = game:GetService("RunService")
 
 -- --------------------------------- Imports -------------------------------- --
 local Janitor = require(ReplicatedStorage.Packages.janitor)
@@ -44,20 +40,18 @@ local Build = require(script.Build)
 
 -- -------------------------------- Variables ------------------------------- --
 local LOCAL_PLAYER = Players.LocalPlayer
-local INVITE = "discord.gg/yRdenDgUXJ"
 local RewardsRemote = Bridgenet.ReferenceBridge("RewardsRemote")
 local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
 local ASK_AFTER = 240 -- seconds in the server before it may open by itself
 local ASK_TIMES = 3 -- times it ever opens by itself (Settings.Hints DiscordAsk1…DiscordAsk3)
 local ASK_DELAY = 2 -- seconds back in the lobby before it opens
-local CLAIM_SUB = "Run /verify in our server, then claim. One time only."
+local CLAIM_SUB = "Run /verify in the fan club, then claim. One time only."
 local CLAIM_GREEN = Color3.fromHex("A7E9B8")
 local CLAIM_GREY = Color3.fromHex("E2DDD2")
 local SUB_INK = Color3.fromHex("4A4560")
 local SUB_RED = Color3.fromHex("C2362C")
 local MIN_LOCK = 3 -- seconds the button stays locked after any answer (the client's debounce)
-local TIP_ALLOWED = "New codes drop in our Discord first."
-local TIP_OTHER = "New codes come with updates and events. Check back often!"
+local TIP_TEXT = "New codes drop in our fan club first."
 
 -- "2d 14h", "5h 03m", "12m" until t
 local function timeLeft(t: number): string
@@ -82,7 +76,7 @@ function Discord.new()
 	self.State = "Inactive" :: UITypes.ControllerState
 	self._interface = nil
 	self._frame = nil :: any
-	self._allowed = false -- PolicyService says Discord links are fine for this player
+	self._allowed = true -- (everyone: the window has no link in it any more)
 	self._ticking = false -- the teaser countdown loop is running
 	self._gapClosed = nil :: boolean? -- the panel is closed up over a hidden teaser strip
 	self._claiming = false -- a ClaimFanclub is waiting on the server
@@ -92,17 +86,6 @@ function Discord.new()
 	self._asking = false -- an ask is waiting out ASK_DELAY
 	self._janitor = Janitor.new()
 	return (self :: any) :: UITypes.Controller
-end
-
--- selects the whole link in the box, ready to copy
-function Discord:_selectLink()
-	local box = self._frame.Panel.Link :: TextBox
-	box.Text = INVITE
-	box:CaptureFocus()
-	task.defer(function()
-		box.CursorPosition = #INVITE + 1
-		box.SelectionStart = 1
-	end)
 end
 
 -- with no teaser strip, everything under it moves up by its height and the panel gets that
@@ -280,7 +263,7 @@ function Discord:_maybeAsk()
 	end)
 end
 
--- Shop › Codes' strip: the Discord line for players allowed Discord links, a plain one otherwise
+-- Shop › Codes' strip: the fan club line + FAN CLUB
 function Discord:_drawTip()
 	local shop = self._interface:ResolveFrame("Interface", "Shop")
 	local codes = shop and shop:FindFirstChild("Panel") and shop.Panel:FindFirstChild("Scroll") and shop.Panel.Scroll:FindFirstChild("Codes")
@@ -288,11 +271,11 @@ function Discord:_drawTip()
 	if not tip then
 		return
 	end
-	tip.Label.Text = if self._allowed then TIP_ALLOWED else TIP_OTHER
-	tip.Tile.Icon.Image = if self._allowed then Build.ICONS.Logo else Build.ICONS.Code
-	tip.Open.Visible = self._allowed
-	tip.OpenShadow.Visible = self._allowed
-	tip.Label.Size = UDim2.fromOffset(tip.Size.X.Offset - 62 - (if self._allowed then 190 else 20), 24)
+	tip.Label.Text = TIP_TEXT
+	tip.Tile.Icon.Image = Build.ICONS.Logo
+	tip.Open.Visible = true
+	tip.OpenShadow.Visible = true
+	tip.Label.Size = UDim2.fromOffset(tip.Size.X.Offset - 62 - 190, 24)
 end
 
 function Discord:Initialize(interface)
@@ -301,9 +284,7 @@ function Discord:Initialize(interface)
 	self._frame = interface:ResolveFrame("Interface", "Discord")
 	self._frame.Visible = false
 	local panel = self._frame.Panel
-	panel.Link.Text = INVITE
 	ButtonScale.Apply(panel.Close)
-	ButtonScale.Apply(panel.Select)
 
 	j:Add(panel.Close.Activated:Connect(function()
 		Sounds.Play("Click")
@@ -311,20 +292,6 @@ function Discord:Initialize(interface)
 	end))
 	j:Add(self._frame.Scrim.Activated:Connect(function()
 		self._interface:Close(self.Name)
-	end))
-	j:Add(panel.Select.Activated:Connect(function()
-		Sounds.Play("Click")
-		self:_selectLink()
-		Juice.Pop(panel.Link, 0.08)
-	end))
-	-- tapping the box selects it all too; nothing typed into it sticks
-	j:Add(panel.Link.Focused:Connect(function()
-		self:_selectLink()
-	end))
-	j:Add(panel.Link:GetPropertyChangedSignal("Text"):Connect(function()
-		if panel.Link.Text ~= INVITE then
-			panel.Link.Text = INVITE
-		end
 	end))
 
 	-- the Fanclub claim
@@ -355,7 +322,7 @@ function Discord:Initialize(interface)
 		end
 	end)
 
-	-- the HUD button: only once PolicyService allows Discord links
+	-- the HUD button (everyone sees it)
 	local hud = LOCAL_PLAYER:WaitForChild("PlayerGui"):WaitForChild("Interface"):WaitForChild("HUD")
 	local buttons = hud:WaitForChild("Buttons")
 	local button = buttons:FindFirstChild("Discord") :: GuiButton?
@@ -369,7 +336,7 @@ function Discord:Initialize(interface)
 			end
 		end))
 	end
-	-- Shop › Codes' GET THE LINK
+	-- Shop › Codes' FAN CLUB button
 	local shop = interface:ResolveFrame("Interface", "Shop")
 	local codes = shop and shop:FindFirstChild("Panel") and shop.Panel:FindFirstChild("Scroll") and shop.Panel.Scroll:FindFirstChild("Codes")
 	local tip = codes and codes:FindFirstChild("Tip")
@@ -384,25 +351,12 @@ function Discord:Initialize(interface)
 	end
 	self:_drawTip()
 
-	task.spawn(function()
-		local ok, info = pcall(PolicyService.GetPolicyInfoForPlayerAsync, PolicyService, LOCAL_PLAYER)
-		local allowed = false
-		if ok and type(info) == "table" and type(info.AllowedExternalLinkReferences) == "table" then
-			allowed = table.find(info.AllowedExternalLinkReferences, "Discord") ~= nil
-		end
-		-- (Studio's policy lists no links at all: show it there so it can be tested)
-		if RunService:IsStudio() then
-			allowed = true
-		end
-		self._allowed = allowed
-		if button then
-			button.Visible = allowed
-		end
-		if shadow then
-			shadow.Visible = allowed
-		end
-		self:_drawTip()
-	end)
+	if button then
+		button.Visible = true
+	end
+	if shadow then
+		shadow.Visible = true
+	end
 end
 
 function Discord:Activate()
@@ -412,7 +366,6 @@ function Discord:Activate()
 		end)
 		return Promise.resolve()
 	end
-	self._frame.Panel.Link.Text = INVITE
 	self._frame.Visible = true
 	self._openedThisSession = true
 	self:_drawClaim(if self._claimed or fanclubClaimed() then nil else CLAIM_SUB, false)
@@ -441,7 +394,6 @@ function Discord:Deactivate()
 		return Promise.resolve()
 	end
 	self.State = "Deactivating"
-	self._frame.Panel.Link:ReleaseFocus()
 	return FrameTransition.Close(self._frame):andThen(function()
 		self._frame.Visible = false
 		self.State = "Inactive"

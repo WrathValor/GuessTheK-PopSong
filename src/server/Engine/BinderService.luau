@@ -1,7 +1,7 @@
 --| BinderService
 -- The K-POPPED! binder's money side (design boards "6 · Binder page + Collect", "32 · Binder · pin
 -- 3 cards to earn"). Your PINNED cards (Inventory.Pins, Albums.PinSlots of them) earn coins an
--- hour (Modules/Library/Albums.EarnPerHour: rarity × level × bias, ×2 with the 2× Coins pass,
+-- hour (Modules/Library/Albums.EarnPerHour: rarity × level × bias × a finished album, ×2 with the 2× Coins pass,
 -- Albums.Boost): the full rate while you're
 -- online, AlbumConstants.OFFLINE_EARN of it while you're away, up to BINDER_CAP_SECONDS of
 -- earnings. The rest of the binder earns nothing, so a
@@ -13,7 +13,9 @@
 -- changes, what the old rate earned is banked first (BinderService.Bank), so a new card never
 -- pays for the hours before you had it and a sold one keeps what it already earned. Online
 -- players are banked at full rate every ONLINE_BANK_SECONDS, so the time since the last bank
--- when someone joins is their time away: it's banked at OFFLINE_EARN as they join.
+-- when someone joins is their time away: it's banked at OFFLINE_EARN as they join, and what it
+-- earned goes on the player for the "While you were away" pop-up (attributes AwaySeconds,
+-- AwayCoins, AwayCapped = they were away longer than the binder holds).
 --
 -- Event cards: while an event with Binder rates is live (Constants/LiveEvents), each pinned card
 -- from its set also earns the event's currency (Albums.EventRate: low, plain rates) on the same
@@ -27,6 +29,12 @@
 -- Pinning: a card you own, into a free slot, or in place of a pinned one (Replace = its id);
 -- selling your last copy of a pinned card unpins it.
 --
+-- Auto-pin (Settings.AutoPin, on by default): whenever your cards, bias or pin slots change,
+-- and as you join, empty slots fill with your best earners and a better pull swaps out
+-- a weaker pin (Albums.AutoPins). Players weren't pinning, so their binder earned nothing.
+-- Unpinning by hand leaves the slot empty until your cards next change. Turned off, pins only
+-- change when you pin by hand.
+--
 -- BinderRemote request: { Action = "Collect" }
 --                       { Action = "Pin", Card = card id, Replace = pinned card id? }
 --                       { Action = "Unpin", Card = card id }
@@ -37,6 +45,7 @@
 --                       Owners: { …, Album, Owners = { [member key] = owner's name } }
 --                       Pin / Unpin: { …, Card, Pins = Inventory.Pins value, Full? = no free slot }
 -- Pushed:               { Message = "Binder", Action = "SetBonus", Ok = true, Albums = { ids }, Coins }
+-- Pushed:               { Message = "Binder", Action = "AutoPin", Ok = true, Added = { card ids }, Pins }
 --   Confirm = true on a Sell reply: it's the last copy of your bias's card, ask again.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -53,6 +62,7 @@ local AnalyticsEvents = require(ReplicatedStorage.Constants.AnalyticsEvents)
 local Analytics = require(script.Parent.Analytics)
 local SerialService = require(script.Parent.SerialService)
 local RewardsService = require(script.Parent.RewardsService)
+local CardUps = require(ReplicatedStorage.Modules.Library.CardUps)
 
 local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
 
@@ -139,8 +149,19 @@ local function collect(player: Player, data)
 	if flakes > 0 then
 		Analytics.Economy(player, "Source", "EventCurrency", flakes, data.Events.Currency.Get(), AnalyticsEvents.Transactions.Binder, "Collect")
 	end
-	reply(player, "Collect", true, nil, { Coins = coins, Event = flakes })
+	-- Fan buzz (Modules/Library/CardUps): pinned cards with it pay XP, a share of the coins
+	local lv = Upgrades.Levels(data)
+	local buzz = math.floor(coins * CardUps.Buzz((lv :: any).CardUps, data.Inventory.Pins.Get(), Albums.PinSlots(lv)))
+	if buzz > 0 then
+		PlayerData.Batch(player, function()
+			data.Player.XP.Increment(buzz)
+		end)
+		Analytics.Economy(player, "Source", "XP", buzz, data.Player.XP.Get(), AnalyticsEvents.Transactions.Binder, "FanBuzz")
+	end
+	reply(player, "Collect", true, nil, { Coins = coins, Event = flakes, XP = if buzz > 0 then buzz else nil })
 	RewardsService.RecordStats(player, { Collects = 1, BinderCoins = coins })
+	Analytics.Onboarding(player, "CollectedCoins")
+	Analytics.OnboardStep(player, "Collected", data)
 end
 
 local function sell(player: Player, data, cardId: any, where: any, confirm: boolean)
@@ -270,6 +291,8 @@ local function pin(player: Player, data, cardId: any, replace: any)
 	end)
 	reply(player, "Pin", true, nil, { Card = cardId, Pins = Albums.PinValue(pins) })
 	RewardsService.RecordStats(player, { Pins = 1 })
+	Analytics.Onboarding(player, "PinnedCard")
+	Analytics.OnboardStep(player, "Pinned", data) -- (by hand: auto-pin is the onboarding funnel's PinnedCard only)
 end
 
 local function unpin(player: Player, data, cardId: any)
@@ -283,6 +306,56 @@ local function unpin(player: Player, data, cardId: any)
 		end)
 	end
 	reply(player, "Unpin", true, nil, { Card = cardId, Pins = Albums.PinValue(pins) })
+end
+
+-- [[ Auto-pin ]]
+
+-- Fills and upgrades the pins when Settings.AutoPin is on (Albums.AutoPins), banking first.
+-- Returns the card ids it pinned. (no yield)
+function BinderService.AutoPin(player: Player, data): { string }
+	if data.Settings.AutoPin.Get() == false then
+		return {}
+	end
+	local cards = data.Inventory.Cards.Get() or {}
+	local before = data.Inventory.Pins.Get()
+	local lv = Upgrades.Levels(data)
+	local pins, added = Albums.AutoPins(cards, data.Inventory.Bias.Get(), before, Albums.PinSlots(lv), (lv :: any).CardUps)
+	local value = Albums.PinValue(pins)
+	if #added == 0 or value == before then
+		return {}
+	end
+	PlayerData.Batch(player, function()
+		BinderService.Bank(data)
+		data.Inventory.Pins.Set(value)
+	end)
+	reply(player, "AutoPin", true, nil, { Added = added, Pins = value })
+	Analytics.Onboarding(player, "PinnedCard")
+	return added
+end
+
+-- runs AutoPin once after a burst of changes (a pack's pulls land together)
+local function watchAutoPin(player: Player, data)
+	local pending = false
+	local function check()
+		if pending then
+			return
+		end
+		pending = true
+		task.delay(0.5, function()
+			pending = false
+			if player.Parent and arrived[player] then
+				local ok, err = pcall(BinderService.AutoPin, player, data)
+				if not ok then
+					warn(`[BinderService] AutoPin failed for {player.Name}: {err}`)
+				end
+			end
+		end)
+	end
+	data.Inventory.Cards.Observe(check)
+	data.Inventory.Bias.Observe(check)
+	data.Inventory.ShopUpgrades.Observe(check)
+	data.Settings.AutoPin.Observe(check)
+	check()
 end
 
 -- [[ Set bonuses ]]
@@ -331,8 +404,18 @@ function BinderService.Start()
 	local function joined(player: Player)
 		local ok, data = pcall(PlayerData.WaitForData, player)
 		if ok and data and player.Parent then
-			BinderService.Bank(data, os.time(), AlbumConstants.OFFLINE_EARN)
+			local now, since = os.time(), data.Rewards.BinderAt.Get() or 0
+			local before = BinderService.Waiting(data, since)
+			BinderService.Bank(data, now, AlbumConstants.OFFLINE_EARN)
 			arrived[player] = true
+			-- for the "While you were away" pop-up (MarketAwayController)
+			if since > 0 then
+				local after = BinderService.Waiting(data, now)
+				player:SetAttribute("AwaySeconds", now - since)
+				player:SetAttribute("AwayCoins", math.max(0, after - before))
+				player:SetAttribute("AwayCapped", now - since > Upgrades.CapSeconds(Upgrades.Levels(data)))
+			end
+			watchAutoPin(player, data)
 		end
 	end
 	for _, player in Players:GetPlayers() do

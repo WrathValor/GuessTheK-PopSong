@@ -54,7 +54,8 @@ local KEPT = 100 -- entries Scribe keeps per board (PlayerData Leaderboards Limi
 local FLIP = 10 -- seconds between boards while nobody's tapped a tab
 local IDLE = 30 -- seconds after your last tap before it flips again
 local TAB_OFF = C("FFFFFF")
-local LIST_TINT = 0.12 -- the list panel: the board's colour, a shade darker (not cream)
+local LIST_TINT = 0.22 -- the list panel: the board's colour, a shade darker (not cream)
+local STICKER = C("FFE600") -- the vibrant boards' yellow (taglines, active tab)
 
 local Leaderboards = {}
 
@@ -68,14 +69,14 @@ local function own(path): () -> number?
 	end
 end
 local BOARDS = {
-	MostWins = { Face = C("A7E9B8"), Frame = C("9ED8F5"), SubColour = YELLOW, Sub = "MOST WINS · ALL TIME", Unit = "wins", Local = own(PlayerData.Statistics.Wins) },
-	MostAnswers = { Face = C("9ED8F5"), Frame = C("A7E9B8"), SubColour = C("9ED8F5"), Sub = "MOST CORRECT ANSWERS · ALL TIME", Unit = "right", Local = own(PlayerData.Statistics.CorrectAnswers) },
-	TopStreaks = { Face = C("B9A6FF"), Frame = YELLOW, SubColour = C("FF9EC4"), Sub = "BEST WIN STREAK · ALL TIME", Unit = "streak", Local = own(PlayerData.Statistics.HighestStreak) },
-	PerfectGames = { Face = YELLOW, Frame = C("FF9EC4"), SubColour = YELLOW, Sub = "7–0 WINS · ALL TIME", Unit = "perfect", Local = own(PlayerData.Statistics.PerfectGames) },
+	MostWins = { Face = C("7A5CFF"), Frame = C("2FD3FF"), SubColour = STICKER, Sub = "MOST WINS · ALL TIME", Unit = "wins", Local = own(PlayerData.Statistics.Wins) },
+	MostAnswers = { Face = C("2F7DFF"), Frame = C("3BE3A0"), SubColour = STICKER, Sub = "MOST CORRECT ANSWERS · ALL TIME", Unit = "right", Local = own(PlayerData.Statistics.CorrectAnswers) },
+	TopStreaks = { Face = C("FF3D9A"), Frame = C("FF8A3D"), SubColour = STICKER, Sub = "BEST WIN STREAK · ALL TIME", Unit = "streak", Local = own(PlayerData.Statistics.HighestStreak) },
+	PerfectGames = { Face = C("FF8A3D"), Frame = STICKER, SubColour = STICKER, Sub = "7–0 WINS · ALL TIME", Unit = "perfect", Local = own(PlayerData.Statistics.PerfectGames) },
 	TopFans = {
-		Face = C("FF9EC4"), -- full-strength pastels, like Join's pink (pale ones wash out under the bloom)
-		Frame = C("B9A6FF"),
-		SubColour = C("FF9EC4"),
+		Face = C("C24BFF"), -- full-strength neons (PlazaBoardsV3); pale ones wash out under the bloom
+		Frame = C("FF6FB5"),
+		SubColour = STICKER,
 		Sub = "HIGHEST LEVEL · ALL TIME",
 		Format = function(xp: number): string
 			return `Lv {Levels.FromXP(xp)}`
@@ -84,9 +85,9 @@ local BOARDS = {
 	},
 }
 BOARDS.TopCollectors = {
-	Face = C("FFB8A8"),
-	Frame = YELLOW,
-	SubColour = YELLOW,
+	Face = C("18B8C9"),
+	Frame = C("3BE3A0"),
+	SubColour = STICKER,
 	Sub = "COLLECTION POINTS · ALL TIME",
 	Unit = "pts",
 	Format = function(points: number): string

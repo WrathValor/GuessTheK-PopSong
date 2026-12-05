@@ -26,6 +26,8 @@ local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
+local AnalyticsEvents = require(ReplicatedStorage.Constants.AnalyticsEvents)
+local Analytics = require(script.Parent.Analytics) -- Engine/Analytics
 
 local EventRemote = Bridgenet.ReferenceBridge("EventRemote")
 
@@ -121,9 +123,22 @@ local function claim(player: Player, data, id: any)
 		end
 		claimed.Add(id)
 		grantReward(data, mission.Reward)
-		result = { true, mission.Text, mission.Reward }
+		result = { true, mission.Text, mission.Reward, live, daily }
 	end)
 	reply(player, "Claim", result[1], result[2], { Id = id, Reward = result[3] })
+	-- analytics: the Event funnel, and the Snowflakes / packs it paid (sku Daily / Event)
+	local reward, live = result[3], result[4]
+	if result[1] and reward and live then
+		local TX = AnalyticsEvents.Transactions
+		local sku = if result[5] then "Daily" else "Event"
+		Analytics.EventStep(player, live.Id, "ClaimedMission")
+		if (reward.Currency or 0) > 0 then
+			Analytics.Economy(player, "Source", "EventCurrency", reward.Currency, data.Events.Currency.Get(), TX.EventMission, sku)
+		end
+		if (reward.Packs or 0) > 0 then
+			Analytics.Economy(player, "Source", "EventPacks", reward.Packs, data.Events.Packs.Get(), TX.EventMission, sku)
+		end
+	end
 end
 
 -- the shop: what each Kind gives (inside a Batch)
@@ -203,9 +218,20 @@ local function buy(player: Player, data, id: any)
 		data.Events.Bought[id].Set((data.Events.Bought[id].Get() or 0) + 1)
 		data.Events.BoughtToday[id].Set((data.Events.BoughtToday[id].Get() or 0) + 1)
 		GRANTS[item.Kind](data, item)
-		result = { true, `Bought {item.Name}`, item }
+		result = { true, `Bought {item.Name}`, item, live }
 	end)
 	reply(player, "Buy", result[1], result[2], { Id = id, Item = result[3] })
+	-- analytics: the Event funnel, and the Snowflakes spent (sku: the item's Kind)
+	local item, live = result[3], result[4]
+	if result[1] and item and live then
+		Analytics.EventStep(player, live.Id, "BoughtItem")
+		Analytics.Economy(player, "Sink", "EventCurrency", item.Price, data.Events.Currency.Get(), AnalyticsEvents.Transactions.EventShop, item.Kind)
+		if item.Kind == "Pack" then
+			Analytics.Economy(player, "Source", "EventPacks", 1, data.Events.Packs.Get(), AnalyticsEvents.Transactions.EventShop, "Pack")
+		elseif item.Kind == "Coins" then
+			Analytics.Economy(player, "Source", "Coins", item.Amount, Currencies.Data(data, "Coins").Get(), AnalyticsEvents.Transactions.EventShop, "Coins")
+		end
+	end
 end
 
 local ACTIONS = {

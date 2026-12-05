@@ -2,7 +2,8 @@
 -- A K-POPPED! photocard at any size, for screens other than the binder and the packs (the
 -- profile showcase and its card picker; the binder and packs have their own builders).
 --   Photocard.Build(parent, name, w, h, rotation?)   -- in Studio, from a screen's Build module
---   Photocard.Paint(card, cardId, copies, serial?, date?)   -- at runtime; hides the card for a bad id
+--   Photocard.Paint(card, cardId, copies, serial?, date?, ups?)   -- at runtime; hides the card for a bad id
+--     (ups: the card's saved upgrades, Inventory.CardUps[id], for your own cards: CardDecor.PaintUps)
 -- The card is a holder (transparent) with Glow (Gold / Rainbow halo), Shadow and Face. Face
 -- has the rarity's colour and Foil gradient; Photo (Art, Silhouette, Shine, Stamp, Serial,
 -- Signature); Member; Level (GOLD / RAINBOW chip). The rarity looks are the same ladder as the
@@ -122,12 +123,13 @@ function Photocard.Build(parent: Instance, name: string, w: number, h: number, r
 	local level = chip(face, "Level", n(8), { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -pad, 1, -bottom + n(4)), BackgroundColor3 = GOLD, Text = "GOLD", Visible = false })
 	new("UIGradient", { Name = "Rainbow", Color = RAINBOW, Enabled = false }, level)
 	CardDecor.Build(root, face, photo) -- the v2 rarity looks + level stars
+	CardDecor.BuildUps(root, face, photo) -- card upgrades
 	return root
 end
 
 -- [[ Paint (runtime) ]]
 
-function Photocard.Paint(card: Instance, cardId: string?, copies: number, serial: number?, date: number?): any
+function Photocard.Paint(card: Instance, cardId: string?, copies: number, serial: number?, date: number?, ups: string?): any
 	local info = cardId and cardId ~= "" and Albums.Card(cardId)
 	if not info then
 		card.Visible = false
@@ -164,7 +166,7 @@ function Photocard.Paint(card: Instance, cardId: string?, copies: number, serial
 	card.Glow.Visible = level ~= "Normal"
 	card.Glow.BackgroundColor3 = if level == "Gold" then GOLD else WHITE
 	card.Glow.Rainbow.Enabled = level == "Rainbow"
-	CardDecor.Paint(card, face, info.Id, copies, { Serial = serial, Date = date }) -- the v2 looks over the base
+	CardDecor.Paint(card, face, info.Id, copies, { Serial = serial, Date = date, Ups = ups }) -- the v2 looks over the base
 	card.Visible = true
 	return info
 end

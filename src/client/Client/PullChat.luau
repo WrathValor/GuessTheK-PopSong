@@ -14,7 +14,6 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TextChatService = game:GetService("TextChatService")
 
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
-local Sounds = require(ReplicatedStorage.Modules.Sounds)
 
 local AlbumRemote = Bridgenet.ReferenceBridge("AlbumRemote")
 local LOCAL_PLAYER = Players.LocalPlayer
@@ -95,10 +94,7 @@ function PullChat.Start()
 		local channel = line and systemChannel()
 		if channel then
 			channel:DisplaySystemMessage(line)
-			-- a soft chime for someone else's big pull (your own has the whole reveal)
-			if packet.UserId ~= Players.LocalPlayer.UserId then
-				Sounds.Play("PullAnnounce")
-			end
+			-- (no chime for other players' pulls any more, 1 Dec 2026: it got annoying)
 		end
 	end)
 end

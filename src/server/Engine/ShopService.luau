@@ -334,12 +334,15 @@ local function buyUpgrade(player: Player, data, packet)
 		BinderService.Bank(data, now)
 		AlbumService.SettleFree(data, now)
 		data.Inventory.ShopUpgrades[key].Set(level + 1)
-	end, "Roll", `Upgrade{key}`)
+	end, "Upgrade", key)
 	if not ok then
 		packet = table.clone(packet)
 		packet.Short = { Kind = "Coins", Need = price, Name = up.Name }
 	end
 	reply(player, packet, ok, if ok then `{up.Name} upgraded: {Upgrades.Effect(key, level + 1)}` else "Not enough coins")
+	if ok then
+		Analytics.OnboardStep(player, "UpgradeBought", data)
+	end
 end
 
 local ACTIONS = {

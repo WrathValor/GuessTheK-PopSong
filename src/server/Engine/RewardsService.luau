@@ -33,9 +33,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local GroupService = game:GetService("GroupService")
 local HttpService = game:GetService("HttpService")
-local PolicyService = game:GetService("PolicyService")
 local MemoryStoreService = game:GetService("MemoryStoreService")
-local RunService = game:GetService("RunService")
 
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Server
@@ -166,11 +164,16 @@ local function claimDaily(player: Player, data)
 	end
 	local reward = Catalog.DAILY[index]
 	local boosts = Catalog.DailyBoosts(reward)
+	-- a premium pack (Day 7 / 14): one to open from the Packs page (Inventory.PremiumOwned)
+	local premium = if reward.Premium and Catalog.DAILY_PREMIUM[reward.Premium] then reward.Premium else nil
 	local _, day = Catalog.DailyWeek(index)
 	PlayerData.Batch(player, function()
 		data.Rewards.DailyStreak.Set(nextStreak)
 		data.Rewards.LastDailyClaim.Set(now)
 		grant(data, reward)
+		if premium then
+			data.Inventory.PremiumOwned[premium].Increment(1)
+		end
 		-- potion time, like a bought potion (Engine/BoostService runs the clock)
 		for _, b in boosts do
 			local clock = data.Boosts[b.Kind]
@@ -181,6 +184,9 @@ local function claimDaily(player: Player, data)
 	StreakReminders.Schedule(player, data) -- today's claimed: tomorrow's reminder instead
 	Analytics.Event(player, "DailyClaimed", coins, `Day{index}`) -- 1–14 (8–14 = the second week)
 	logReward(player, data, reward, "DailyReward", "DailyReward")
+	if premium then
+		Analytics.Event(player, "DailyPremium", 1, premium)
+	end
 	-- what it gave, for the reveal (DailyLoginController) and the Rewards screen's claim toast
 	local items = {}
 	for _, r in Catalog.RewardList(reward) do
@@ -189,12 +195,15 @@ local function claimDaily(player: Player, data)
 	for _, b in boosts do
 		table.insert(items, { Kind = "Boost", Boost = b.Kind, Amount = b.Minutes })
 	end
+	if premium then
+		table.insert(items, { Kind = "Premium", Id = premium, Amount = 1 })
+	end
 	local text = Catalog.RewardText(reward)
 	for _, b in boosts do
-		text ..= `{if text == "" then "" else " · "}{b.Minutes} min 2× {b.Kind} potion`
+		text ..= `{if text == "" then "" else " · "}{b.Minutes} min {if b.Kind == "Luck" then "Luck" else `2× {b.Kind}`} potion`
 	end
-	reply(player, "ClaimDaily", true, `Day {day}: {text}`, coins, {
-		Toast = { Source = `Daily login · Day {day}`, Items = items, Streak = nextStreak },
+	reply(player, "ClaimDaily", true, `Day {index}: {text}`, coins, {
+		Toast = { Source = `Daily login · Day {index}`, Items = items, Streak = nextStreak },
 		Day = day,
 		Index = index,
 		Streak = nextStreak,
@@ -398,7 +407,7 @@ local function claimGroup(player: Player, data)
 	end
 	PlayerData.Batch(player, function()
 		data.Rewards.Claimed.Add(g.ClaimedKey)
-		data.Currencies.Won.Increment(g.Coins)
+		Currencies.Data(data, "GenPacks").Increment(g.GenPacks)
 		if not data.Inventory.Stages.Has(g.Stage) then
 			data.Inventory.Stages.Add(g.Stage)
 		end
@@ -406,12 +415,12 @@ local function claimGroup(player: Player, data)
 			data.Inventory.Titles.Add(g.Title)
 		end
 	end)
-	Analytics.Event(player, "GroupRewardClaimed", g.Coins)
-	Analytics.Economy(player, "Source", "Coins", g.Coins, data.Currencies.Won.Get(), "GroupReward", "GroupReward")
-	reply(player, "ClaimGroup", true, `+{g.Coins} coins, Group Exclusive stage + {g.Title} title`, g.Coins, {
+	Analytics.Event(player, "GroupRewardClaimed", g.GenPacks)
+	Analytics.Economy(player, "Source", "GenPacks", g.GenPacks, Currencies.Data(data, "GenPacks").Get(), "GroupReward", "GroupReward")
+	reply(player, "ClaimGroup", true, `+{g.GenPacks} gen packs, Group Exclusive stage + {g.Title} title`, nil, {
 		Toast = {
 			Source = "Group reward",
-			Items = { { Kind = "Coins", Amount = g.Coins }, { Kind = "Stage", Name = "Group Exclusive" }, { Kind = "Title", Name = g.Title } },
+			Items = { { Kind = "GenPacks", Amount = g.GenPacks }, { Kind = "Stage", Name = "Group Exclusive" }, { Kind = "Title", Name = g.Title } },
 		},
 	})
 end
@@ -423,16 +432,6 @@ end
 local lastCheck: { [number]: number } = {} -- userId → os.clock() of their last Bloxlink check
 local notYet: { [number]: number } = {} -- userId → os.time() a "not verified" answer stands until
 local dayCounter = MemoryStoreService:GetSortedMap("BloxlinkChecks")
-
--- true when this player may see Discord links (Studio's policy lists none: allowed there for testing)
-local function discordAllowed(player: Player): boolean
-	if RunService:IsStudio() then
-		return true
-	end
-	local ok, info = pcall(PolicyService.GetPolicyInfoForPlayerAsync, PolicyService, player)
-	return ok and type(info) == "table" and type(info.AllowedExternalLinkReferences) == "table"
-		and table.find(info.AllowedExternalLinkReferences, "Discord") ~= nil
-end
 
 -- takes one check from today's shared allowance; false once DailyCap is reached
 -- (if MemoryStore itself fails, the check goes ahead: Bloxlink's own limit still stands)
@@ -495,12 +494,11 @@ local function claimFanclub(player: Player, data)
 	if data.Rewards.Claimed.Has(f.ClaimedKey) then
 		return no("Already claimed", "Claimed")
 	end
-	if not discordAllowed(player) then
-		return no("Not available", "Error")
-	end
+	-- (it used to ask PolicyService for Discord links first; that list has been empty for
+	-- everyone since Roblox ended in-game social links in Feb 2026. Bloxlink alone decides.)
 	-- a "not verified" answer stands for a while: tapping again costs nothing
 	if (notYet[uid] or 0) > os.time() then
-		return no("Not verified yet: run /verify in our server first", "NotVerified")
+		return no("Not verified yet: run /verify in the fan club first", "NotVerified")
 	end
 	local since = os.clock() - (lastCheck[uid] or -math.huge)
 	if since < f.Cooldown then
@@ -518,7 +516,7 @@ local function claimFanclub(player: Player, data)
 	if not verified then
 		notYet[uid] = os.time() + f.NotYetFor
 		Analytics.Event(player, "FanclubNotVerified", 1)
-		return no("Not verified yet: run /verify in our server first", "NotVerified")
+		return no("Not verified yet: run /verify in the fan club first", "NotVerified")
 	end
 	notYet[uid] = nil
 	PlayerData.Batch(player, function()
@@ -652,7 +650,8 @@ end
 
 -- Moves quest counters by stat name (RewardsCatalog.QUEST_STATS), daily and weekly together:
 -- { Packs = 5, Lucky = 1 } from AlbumService, { Collects = 1, BinderCoins = 420 } from
--- BinderService. Zeros and unknown stats are skipped. Call it outside any other Batch.
+-- BinderService. Zeros and unknown stats are skipped. Packs and BinderCoins also go into the
+-- lifetime Statistics.PacksOpened / BinderCollected (achievements). Call it outside any other Batch.
 function RewardsService.RecordStats(player: Player, stats: { [string]: number })
 	-- the live event's missions count the same things (Engine/EventService)
 	EventService.Record(player, {
@@ -682,6 +681,13 @@ function RewardsService.RecordStats(player: Player, stats: { [string]: number })
 				data.Rewards.Quest[stat].Increment(n)
 				data.Rewards.WeekQuest[stat].Increment(n)
 			end
+		end
+		-- the lifetime counters achievements read (Modules/Library/Achievements)
+		if (stats.Packs or 0) > 0 then
+			data.Statistics.PacksOpened.Increment(stats.Packs)
+		end
+		if (stats.BinderCoins or 0) > 0 then
+			data.Statistics.BinderCollected.Increment(stats.BinderCoins)
 		end
 	end)
 end

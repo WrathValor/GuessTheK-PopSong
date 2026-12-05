@@ -19,39 +19,67 @@
 --                   reaching the level, the claim just collects the card.
 -- A reward is a table of currency amounts: { Coins = 75, Tickets = 1, Upgrades = 1 }
 -- (Constants/Currencies ids); RewardList turns it into display order.
---   • Group reward – one time: join the Roblox group, get GROUP.Coins, the group stage and
+--   • Group reward – one time: join the Roblox group, get GROUP.GenPacks gen packs, the group stage and
 --                   the GROUP.Title title.
 --   • Codes – typed into the shop's code box; each pays its rewards once per account
 --             (Rewards.Claimed "Code:<CODE>"). Codes past their Expires (os.time) stop working.
 
 local RewardsCatalog = {}
 
--- The daily login, Week 1 then Week 2 (the "Daily login 1–3" boards). Each day is a reward
--- table (Coins / Tickets) plus CoinsBoost / XPBoost = minutes of 2× potion time.
+-- The daily login, Week 1 then Week 2 (design boards "106 / 106b · Daily login v2"; was mostly
+-- coins until 5 Dec 2026). Each day is a reward table: Coins / Tickets / GenPacks, potion time
+-- (CoinsBoost / XPBoost = minutes of a 2× potion, LuckBoost = minutes of the Luck potion) and
+-- Premium = a premium pack's key (AlbumConstants.PREMIUM_PACKS: one to open, Inventory.PremiumOwned).
+-- Packs, not coins: every day opens something, and Day 7 / Day 14 are premium packs. Checked
+-- against assets/KPOPPED_Economy.xlsx: ~164 coins a day (was ~196) and ~3–4 more cards a day.
 RewardsCatalog.DAILY_DAYS = 7 -- days in a week of the ladder
 RewardsCatalog.DAILY = table.freeze({
 	-- Week 1
-	{ Coins = 100 },
-	{ Tickets = 1 },
-	{ Coins = 200 },
-	{ Coins = 150 },
-	{ XPBoost = 30 },
-	{ Coins = 300, Tickets = 1 },
-	{ Coins = 500, CoinsBoost = 30 },
-	-- Week 2
-	{ Coins = 150 },
-	{ CoinsBoost = 30 },
 	{ Tickets = 2 },
-	{ Coins = 250 },
-	{ Coins = 150 },
-	{ Coins = 200, XPBoost = 30 },
-	{ Coins = 750, CoinsBoost = 120 },
+	{ Coins = 300 },
+	{ GenPacks = 1 },
+	{ LuckBoost = 30 },
+	{ GenPacks = 2 },
+	{ Coins = 500, Tickets = 2 },
+	{ Premium = "photobook" },
+	-- Week 2
+	{ Tickets = 3 },
+	{ Coins = 500 },
+	{ GenPacks = 2 },
+	{ LuckBoost = 30 },
+	{ GenPacks = 3 },
+	{ Coins = 1000, CoinsBoost = 60 },
+	{ Premium = "limited" },
+})
+-- The daily double (DailyLoginController's DOUBLE IT): once today's reward is claimed, Robux
+-- pays it again, once a day (Rewards.DailyDoubleDay; Modules/PlayerData Products). Day 7 / 14's
+-- premium packs cost more. ProductId: the live game's (0 = not made yet: the button hides) and
+-- the development place's (made 5 Dec 2026).
+local LIVE = game.GameId == 10774118391
+RewardsCatalog.DAILY_DOUBLE = table.freeze({
+	Normal = table.freeze({ Id = "DailyDouble", ProductId = if LIVE then 0 else 3739913603, Robux = 5 }),
+	photobook = table.freeze({ Id = "DailyDoublePhotobook", ProductId = if LIVE then 0 else 3739913670, Robux = 15 }),
+	limited = table.freeze({ Id = "DailyDoubleLimited", ProductId = if LIVE then 0 else 3739913695, Robux = 40 }),
+})
+-- the double for a day's reward (its premium pack's, else Normal)
+function RewardsCatalog.DailyDoubleFor(reward): { Id: string, ProductId: number, Robux: number }
+	return RewardsCatalog.DAILY_DOUBLE[reward and reward.Premium or ""] or RewardsCatalog.DAILY_DOUBLE.Normal
+end
+-- the ladder index of the day last claimed (1 … #DAILY), from Rewards.DailyStreak
+function RewardsCatalog.LastClaimedIndex(streak: number): number
+	return ((math.max(streak, 1) - 1) % #RewardsCatalog.DAILY) + 1
+end
+
+-- how a daily premium pack reads on its card: the big line and the small one under it
+RewardsCatalog.DAILY_PREMIUM = table.freeze({
+	photobook = { Big = "Photobook Pack", Sub = "5 cards, all Store Benefit+ · the last is Lucky Draw+" },
+	limited = { Big = "Limited Edition", Sub = "A numbered pack · the last card is Fansign+" },
 })
 RewardsCatalog.DAY_COLOURS = table.freeze({ "EDE4D4", "EDE4D4", "FFD2CE", "9ED8F5", "B9A6FF", "A7E9B8", "FFE07A" })
 
 -- Stat = the counter in Rewards.Quest (daily) / Rewards.WeekQuest (weekly) it reads
 -- (RewardsService.Record fills them). Hint = the line under the title.
-RewardsCatalog.DAILY_COIN_CAP = 100
+RewardsCatalog.DAILY_COIN_CAP = 250 -- (was 100 until 2 Dec 2026: a day's quests now pay about two packs)
 RewardsCatalog.WEEKLY_COIN_CAP = 200
 RewardsCatalog.LEVEL_COIN_CAP = 500 -- most coins any one level reward pays
 
@@ -65,15 +93,15 @@ RewardsCatalog.LEVEL_COIN_CAP = 500 -- most coins any one level reward pays
 --   DailySong = Daily Songs solved                                 (DailySongService)
 -- Tickets are pack tickets (each opens a free pack).
 RewardsCatalog.QUEST_POOL = table.freeze({
-	{ Id = "Packs3", Stat = "Packs", Need = 3, Reward = { Coins = 100 }, Title = "Open 3 packs", Hint = "Free packs and tickets count" },
-	{ Id = "Collect1", Stat = "Collects", Need = 1, Reward = { Coins = 75 }, Title = "Collect from your binder", Hint = "Your pinned cards keep earning" },
-	{ Id = "Pin1", Stat = "Pins", Need = 1, Reward = { Coins = 75 }, Title = "Pin a card", Hint = "From its card in your binder" },
-	{ Id = "Correct10", Stat = "Correct", Need = 10, Reward = { Coins = 75 }, Title = "Get 10 answers right", Hint = "Duels, parties and solo all count" },
-	{ Id = "Duels3", Stat = "Duels", Need = 3, Reward = { Coins = 75 }, Title = "Play 3 duels", Hint = "Win or lose" },
-	{ Id = "Wins2", Stat = "Wins", Need = 2, Reward = { Coins = 100 }, Title = "Win 2 duels", Hint = "1v1 or a Party Stage win" },
-	{ Id = "DailySong1", Stat = "DailySong", Need = 1, Reward = { Coins = 100 }, Title = "Solve the Daily Song", Hint = "One song a day, any try" },
+	{ Id = "Packs3", Stat = "Packs", Need = 3, Reward = { Coins = 200 }, Title = "Open 3 packs", Hint = "Free packs and tickets count" },
+	{ Id = "Collect1", Stat = "Collects", Need = 1, Reward = { Coins = 200 }, Title = "Collect from your binder", Hint = "Your pinned cards keep earning" },
+	{ Id = "Pin1", Stat = "Pins", Need = 1, Reward = { Coins = 200 }, Title = "Pin a card", Hint = "From its card in your binder" },
+	{ Id = "Correct10", Stat = "Correct", Need = 10, Reward = { Coins = 200 }, Title = "Get 10 answers right", Hint = "Duels, parties and solo all count" },
+	{ Id = "Duels3", Stat = "Duels", Need = 3, Reward = { Coins = 200 }, Title = "Play 3 duels", Hint = "Win or lose" },
+	{ Id = "Wins2", Stat = "Wins", Need = 2, Reward = { Coins = 200 }, Title = "Win 2 duels", Hint = "1v1 or a Party Stage win" },
+	{ Id = "DailySong1", Stat = "DailySong", Need = 1, Reward = { Coins = 200 }, Title = "Solve the Daily Song", Hint = "One song a day, any try" },
 	{ Id = "NewCards3", Stat = "NewSongs", Need = 3, Reward = { Tickets = 1 }, Title = "Get 3 new photocards", Hint = "Duplicates don't count" },
-	{ Id = "Sell5", Stat = "Sold", Need = 5, Reward = { Coins = 75 }, Title = "Sell 5 duplicates", Hint = "From a card in your binder or the pack summary" },
+	{ Id = "Sell5", Stat = "Sold", Need = 5, Reward = { Coins = 200 }, Title = "Sell 5 duplicates", Hint = "From a card in your binder or the pack summary" },
 })
 RewardsCatalog.WEEKLY_POOL = table.freeze({
 	{ Id = "W_Packs20", Stat = "Packs", Need = 20, Reward = { Coins = 200, Tickets = 1 }, Title = "Open 20 packs", Hint = "Any pack: free, gen, group or premium" },
@@ -87,6 +115,13 @@ RewardsCatalog.WEEKLY_POOL = table.freeze({
 })
 RewardsCatalog.QUEST_STATS = table.freeze({ "Correct", "Wins", "WinRun", "BestRun", "Duels", "Solo", "Perfect", "NewSongs", "DailySong", "Packs", "Lucky", "Gold", "Albums", "Collects", "BinderCoins", "Pins", "Sold" })
 RewardsCatalog.QUESTS_PER_DAY = 3
+-- Quests that need the song game (duels, parties, solo, the Daily Song). From CARD_FIRST_DAY a
+-- day has at most SONG_QUESTS_MAX of them, so a player who only collects can always finish their
+-- dailies (players said "you have to play the song game to get packs"). Swaps keep to it too.
+-- (CARD_FIRST_DAY = 3 Dec 2026 UTC, so the day it shipped kept the quests it started with.)
+RewardsCatalog.SONG_STATS = table.freeze({ Correct = true, Wins = true, WinRun = true, BestRun = true, Duels = true, Solo = true, Perfect = true, DailySong = true })
+RewardsCatalog.SONG_QUESTS_MAX = 1
+RewardsCatalog.CARD_FIRST_DAY = 20790
 RewardsCatalog.WEEKLY_PER_WEEK = 4
 RewardsCatalog.QUEST_COLOURS = table.freeze({ "9ED8F5", "FFB38A", "B9A6FF" })
 RewardsCatalog.BONUS = table.freeze({ Coins = 250, Tickets = 1 }) -- all daily quests claimed
@@ -122,7 +157,7 @@ RewardsCatalog.LEVEL_REWARDS = table.freeze({
 
 RewardsCatalog.GROUP = table.freeze({
 	GroupId = 430052409,
-	Coins = 500,
+	GenPacks = 3, -- was 500 coins until 3 Dec 2026: packs are what new players want
 	Stage = "GroupStage", -- ShopCatalog stage, only from this reward
 	Title = "Supporter", -- name-tag title, only from this reward
 	ClaimedKey = "Group", -- in Rewards.Claimed
@@ -373,15 +408,18 @@ function RewardsCatalog.QuestsFor(day: number): { any }
 		local j = rng:NextInteger(1, i)
 		pool[i], pool[j] = pool[j], pool[i]
 	end
-	local out, stats = {}, {}
+	local out, stats, songs = {}, {}, 0
+	local songMax = if day >= RewardsCatalog.CARD_FIRST_DAY then RewardsCatalog.SONG_QUESTS_MAX else math.huge
 	for _, q in pool do
 		if #out >= RewardsCatalog.QUESTS_PER_DAY then
 			break
 		end
 		-- "in a row" and "win" quests count the same wins, so keep them apart too
 		local fam = if q.Stat == "BestRun" then "Wins" else q.Stat
-		if not stats[fam] then
+		local song = RewardsCatalog.SONG_STATS[q.Stat] == true
+		if not stats[fam] and not (song and songs >= songMax) then
 			stats[fam] = true
+			songs += if song then 1 else 0
 			table.insert(out, q)
 		end
 	end
@@ -417,14 +455,19 @@ end
 -- ("coins + 2× Coins potion"); one item spells its name out ("roll ticket", "2× XP potion")
 function RewardsCatalog.DailyLabel(reward): (string, string)
 	local parts = {} -- { big, name (alone), short (in a pair) }
-	local names = { Coins = { "coins", "coins" }, Tickets = { "pack ticket", "pack tickets" }, Upgrades = { "card upgrade", "card upgrades" } }
-	local short = { Coins = "coins", Tickets = "ticket", Upgrades = "upgrade" }
+	local premium = reward and RewardsCatalog.DAILY_PREMIUM[reward.Premium or ""]
+	if premium then
+		return premium.Big, premium.Sub
+	end
+	local names = { Coins = { "coins", "coins" }, Tickets = { "pack ticket", "pack tickets" }, GenPacks = { "gen pack", "gen packs" }, Upgrades = { "card upgrade", "card upgrades" } }
+	local short = { Coins = "coins", Tickets = "ticket", GenPacks = "gen pack", Upgrades = "upgrade" }
 	for _, r in RewardsCatalog.RewardList(reward) do
 		local n = names[r.Kind]
-		table.insert(parts, { tostring(r.Amount), n[if r.Amount == 1 then 1 else 2], short[r.Kind] .. (if r.Amount > 1 and r.Kind ~= "Coins" then "s" else "") })
+		local amount = (string.gsub(string.reverse((string.gsub(string.reverse(tostring(r.Amount)), "(%d%d%d)", "%1,"))), "^,", "")) -- "1,000"
+		table.insert(parts, { amount, n[if r.Amount == 1 then 1 else 2], short[r.Kind] .. (if r.Amount > 1 and r.Kind ~= "Coins" then "s" else "") })
 	end
 	for _, b in RewardsCatalog.DailyBoosts(reward) do
-		local potion = `2× {b.Kind} potion`
+		local potion = if b.Kind == "Luck" then "Luck potion" else `2× {b.Kind} potion`
 		table.insert(parts, { RewardsCatalog.MinutesText(b.Minutes), potion, potion })
 	end
 	if #parts == 1 then
@@ -438,10 +481,11 @@ function RewardsCatalog.DailyLabel(reward): (string, string)
 	return table.concat(big, " + "), table.concat(small, " + ")
 end
 
--- the potion time in a daily reward, Coins first: { { Kind = "Coins" | "XP", Minutes } }
+-- the potion time in a daily reward, Coins first: { { Kind = "Coins" | "XP" | "Luck", Minutes } }
+-- (Kind = the Boosts clock it adds to: Engine/BoostService)
 function RewardsCatalog.DailyBoosts(reward): { { Kind: string, Minutes: number } }
 	local out = {}
-	for _, pair in { { "CoinsBoost", "Coins" }, { "XPBoost", "XP" } } do
+	for _, pair in { { "CoinsBoost", "Coins" }, { "XPBoost", "XP" }, { "LuckBoost", "Luck" } } do
 		local n = reward and reward[pair[1]]
 		if type(n) == "number" and n > 0 then
 			table.insert(out, { Kind = pair[2], Minutes = n })
@@ -518,18 +562,20 @@ function RewardsCatalog.DailyQuests(day: number, swapFrom: string?, swapTo: stri
 end
 
 -- What `fromId` could be swapped for: pool quests not on today's list, not in a family the
--- other quests already cover.
+-- other quests already cover, and no song quest past SONG_QUESTS_MAX.
 function RewardsCatalog.SwapCandidates(list: { any }, fromId: string): { any }
-	local onList, families = {}, {}
+	local onList, families, songs = {}, {}, 0
 	for _, q in list do
 		onList[q.Id] = true
 		if q.Id ~= fromId then
 			families[family(q)] = true
+			songs += if RewardsCatalog.SONG_STATS[q.Stat] then 1 else 0
 		end
 	end
 	local out = {}
 	for _, q in RewardsCatalog.QUEST_POOL do
-		if not onList[q.Id] and not families[family(q)] then
+		local songFull = RewardsCatalog.SONG_STATS[q.Stat] and songs >= RewardsCatalog.SONG_QUESTS_MAX
+		if not onList[q.Id] and not families[family(q)] and not songFull then
 			table.insert(out, q)
 		end
 	end
@@ -538,7 +584,7 @@ end
 
 -- [[ Rewards ]]
 
-local REWARD_ORDER = { "Coins", "Tickets", "Upgrades" }
+local REWARD_ORDER = { "Coins", "Tickets", "GenPacks", "Upgrades" }
 
 -- { { Kind = "Coins", Amount = 75 }, … } in display order
 -- xp = XP paid with it (DAILY_QUEST_XP / DAILY_BONUS_XP), listed last as { Kind = "XP" }
@@ -558,10 +604,14 @@ end
 
 -- "+75 coins · +1 ticket" (toasts)
 function RewardsCatalog.RewardText(reward): string
-	local names = { Coins = { "coin", "coins" }, Tickets = { "ticket", "tickets" }, Upgrades = { "upgrade", "upgrades" } }
+	local names = { Coins = { "coin", "coins" }, Tickets = { "ticket", "tickets" }, GenPacks = { "gen pack", "gen packs" }, Upgrades = { "upgrade", "upgrades" } }
 	local parts = {}
 	for _, r in RewardsCatalog.RewardList(reward) do
 		table.insert(parts, `+{r.Amount} {names[r.Kind][if r.Amount == 1 then 1 else 2]}`)
+	end
+	local premium = reward and RewardsCatalog.DAILY_PREMIUM[reward.Premium or ""]
+	if premium then
+		table.insert(parts, `+1 {premium.Big}`)
 	end
 	return table.concat(parts, " · ")
 end

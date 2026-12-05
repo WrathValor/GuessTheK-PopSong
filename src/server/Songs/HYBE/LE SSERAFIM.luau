@@ -114,24 +114,24 @@ return {
             Year = 2026,
             MusicId = "rbxassetid://91319389063353",
             PlaybackSpeed = 0.55,
-            TimePosition = 0, -- TODO: tune (Song Tuner)
-            ChorusPosition = 0,
+            TimePosition = 1,-- TODO: tune (Song Tuner)
+            ChorusPosition = 26.5,
         },
         {
             Name = "Celebration",
             Year = 2026,
             MusicId = "rbxassetid://129615157854425",
             PlaybackSpeed = 0.54,
-            TimePosition = 0, -- TODO: tune (Song Tuner)
-            ChorusPosition = 0,
+            TimePosition = 0.3,-- TODO: tune (Song Tuner)
+            ChorusPosition = 43,
         },
         {
             Name = "SPAGHETTI",
             Year = 2025,
             MusicId = "rbxassetid://130381580771271",
             PlaybackSpeed = 0.55,
-            TimePosition = 0, -- TODO: tune (Song Tuner)
-            ChorusPosition = 0,
+            TimePosition = 0.5,-- TODO: tune (Song Tuner)
+            ChorusPosition = 22.1,
         },
     },
     -- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.

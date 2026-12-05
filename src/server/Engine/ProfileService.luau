@@ -70,6 +70,8 @@ local function showCards(player: Player, data)
 		out[i] = if id ~= "" and copies > 0 then `{id}*{copies}` else ""
 	end
 	player:SetAttribute("CardShowcase", table.concat(out, "|"))
+	-- how many of them float behind you on the street (FlexController): more with Flex +2
+	player:SetAttribute("FlexCount", if data.GamePasses.Has("FlexCards") == true then AlbumConstants.FLEX_PASS_CARDS else AlbumConstants.FLEX_CARDS)
 
 	-- their collection, for their profile when someone else opens it
 	local count = 0 -- (every card you own, exclusives included, like the binder counts them)
@@ -190,6 +192,7 @@ local function onPlayerAdded(player: Player)
 	end
 	data.Inventory.Cards.Observe(refreshCards)
 	data.Inventory.Pins.Observe(refreshCards)
+	data.GamePasses.Observe(refreshCards)
 	refreshCards()
 end
 

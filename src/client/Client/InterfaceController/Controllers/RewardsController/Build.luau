@@ -191,6 +191,7 @@ end
 -- [[ Group reward card: the three rewards as small photocards (coins, the real group stage
 -- model via CosmeticView, the title tag), then the text and the Claim button ]]
 local COIN_ICON = require(game:GetService("ReplicatedStorage").Constants.Currencies).Coins.Icon
+local GEN_PACK_ICON = Currencies.GenPacks.Icon -- the group reward tile
 
 local function tile(parent: Instance, name: string, x: number, w: number, colour: Color3): Frame
 	local s = new("Frame", { Name = name .. "Shadow", Position = UDim2.fromOffset(x + 3, 12 + 3), Size = UDim2.fromOffset(w, 96), BackgroundColor3 = INK }, parent)
@@ -210,8 +211,8 @@ function Build.GroupRewards(group: Instance)
 		end
 	end
 	local coins = tile(group, "CoinsTile", 16, 90, C("FFF6D6"))
-	new("ImageLabel", { Name = "Coin", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1, Image = COIN_ICON, ScaleType = Enum.ScaleType.Fit }, coins)
-	text(coins, "Amount", { Position = UDim2.new(0, 0, 1, -32), Size = UDim2.new(1, 0, 0, 24), FontFace = HEAD, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, Text = "500" })
+	new("ImageLabel", { Name = "Coin", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), Size = UDim2.fromOffset(48, 48), BackgroundTransparency = 1, Image = GEN_PACK_ICON, ScaleType = Enum.ScaleType.Fit }, coins) -- "Coin": the old name, kept
+	text(coins, "Amount", { Position = UDim2.new(0, 0, 1, -32), Size = UDim2.new(1, 0, 0, 24), FontFace = HEAD, TextSize = 18, TextXAlignment = Enum.TextXAlignment.Center, Text = "×3" })
 
 	local stage = tile(group, "StageTile", 116, 126, C("4A3F78"))
 	stage.ClipsDescendants = false
@@ -249,7 +250,7 @@ function Build.GroupRewards(group: Instance)
 
 	local tx = 252 + 104 + 22
 	text(group, "GroupTitle", { Position = UDim2.fromOffset(tx, 34), Size = UDim2.new(1, -tx - 180, 0, 24), FontFace = HEAD, TextSize = 18, Text = "3 free rewards for joining" })
-	text(group, "Sub", { Position = UDim2.fromOffset(tx, 62), Size = UDim2.new(1, -tx - 180, 0, 34), FontFace = BODY_BOLD, TextSize = 13, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Text = "500 coins, the Group Exclusive stage and the Supporter title. Join our Roblox group, then claim. One time only." })
+	text(group, "Sub", { Position = UDim2.fromOffset(tx, 62), Size = UDim2.new(1, -tx - 180, 0, 34), FontFace = BODY_BOLD, TextSize = 13, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Text = "3 gen packs, the Group Exclusive stage and the Supporter title. Join our Roblox group, then claim. One time only." })
 end
 
 -- a reward chip: a pastel pill with the currency icon in its left padding (RewardsController

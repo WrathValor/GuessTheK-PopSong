@@ -103,4 +103,19 @@ function Sign.Refresh(party, line: string, state: string)
 	end
 end
 
+-- the stage goes back to being a duel stage: stop the pulse and leave the strip to StageStatus
+function Sign.Release(party)
+	local old = pulses[party]
+	if old then
+		old:Cancel()
+		pulses[party] = nil
+	end
+	party.NeonState = nil
+	local anchor = party.Model:FindFirstChild("StatusAnchor")
+	local gui = anchor and anchor:FindFirstChild("PartySign")
+	if gui then
+		gui:Destroy()
+	end
+end
+
 return Sign

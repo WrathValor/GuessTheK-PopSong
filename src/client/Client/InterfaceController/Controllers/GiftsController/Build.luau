@@ -28,7 +28,7 @@ local HEAD = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeigh
 local BODY = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
 local BODY_BOLD = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.Bold)
 
-local GIFT_ICON = "rbxassetid://119916041465663" -- the HUD's Gifts icon (assets/UI/HUD/v3/Gifts.png)
+local GIFT_ICON = "rbxassetid://111470711432702" -- the HUD's Gifts icon (assets/UI/HUD/v3/Gifts.png)
 local CLOSE_ICON = "rbxassetid://118345756178429"
 
 local W, H = 900, 600 -- the panel

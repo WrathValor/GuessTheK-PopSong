@@ -109,6 +109,35 @@ describe("daily quests", function()
 		end
 	end)
 
+	it("has at most SONG_QUESTS_MAX song quests a day from CARD_FIRST_DAY, for a year", function()
+		for day = RewardsCatalog.CARD_FIRST_DAY, RewardsCatalog.CARD_FIRST_DAY + 365 do
+			local songs = 0
+			for _, q in RewardsCatalog.QuestsFor(day) do
+				songs += if RewardsCatalog.SONG_STATS[q.Stat] then 1 else 0
+			end
+			expect(songs <= RewardsCatalog.SONG_QUESTS_MAX).toBe(true)
+			expect(#RewardsCatalog.QuestsFor(day)).toBe(RewardsCatalog.QUESTS_PER_DAY)
+		end
+	end)
+
+	it("never offers a swap that goes past SONG_QUESTS_MAX", function()
+		for day = RewardsCatalog.CARD_FIRST_DAY, RewardsCatalog.CARD_FIRST_DAY + 60 do
+			local list = RewardsCatalog.QuestsFor(day)
+			for i = 1, #list do
+				local others = 0
+				for j, q in list do
+					if j ~= i and RewardsCatalog.SONG_STATS[q.Stat] then
+						others += 1
+					end
+				end
+				for _, c in RewardsCatalog.SwapCandidates(list, list[i].Id) do
+					local song = if RewardsCatalog.SONG_STATS[c.Stat] then 1 else 0
+					expect(others + song <= RewardsCatalog.SONG_QUESTS_MAX).toBe(true)
+				end
+			end
+		end
+	end)
+
 	it("applies a player's swap", function()
 		local list = RewardsCatalog.QuestsFor(today)
 		local candidates = RewardsCatalog.SwapCandidates(list, list[1].Id)

@@ -37,7 +37,7 @@ local GiftRemote = Bridgenet.ReferenceBridge("GiftRemote")
 local C = Color3.fromHex
 local WHITE = C("FFFFFF")
 local CREAM_YELLOW = C("FFF6D6")
-local GIFT_ICON = "rbxassetid://119916041465663"
+local GIFT_ICON = "rbxassetid://111470711432702"
 local EXPIRE_DAYS = 30 -- (Engine/GiftInbox.EXPIRE_DAYS)
 local FRIENDS_SHOWN = 50
 

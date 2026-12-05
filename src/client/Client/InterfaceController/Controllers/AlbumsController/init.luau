@@ -20,7 +20,8 @@
 --          to drop it in the tray (hold to go fast). A pack's last card is its best one and says
 --          so; a rare card teases on its back, then gets the ring, rays, sparkles and its
 --          rarity's name. The summary at the end is the only place with buttons: Sell under each
---          card (BinderRemote), Sell all duplicates, Done, Open again. Skip jumps there.
+--          card (BinderRemote), Sell all duplicates (Lucky Draw and rarer kept), Done, Open again.
+--          Skip jumps there.
 --          XP (boards 68 / 68b): a first-ever copy shows "+2 XP · NEW CARD" under it (a
 --          duplicate towards the stars "STAR PROGRESS", "2ND STAR", "ALL 3 STARS!") and fills
 --          the small LV bar; the card that fills an album's page adds the ALBUM COMPLETE sticker.
@@ -28,8 +29,13 @@
 --          over DONE, and a level gained is said once the pull is done.
 -- Collecting and duels are separate: nothing here is about songs.
 --
+-- Quick pick (board 98b, 2 Dec 2026): a new player's first open (opts.First, no bias, free pack
+-- not used) starts on the Quick page: 8 big group tiles (AlbumConstants.QUICK_GROUPS), See all
+-- (the full Bias page), SURPRISE ME, OPEN MY FREE PACK. After that pack the Offer page asks
+-- "Which one's your bias?" with a card per member pulled (MAKE … MY BIAS / See all / LATER).
+--
 -- Interface:Open("Albums", opts):
---   opts.Page = "Bias" | "Shop" (default Shop; Bias when you have no bias yet)
+--   opts.Page = "Bias" | "Shop" | "Trade" | "Upgrades" (default Shop; Bias when you have no bias yet)
 --   opts.First = true   the free first pack: Bias first if needed, then a free group pack of your
 --                       bias's group straight away; opts.OnDone runs when it closes
 --   opts.Group = artist the group pack to show first
@@ -67,6 +73,8 @@ local UITypes = require(ReplicatedStorage.Types.UITypes)
 
 local ShortOffer = require(script.Parent.ShortOfferController)
 local Reveal = require(script.Reveal)
+local Trade = require(script.Trade)
+local Upgrade = require(script.Upgrade)
 
 local AlbumRemote = Bridgenet.ReferenceBridge("AlbumRemote")
 local BiasRemote = Bridgenet.ReferenceBridge("BiasRemote")
@@ -146,7 +154,9 @@ local HOLD_STEP = 0.22 -- seconds between cards while the stage is held down
 
 -- "13.75%", "0.5%", "25%"
 local function pct(p: number): string
-	local s = string.format("%.2f", p * 100)
+	-- two decimals, or up to four for the tiniest (a One of One's share of one album is ~0.001%),
+	-- so a real chance never reads as 0%
+	local s = string.format(if p * 100 < 0.01 then "%.4f" else "%.2f", p * 100)
 	s = s:gsub("0+$", ""):gsub("%.$", "")
 	return s .. "%"
 end
@@ -336,6 +346,13 @@ function AlbumsController.new()
 	self._biasFilter = "All" -- the Bias page's group filter: "All" | "Girl" | "Boy"
 	self._biasSearch = ""
 	self._biasRows = {} -- artist → the Bias page's group row
+	self._quick = nil -- the group picked on the Quick page
+	self._quickRows = {} -- artist → the Quick page's tile
+	self._firstGroup = nil -- the group of the free first pack (the Offer page's)
+	self._offerList = {} -- the members you pulled in it
+	self._offerPick = nil -- the one tapped on the Offer page
+	self._biasFromQuick = false -- the Bias page opened from Quick's / Offer's See all
+	self._biasFromOffer = false
 	self._waiting = false -- an open / bias request is out
 	self._pull = nil -- the pull on stage (see _startPull)
 	self._token = 0 -- bumps whenever an animation should stop
@@ -347,8 +364,11 @@ function AlbumsController:_toast(message: string?)
 end
 
 function AlbumsController:_showPage(name: string)
-	for _, page in { "Bias", "Shop", "Pull" } do
-		self._frame[page].Visible = page == name
+	for _, page in { "Bias", "Shop", "Pull", "Quick", "Offer", "Trade", "Upgrades" } do
+		local frame = self._frame:FindFirstChild(page)
+		if frame then
+			frame.Visible = page == name
+		end
 	end
 	self._page = name
 end
@@ -510,8 +530,9 @@ function AlbumsController:_fillBias()
 	page.Confirm.Text = if value ~= nil and value == current then "KEEP MY BIAS" else "THIS IS MY BIAS"
 	page.Confirm.BackgroundColor3 = if ready then PINK else C("E3DCCD")
 	page.Confirm.TextTransparency = if ready then 0 else 0.4
-	-- the first pick can't be closed away
-	showWithShadow(page, "Close", not (self._opts.First and current == ""))
+	-- the first pick can't be closed away (but See all from Quick / Offer goes back there)
+	local first = self._opts.First and current == "" and not PlayerData.Rewards.Claimed.Has(AlbumConstants.FIRST_ALBUM_KEY)
+	showWithShadow(page, "Close", not first or self._biasFromQuick or self._biasFromOffer)
 end
 
 function AlbumsController:_confirmBias()
@@ -528,7 +549,9 @@ function AlbumsController:_confirmBias()
 end
 
 function AlbumsController:_afterBias()
-	if self._opts.First then
+	if self._opts.First and PlayerData.Rewards.Claimed.Has(AlbumConstants.FIRST_ALBUM_KEY) then
+		self._interface:Close(self.Name) -- (picked on the Offer page, after the free pack)
+	elseif self._opts.First then
 		self:_startFirst()
 	elseif self._opts.Page == "Bias" then
 		self._interface:Close(self.Name)
@@ -537,6 +560,185 @@ function AlbumsController:_afterBias()
 		self:_showPage("Shop")
 		self:_fillShop()
 	end
+end
+
+-- ------------------------------ Quick pick ------------------------------ --
+-- (board 98b) a new player picks a group, opens its free pack, then picks their bias from it
+
+local function quickGroups(): { string }
+	local list = {}
+	for _, artist in AlbumConstants.QUICK_GROUPS do
+		if Albums.Pullable(artist) then
+			table.insert(list, artist)
+		end
+	end
+	return list
+end
+
+function AlbumsController:_fillQuick()
+	local page = self._frame.Quick
+	local grid = page.Groups
+	for i, artist in quickGroups() do
+		local row = self._quickRows[artist]
+		if not row then
+			row = grid.Template:Clone()
+			row.Name = artist
+			local b = row.Button
+			local art = groupArt(artist)
+			b.Photo.BackgroundColor3 = groupColour(artist)
+			b.Photo.Art.Image = art
+			b.Photo.Initial.Visible = art == ""
+			b.Photo.Initial.Text = string.upper(string.sub(artist, 1, 1))
+			b.Label.Text = artist
+			ButtonScale.Apply(b)
+			b.Activated:Connect(function()
+				if self._quick ~= artist then
+					Sounds.Play("Click")
+					self._quick = artist
+					self:_fillQuick()
+				end
+			end)
+			row.Parent = grid
+			self._quickRows[artist] = row
+		end
+		row.LayoutOrder = i
+		row.Visible = true
+		local on = artist == self._quick
+		row.Shadow.Visible = on
+		row.Picked.Visible = on
+		row.Button.BackgroundColor3 = if on then SELECTED else WHITE
+		row.Button.UIStroke.Thickness = if on then 5 else 3
+	end
+	local open = page.Open
+	open.Sub.Text = if self._quick then `{self._quick} group pack` else "Pick a group first"
+	open.BackgroundColor3 = if self._quick then SELECTED else C("E3DCCD")
+	page.SeeAll.Text = `See all {#sortedArtists()} groups`
+end
+
+function AlbumsController:_surprise()
+	local list = quickGroups()
+	if #list == 0 then
+		return
+	end
+	local pick = list[math.random(#list)]
+	while #list > 1 and pick == self._quick do
+		pick = list[math.random(#list)]
+	end
+	Sounds.Play("Click")
+	self._quick = pick
+	self:_fillQuick()
+	local row = self._quickRows[pick]
+	if row then
+		Juice.Pop(row.Button, 0.15)
+	end
+end
+
+function AlbumsController:_openQuick()
+	if self._waiting then
+		return
+	end
+	if not self._quick then
+		Sounds.Play("Wrong")
+		Juice.Shake(self._frame.Quick.Open)
+		self:_toast("Pick a group first")
+		return
+	end
+	self._firstGroup = self._quick
+	self._shopGroup = self._quick
+	self:_showPage("Shop")
+	self:_fillShop()
+	self:_open("First", 1, self._quick)
+end
+
+-- after the free pack: a card per member you pulled (best card first), to pick your bias from
+function AlbumsController:_showOffer(p)
+	local group = p.Group or self._firstGroup
+	self._firstGroup = group
+	local byKey = {}
+	for _, member in groupMembers(group) do
+		byKey[member.Key] = member
+	end
+	local list, seen = {}, {}
+	for i = #p.Pulls, 1, -1 do
+		local albumId, key = Albums.Parse(p.Pulls[i].Card)
+		local album = albumId and Albums.Get(albumId)
+		local member = album and key and Albums.Member(album, key)
+		local entry = member and byKey[member.Base or member.Key]
+		if entry and not seen[entry.Key] then
+			seen[entry.Key] = true
+			table.insert(list, entry)
+		end
+	end
+	self._offerList = list
+	self._offerPick = nil
+	if #list == 0 or not self._frame:FindFirstChild("Offer") then
+		-- (nothing to match: the full page, for this group)
+		self._group, self._pick = group, nil
+		self:_showPage("Bias")
+		self:_fillBias()
+		return
+	end
+	self:_showPage("Offer")
+	self:_fillOffer()
+end
+
+function AlbumsController:_fillOffer()
+	local page = self._frame.Offer
+	local group = self._firstGroup
+	local cards = page.Cards
+	for _, child in cards:GetChildren() do
+		if child:IsA("GuiButton") and child.Name ~= "Template" then
+			child:Destroy()
+		end
+	end
+	local pickedName = nil
+	for i, member in self._offerList do
+		local b = cards.Template:Clone()
+		b.Name = member.Key
+		b.LayoutOrder = i
+		b.Visible = true
+		b.Label.Text = member.Name
+		b.Photo.BackgroundColor3 = hex(member.Colour, "9ED8F5")
+		b.Photo.Art.Image = member.Art or ""
+		b.Photo.Silhouette.Visible = (member.Art or "") == ""
+		local on = member.Key == self._offerPick
+		if on then
+			pickedName = member.Name
+		end
+		b.BackgroundColor3 = if on then PINK else WHITE
+		b.UIStroke.Thickness = if on then 5 else 3
+		b.MyBias.Visible = on
+		b.Parent = cards
+		b.Activated:Connect(function()
+			if self._offerPick ~= member.Key then
+				Sounds.Play("Click")
+				self._offerPick = member.Key
+				self:_fillOffer()
+			end
+		end)
+	end
+	local total = #groupMembers(group)
+	page.Sub.Text = if #self._offerList == 1 then `You pulled a {group} card. Make them your bias?` else `Tap the {group} card you love most.`
+	page.SeeAll.Text = `See all {total} members`
+	page.SeeAll.Visible = total > #self._offerList
+	local earn = math.round((AlbumConstants.BIAS_EARN - 1) * 100)
+	page.Perks.Text = `Your bias is <b>{AlbumConstants.BIAS_PULL_WEIGHT}× as likely</b> in {group} pulls and earns <b>+{earn}%</b> in your binder.`
+	page.Make.Text = if pickedName then string.upper(`Make {pickedName} my bias`) else "TAP YOUR BIAS"
+	page.Make.BackgroundColor3 = if pickedName then PINK else C("E3DCCD")
+	page.Make.TextTransparency = if pickedName then 0 else 0.4
+end
+
+function AlbumsController:_makeOffer()
+	if self._waiting then
+		return
+	end
+	if not self._offerPick then
+		Sounds.Play("Wrong")
+		Juice.Shake(self._frame.Offer.Make)
+		return
+	end
+	self._group, self._pick = self._firstGroup, self._offerPick
+	self:_confirmBias()
 end
 
 -- -------------------------------- Shop page ------------------------------- --
@@ -561,6 +763,14 @@ function AlbumsController:_balance()
 	self._frame.Shop.Balance.Coins.Amount.Text = coins
 	self._frame.Shop.Balance.Tickets.Amount.Text = tostring(Currencies.Count(player, "Tickets"))
 	self._frame.Pull.Balance.Coins.Amount.Text = coins
+	local trade = self._frame:FindFirstChild("Trade")
+	if trade then
+		trade.Balance.Coins.Amount.Text = coins
+	end
+	local ups = self._frame:FindFirstChild("Upgrades")
+	if ups then
+		ups.Balance.Coins.Amount.Text = coins
+	end
 end
 
 -- free packs banked now, and seconds to the next (nil while full)
@@ -1593,7 +1803,7 @@ end
 --               Count (cards), Sold = { [i] = true }, Phase = "Pack" | "Busy" | "Back" | "Face" |
 --               "Summary", Complete }
 
-local STAGE = { "Pack", "Strip", "Fan", "Holder", "Rarity", "Page", "Tray", "Rays", "Ring", "Sparkles", "Confetti", "Summary", "Level", "XP", "AlbumDone" }
+local STAGE = { "Pack", "Strip", "Fan", "Holder", "Rarity", "Page", "Tray", "Rays", "Ring", "Sparkles", "Confetti", "Summary", "Level", "XP", "AlbumDone", "ToGo" }
 
 -- a level bar (Build.PackXP): where you were (Fill), what this pack added (Gain, lilac), the label
 local function paintLevel(bar: Frame, before: number, now: number, big: boolean)
@@ -1702,6 +1912,8 @@ function AlbumsController:_subLine()
 		page.Sub.Text = `Card {p.Index} of {p.Count}`
 	elseif p.Size > 1 then
 		page.Sub.Text = if p.Packs > 1 then `{p.Packs} packs · {p.Size} cards each` else `{p.Size} cards · the best one is last`
+	elseif p.Kind == "Trade" then
+		page.Sub.Text = "Trade-in · 1 card"
 	else
 		page.Sub.Text = `{poolName(p.Gen)} · 1 card`
 	end
@@ -1718,6 +1930,7 @@ function AlbumsController:_startPull(packet)
 		Gen = packet.Gen,
 		Pack = packet.Pack,
 		How = packet.How,
+		From = packet.From, -- (a trade-in's)
 		Packs = packet.Packs or 1,
 		Size = packet.Size or 1,
 		Count = #packet.Pulls,
@@ -1735,10 +1948,11 @@ function AlbumsController:_startPull(packet)
 	self:_hideStage()
 	local p = self._pull
 	local page = self._frame.Pull
-	page.Group.Text = (if packet.Group then `{packet.Group} pack` else packName(p)) .. (if p.Packs > 1 then ` ×{p.Packs}` else "")
+	page.Group.Text = (if packet.Kind == "Trade" then `{packet.Group} trade-in` elseif packet.Group then `{packet.Group} pack` else packName(p)) .. (if p.Packs > 1 then ` ×{p.Packs}` else "")
 	self:_subLine()
 	self:_balance()
 	page.Skip.Visible = true
+	self:_skipLabel()
 	page.Hint.Visible = true
 	-- the small level bar, when this open pays any XP
 	page.Level.Visible = p.XP > 0
@@ -1890,6 +2104,7 @@ function AlbumsController:_nextBack()
 	page.Rarity.Visible = false
 	page.XP.Visible = false
 	page.AlbumDone.Visible = false
+	page.ToGo.Visible = false
 	-- a new pack (×5 / ×10): its own tray
 	if p.Size > 1 and (p.Index - 1) % p.Size == 0 then
 		for _, child in page.Tray:GetChildren() do
@@ -1919,6 +2134,7 @@ function AlbumsController:_nextBack()
 	CardDecor.ShowEdges(holder.Face, holder.Face.Card, false) -- (the stars, glow and ribbon too)
 	-- (the binder page tag waits for the flip: it would give the group away)
 	page.Page.Visible = false
+	page.ToGo.Visible = false
 	page.Hint.Visible = true
 	page.Hint.Text = if p.Count > 1 then "Tap to flip · hold to go fast" else "Tap to flip"
 	p.Last = p.Size > 1 and p.Index % p.Size == 0
@@ -1928,6 +2144,7 @@ function AlbumsController:_nextBack()
 	p.Rare = key ~= nil
 	p.RareKey = key
 	page.Skip.Visible = true
+	self:_skipLabel()
 	if key == "oneofone" then
 		p.Locked = true
 		page.Skip.Visible = false
@@ -1992,7 +2209,8 @@ function AlbumsController:_landFace(info, pull)
 	-- the binder page this card belongs to (only now that it's face up)
 	if info then
 		local album = info.Album
-		local have = albumOwned(album, cards())
+		-- (the server counts the pack card by card: pull.Page; else what you own now)
+		local have = if pull and pull.Page then pull.Page.Have else albumOwned(album, cards())
 		local tag = page.Page
 		tag.Visible = true
 		tag.Swatch.BackgroundColor3 = hex(album.Colour, "FF9EC4")
@@ -2010,6 +2228,16 @@ function AlbumsController:_landFace(info, pull)
 		tag.Count.Text = `{have} / {#album.Members}`
 		tag.Track.Fill.Size = UDim2.fromScale(have / math.max(#album.Members, 1), 1)
 		Juice.Pop(tag, 0.15)
+		-- one card off finishing it: what finishing pays (AlbumConstants.ALBUM_EARN, the set bonus)
+		local togo = page.ToGo
+		togo.Visible = #album.Members > 1 and have == #album.Members - 1
+		if togo.Visible then
+			local bonus = (pull and pull.Bonus) or Albums.SetBonus(album)
+			togo.Line.Text = `Finish: +{fmt(bonus)} coins · its cards earn +{math.round((AlbumConstants.ALBUM_EARN - 1) * 100)}%`
+			task.delay(0.2, function()
+				Juice.Pop(togo, 0.3)
+			end)
+		end
 	end
 	if p.Rare and info then
 		-- the rarity's own reveal (Reveal): Lucky Draw's rays and coins, the Fansign's hearts
@@ -2043,6 +2271,7 @@ function AlbumsController:_landFace(info, pull)
 				if self._pull == p and p.Index == index then
 					p.Locked = false
 					page.Skip.Visible = true
+					self:_skipLabel()
 					page.Hint.Visible = true
 				end
 			end)
@@ -2089,7 +2318,7 @@ function AlbumsController:_landFace(info, pull)
 	if pull.Completes and info then
 		gained += AlbumConstants.XP_ALBUM
 		local done = page.AlbumDone
-		done.Line.Text = `+{AlbumConstants.XP_ALBUM} XP · every member of {info.Album.Name}`
+		done.Line.Text = `+{AlbumConstants.XP_ALBUM} XP · its cards earn +{math.round((AlbumConstants.ALBUM_EARN - 1) * 100)}% for good`
 		done.Visible = true
 		task.delay(0.3, function()
 			Juice.Pop(done, 0.3)
@@ -2159,6 +2388,33 @@ end
 -- 20 · the summary: the cards in an arc, Sell under each, Done / Pull again
 -- Skip: straight to the summary, but never past a One of One still to come (its reveal
 -- can't be skipped): jump to it instead, and Skip again after it to finish
+-- Skip is the Skip Pass's (ShopCatalog "SkipReveal", 2 Dec 2026): free until the pass exists
+local function skipPass(): any
+	return ShopCatalog.GetPass("SkipReveal")
+end
+local function canSkip(): boolean
+	local pass = skipPass()
+	if not pass or (pass.GamePassId or 0) <= 0 then
+		return true
+	end
+	local ok, has = pcall(PlayerData.GamePasses.Has, pass.Id)
+	return ok and has == true
+end
+
+function AlbumsController:_skipLabel()
+	self._frame.Pull.Skip.Text = if canSkip() then "Skip" else "Skip · Pass"
+end
+
+-- without the pass: the pass's prompt (holding to go fast is still free)
+function AlbumsController:_trySkip()
+	if canSkip() then
+		self:_skip()
+		return
+	end
+	local pass = skipPass()
+	MarketplaceService:PromptGamePassPurchase(player, pass.GamePassId)
+end
+
 function AlbumsController:_skip()
 	local p = self._pull
 	if not p or p.Locked then
@@ -2188,7 +2444,7 @@ function AlbumsController:_showSummary()
 	p.Phase = "Summary"
 	self:_subLine()
 	local page = self._frame.Pull
-	for _, n in { "Pack", "Strip", "Fan", "Holder", "Rarity", "Page", "Tray", "Level", "XP", "AlbumDone" } do
+	for _, n in { "Pack", "Strip", "Fan", "Holder", "Rarity", "Page", "Tray", "Level", "XP", "AlbumDone", "ToGo" } do
 		page[n].Visible = false
 	end
 	self:_spinRays(false)
@@ -2218,7 +2474,7 @@ function AlbumsController:_showSummary()
 	local lv = Upgrades.Levels(PlayerData)
 	local rate = Albums.Rate(cards(), bias(), PlayerData.Inventory.Pins.Get(), Albums.Boost(PlayerData.GamePasses, lv), lv)
 	-- (Albums.Rate is coins an hour)
-	chips.Chip3.Text = `Pins earn: {if rate % 1 == 0 then fmt(rate) else string.format("%.1f", rate)} coins an hour`
+	chips.Chip3.Text = `Pins earn: {if rate % 1 == 0 or rate >= 100 then fmt(math.floor(rate)) else string.format("%.1f", rate)} coins an hour` -- (a decimal only on small rates)
 	if #p.Pulls > 10 then
 		chips.Chip1.Text ..= ` · {#p.Pulls} cards`
 	end
@@ -2302,9 +2558,11 @@ function AlbumsController:_showSummary()
 			Juice.Pop(slot.Card, 0.15)
 		end)
 	end
-	self:_sellAllLine()
-	if more > 0 then
-		summary.SellAll.Text ..= ` · +{more} more in your binder`
+	-- a big pack shows only its best cards: say where the rest went
+	local note = summary:FindFirstChild("More")
+	if note then
+		note.Visible = more > 0
+		note.Text = `Showing your best {#show} of {#p.Pulls} · the rest are in your binder`
 	end
 
 	-- buttons: Open again (same pack, same count) when it's a paid pack or there are free ones left
@@ -2328,6 +2586,10 @@ function AlbumsController:_showSummary()
 		if again then
 			setButtonRow(summary.Again, `OPEN NEXT ({left} LEFT)`, nil)
 		end
+	elseif again and p.How == "Trade" then
+		-- back to the counter: with another trade ready, say so
+		local ready = if self._trade then self._trade:ReadyFor(p.Group, p.From) else 0
+		setButtonRow(summary.Again, if ready > 0 then `TRADE AGAIN · {ready} READY` else "BACK TO TRADE-INS", nil)
 	elseif again and p.How == "Owned" then
 		local left = Currencies.Count(player, "GenPacks")
 		again = left > 0
@@ -2339,8 +2601,7 @@ function AlbumsController:_showSummary()
 		setButtonRow(summary.Again, "OPEN AGAIN" .. x, fmt(packPrice(p.Kind, p.Pack or p.Group) * p.Packs), Currencies.Coins.Icon)
 	end
 	showWithShadow(summary, "Again", again)
-	summary.Done.Position = if again then UDim2.fromOffset(610, 628) else UDim2.fromOffset(720, 628)
-	summary.DoneShadow.Position = summary.Done.Position + UDim2.fromOffset(4, 4)
+	self:_sellAllLine() -- (also lays out the row: Sell all · DONE · OPEN AGAIN)
 	Sounds.Play("PullResults")
 	local complete = p.Complete
 	if type(complete) == "table" and #complete > 0 then
@@ -2355,7 +2616,10 @@ function AlbumsController:_showSummary()
 	end
 end
 
--- duplicates that can still be sold (not new, not sold, sellable, not your bias's last copy)
+-- duplicates that can still be sold (not new, not sold, sellable, not your bias's last copy).
+-- Sell all leaves Lucky Draw and rarer alone (SELL_ALL_BELOW): those are worth keeping for the
+-- Market and trade-ins; each card's own Sell still sells one.
+local SELL_ALL_BELOW = Albums.RarityRank("luckydraw")
 function AlbumsController:_duplicates(): { number }
 	local p = self._pull
 	local out = {}
@@ -2363,21 +2627,46 @@ function AlbumsController:_duplicates(): { number }
 		return out
 	end
 	for i, pull in p.Pulls do
-		if not pull.New and not pull.Sold and not p.Sold[i] and Albums.SellPrice(pull.Card) then
+		if not pull.New and not pull.Sold and not p.Sold[i] and Albums.SellPrice(pull.Card) and Albums.RarityRank(pull.Rarity) < SELL_ALL_BELOW then
 			table.insert(out, i)
 		end
 	end
 	return out
 end
 
+-- the summary's Sell all pill ("SELL DUPES +450"; hidden with nothing to sell), then the button
+-- row centred as one group: Sell all · DONE · OPEN AGAIN, whichever are showing
+local ROW_GAP = 24
 function AlbumsController:_sellAllLine()
 	local summary = self._frame.Pull.Summary
 	local total = 0
 	for _, i in self:_duplicates() do
 		total += Albums.SellPrice(self._pull.Pulls[i].Card) or 0
 	end
-	summary.SellAll.Text = if total > 0 then `Sell all duplicates · +{fmt(total)}` else "Nothing new to sell"
-	summary.SellAllButton.Visible = total > 0
+	local sell = summary.SellAllButton
+	sell.Text = `SELL DUPES +{fmt(total)}`
+	sell.Visible = total > 0
+	local row = {}
+	for _, name in { "SellAllButton", "Done", "Again" } do
+		local b = summary:FindFirstChild(name)
+		if b and b.Visible then
+			table.insert(row, b)
+		end
+	end
+	local width = -ROW_GAP
+	for _, b in row do
+		width += b.Size.X.Offset + ROW_GAP
+	end
+	local x = 640 - width / 2
+	for _, b in row do
+		local y = b.Position.Y.Offset
+		b.Position = UDim2.fromOffset(x + b.Size.X.Offset / 2, y)
+		local shadow = summary:FindFirstChild(b.Name .. "Shadow")
+		if shadow then
+			shadow.Position = b.Position + UDim2.fromOffset(4, 4)
+		end
+		x += b.Size.X.Offset + ROW_GAP
+	end
 end
 
 function AlbumsController:_sellAt(i: number, confirm: boolean?)
@@ -2495,7 +2784,16 @@ function AlbumsController:_endPull()
 	end
 	self._token += 1
 	self:_hideStage()
+	if p and p.How == "Trade" and self._trade then
+		self:_showPage("Trade")
+		self._trade:Refresh()
+		return
+	end
 	if p and p.How == "First" and self._opts.First then
+		if bias() == "" then
+			self:_showOffer(p) -- (board 98b: now pick your bias from what you pulled)
+			return
+		end
 		self._interface:Close(self.Name)
 		return
 	end
@@ -2512,13 +2810,41 @@ function AlbumsController:Initialize(interface)
 	self._reveal = Reveal.new(f.Pull) -- the rare reveals (Lucky Draw and up)
 	local j = self._janitor
 	-- (not the whole Pull page: its tap catcher covers the screen)
-	for _, page in { f.Bias, f.Shop, f.Pull.Summary } do
+	for _, page in { f.Bias, f.Shop, f.Pull.Summary, f:FindFirstChild("Quick"), f:FindFirstChild("Offer") } do
 		ButtonScale.ApplyToDescendants(page)
 	end
 	ButtonScale.Apply(f.Pull.Skip)
 
+	-- the trade-in counter (./Trade; Build.TradeIn)
+	local tradePage = f:FindFirstChild("Trade")
+	if tradePage then
+		self._trade = Trade.new(self, tradePage)
+		self._trade:Hook(self._janitor)
+		ButtonScale.Apply(tradePage.Close)
+		self._janitor:Add(tradePage.Close.Activated:Connect(function()
+			self._interface:Close(self.Name)
+		end))
+	end
+
+	-- card upgrades (./Upgrade; Build.Upgrades)
+	local upPage = f:FindFirstChild("Upgrades")
+	if upPage then
+		self._upgrade = Upgrade.new(self, upPage)
+		self._upgrade:Hook(self._janitor)
+		self._janitor:Add(upPage.Close.Activated:Connect(function()
+			self._interface:Close(self.Name)
+		end))
+	end
+
 	-- bias
 	j:Add(f.Bias.Close.Activated:Connect(function()
+		-- opened from See all on the Quick / Offer page: back there
+		if self._biasFromQuick or self._biasFromOffer then
+			local back = if self._biasFromQuick then "Quick" else "Offer"
+			self._biasFromQuick, self._biasFromOffer = false, false
+			self:_showPage(back)
+			return
+		end
 		-- opened from the Packs page's Bias button: back to the packs, not out
 		if self._biasFromShop then
 			self._biasFromShop = false
@@ -2541,6 +2867,38 @@ function AlbumsController:Initialize(interface)
 	j:Add(f.Bias.Confirm.Activated:Connect(function()
 		self:_confirmBias()
 	end))
+
+	-- the quick pick (board 98b)
+	local quick, offer = f:FindFirstChild("Quick"), f:FindFirstChild("Offer")
+	if quick and offer then
+		j:Add(quick.Surprise.Activated:Connect(function()
+			self:_surprise()
+		end))
+		j:Add(quick.Open.Activated:Connect(function()
+			self:_openQuick()
+		end))
+		j:Add(quick.SeeAll.Activated:Connect(function()
+			Sounds.Play("Click")
+			self._biasFromQuick = true
+			self._group, self._pick = self._quick, nil
+			self:_showPage("Bias")
+			self:_fillBias()
+		end))
+		j:Add(offer.Make.Activated:Connect(function()
+			self:_makeOffer()
+		end))
+		j:Add(offer.Later.Activated:Connect(function()
+			Sounds.Play("Click")
+			self._interface:Close(self.Name)
+		end))
+		j:Add(offer.SeeAll.Activated:Connect(function()
+			Sounds.Play("Click")
+			self._biasFromOffer = true
+			self._group, self._pick = self._firstGroup, self._offerPick
+			self:_showPage("Bias")
+			self:_fillBias()
+		end))
+	end
 	for _, b in f.Bias.Groups.Filters:GetChildren() do
 		if b:IsA("TextButton") then
 			j:Add(b.Activated:Connect(function()
@@ -2784,7 +3142,7 @@ function AlbumsController:Initialize(interface)
 	j:Add(pull.Skip.Activated:Connect(function()
 		if self._pull and self._pull.Phase ~= "Summary" then
 			Sounds.Play("Click")
-			self:_skip()
+			self:_trySkip()
 		end
 	end))
 	local summary = pull.Summary
@@ -2799,7 +3157,7 @@ function AlbumsController:Initialize(interface)
 		end
 		local last = self._last
 		self:_endPull()
-		if last then
+		if last and last.Kind ~= "Trade" then -- (a trade-in's goes back to the counter: _endPull)
 			-- (Open all becomes one at a time once it's gone through the bank)
 			self:_open(last.Kind, if last.Kind == "Free" then 1 else last.Count, last.Target)
 		end
@@ -2811,6 +3169,8 @@ function AlbumsController:Initialize(interface)
 	j:Add(AlbumRemote:Connect(function(packet)
 		if type(packet) == "table" and packet.Message == "Opened" then
 			self:_onOpened(packet)
+		elseif type(packet) == "table" and packet.Message == "CardUp" and self._upgrade then
+			self._upgrade:OnReply(packet)
 		elseif type(packet) == "table" and packet.Message == "Starred" and not packet.Ok then
 			Sounds.Play("Wrong")
 			self:_toast(packet.Text)
@@ -2843,11 +3203,29 @@ function AlbumsController:Initialize(interface)
 		end
 	end))
 
-	-- Studio only: the LocalPlayer's "AlbumsTest" attribute ("Bias", "Shop" or "First") opens a page
+	-- Studio only: the LocalPlayer's "AlbumsTest" attribute ("Bias", "Shop" or "First") opens a page;
+	-- "Quick" / "Offer" show board 98b's pages as a new player would see them (nothing is sent)
 	if RunService:IsStudio() then
 		j:Add(player:GetAttributeChangedSignal("AlbumsTest"):Connect(function()
 			local page = player:GetAttribute("AlbumsTest")
-			if type(page) == "string" and page ~= "" then
+			if page == "Quick" or page == "Offer" then
+				self._interface:Open(self.Name, { Page = "Bias" })
+				task.delay(0.5, function()
+					if page == "Quick" then
+						self._quick = nil
+						self:_showPage("Quick")
+						self:_fillQuick()
+					else
+						local album = Albums.PullAlbums("BTS")[1] or Albums.All()[1]
+						local pulls = {}
+						for i = 1, 3 do
+							local member = album.Members[i]
+							table.insert(pulls, { Card = Albums.CardId(album.Id, member.Key, "standard") })
+						end
+						self:_showOffer({ Group = album.Artist, Pulls = pulls })
+					end
+				end)
+			elseif type(page) == "string" and page ~= "" then
 				self._interface:Open(self.Name, if page == "First" then { First = true } else { Page = page })
 			end
 		end))
@@ -2887,7 +3265,22 @@ function AlbumsController:Activate(opts: any?)
 	end
 	self._group, self._pick = nil, nil
 	self._biasFromShop = false
-	if self._opts.Page == "Bias" or (self._opts.First and bias() == "") then
+	self._biasFromQuick, self._biasFromOffer = false, false
+	if self._opts.First and bias() == "" and not PlayerData.Rewards.Claimed.Has(AlbumConstants.FIRST_ALBUM_KEY) and self._frame:FindFirstChild("Quick") then
+		self._quick = nil
+		self:_showPage("Quick")
+		self:_fillQuick()
+	elseif self._opts.Page == "Trade" and self._trade then
+		-- the trade-in counter (only from the trade-in NPC on the street: Client/StreetScreens)
+		self:_showPage("Trade")
+		self:_balance()
+		self._trade:Open(self._opts.Group)
+	elseif self._opts.Page == "Upgrades" and self._upgrade then
+		-- card upgrades (from the trade-in NPC's dialogue; opts.Card opens on that card)
+		self:_showPage("Upgrades")
+		self:_balance()
+		self._upgrade:Open(self._opts.Card)
+	elseif self._opts.Page == "Bias" or (self._opts.First and bias() == "") then
 		self:_showPage("Bias")
 		self:_fillBias()
 	else
@@ -2936,13 +3329,24 @@ end
 
 -- controller B: the odds sheet, then the pull (to its summary, then back to the shop)
 function AlbumsController:PadBack(): boolean
+	if self._page == "Quick" then
+		return true -- (the first pick can't be closed away)
+	end
+	if self._page == "Bias" and (self._biasFromQuick or self._biasFromOffer) then
+		local back = if self._biasFromQuick then "Quick" else "Offer"
+		self._biasFromQuick, self._biasFromOffer = false, false
+		self:_showPage(back)
+		return true
+	end
 	if self._frame.Shop.OddsSheet.Visible then
 		self._frame.Shop.OddsSheet.Visible = false
 		return true
 	end
 	if self._pull then
 		if self._pull.Phase ~= "Summary" then
-			self:_skip()
+			if canSkip() then
+				self:_skip()
+			end
 		else
 			self:_endPull()
 		end

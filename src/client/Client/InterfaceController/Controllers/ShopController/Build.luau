@@ -1295,6 +1295,7 @@ local function upgradeCard(page: Instance, key: string, colour: string, x: numbe
 		FontFace = BODY,
 		TextSize = 11,
 		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.None, -- (AutomaticSize grows it; truncating cut "Lv 0 / 6" short)
 		Text = "Lv 1 / 2",
 		ZIndex = 5,
 	})
@@ -1554,6 +1555,44 @@ function Build.FullScreen(frames: Instance)
 
 	upgradesPage(panel)
 	return shop
+end
+
+-- [[ The Skip Pass card (ShopCatalog "SkipReveal", 2 Dec 2026) ]]
+-- Fills the empty fourth slot of the Passes 2×2, beside Flex +2: a copy of the Flex +2 card in
+-- lilac, with the board 99a art (two cards and a fast-forward).
+-- ShopController fills its name, line and Robux button like the other pass cards. Run once in
+-- Edit on a built Shop, then save (safe to run again):
+--   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
+--   require(c).SkipPassCard(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+function Build.SkipPassCard(frames: Instance)
+	local passes = frames.Shop.Panel.Scroll.Passes
+	for _, name in { "SkipReveal", "SkipRevealShadow" } do
+		local old = passes:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	local flex, flexShadow = passes.FlexCards, passes.FlexCardsShadow
+	local x = passes.DoubleCoins.Position.X.Offset
+	local y = flex.Position.Y.Offset
+	local shadow = flexShadow:Clone()
+	shadow.Name = "SkipRevealShadow"
+	shadow.Position = UDim2.fromOffset(x + 5, y + 5)
+	shadow.Parent = passes
+	local card = flex:Clone()
+	card.Name = "SkipReveal"
+	card.Position = UDim2.fromOffset(x, y)
+	card.Tint.Color = ColorSequence.new(C("EFEAFF"), C("B9A6FF"))
+	card.PassName.Text = "Skip Pass"
+	card.Desc.Text = "Skip straight to\nyour cards!"
+
+	-- the art (board 99a): two cards and a fast-forward, one image (assets/ui/SkipPass.png)
+	local art = card.Art
+	art:ClearAllChildren()
+	art.Image = "rbxassetid://84547737399470"
+	art.ScaleType = Enum.ScaleType.Fit
+	card.Parent = passes
+	return card
 end
 
 return Build

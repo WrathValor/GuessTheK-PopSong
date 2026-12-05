@@ -38,6 +38,15 @@ local function clear(model: Model)
 	end
 end
 
+-- takes every spot away (a duel stage going back to being one: PartyService release)
+function Layout.Clear(model: Model)
+	clear(model)
+	local spots = model:FindFirstChild("Spots")
+	if spots then
+		spots:Destroy()
+	end
+end
+
 -- Returns { [i] = pad } for spots 1..count.
 function Layout.Build(model: Model, count: number): { [number]: BasePart }
 	clear(model)

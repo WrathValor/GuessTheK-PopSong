@@ -6,8 +6,9 @@
 -- Safe to run again: it replaces the old frame.
 -- AlbumsController finds everything by name and fills lists by cloning the hidden Template rows.
 --
--- One full-screen frame, four pages over a shared dark backdrop:
+-- One full-screen frame, pages over a shared dark backdrop:
 --   Bias   pick a group, then a member
+--   Quick / Offer  a new player's quick pick (Build.QuickBias, board 98b)
 --   Shop   the Packs page: free packs (pick a gen, Open / Open all, the refill clock), gen packs,
 --          group packs (a row of group sleeves, photo when the group has PackArt), ×1/×5/×10,
 --          the odds sheet
@@ -39,6 +40,7 @@ local TICKET = Currencies.Tickets.Icon
 
 -- text on the dark backdrop
 local DIM = 0.35 -- TextTransparency for quiet cream text
+local SELL_ALL_W = 200 -- the summary's Sell all pill (AlbumsController centres the row by these widths)
 
 local Build = {}
 
@@ -119,6 +121,8 @@ local function ghost(parent: Instance, name: string, label: string, size: number
 	pad(b, 16)
 	return b
 end
+-- forward: the summary's Sell all pill + the "best 10 of 50" note (Build.SummaryRow)
+local summaryRow: (summary: Instance) -> ()
 -- a centre-anchored button with a hard shadow. With an icon: a row of Label + Icon + Amount.
 local function button(parent: Instance, name: string, cx: number, cy: number, w: number, h: number, colour: Color3, label: string, size: number, icon: string?, drop: number?): TextButton
 	local d = drop or 4
@@ -1588,11 +1592,9 @@ local function pull(root: Frame)
 	sface.Position = UDim2.fromOffset(0, 0)
 	ghost(slot, "Sell", "Sell 25", 13, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 236) })
 	soft(slot, "Kept", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 240), Size = UDim2.fromOffset(150, 20), TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Text = "your bias · kept", Visible = false })
-	soft(summary, "SellAll", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromOffset(500, 628), Size = UDim2.fromOffset(300, 30), FontFace = BODY, TextXAlignment = Enum.TextXAlignment.Right, Text = "" })
-	local sellAll = new("TextButton", { Name = "SellAllButton", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(500 - 150, 628), Size = UDim2.fromOffset(300, 30), BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, summary)
-	sellAll.ZIndex = 6
 	button(summary, "Done", 610, 628, 150, 56, MINT, "DONE", 18)
 	button(summary, "Again", 830, 628, 260, 56, YELLOW, "OPEN AGAIN", 17, COIN)
+	summaryRow(summary)
 	setZ(summary, 5)
 
 	-- confetti for rare pulls
@@ -1669,7 +1671,7 @@ function Build.PackXP(frames: Instance)
 	corner(done, 12)
 	stroke(done, 3)
 	text(done, "Title", { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 20), FontFace = HEAD, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Text = "ALBUM COMPLETE!", ZIndex = 4 })
-	text(done, "Line", { Position = UDim2.fromOffset(8, 27), Size = UDim2.new(1, -16, 0, 18), FontFace = BODY, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, Text = "+50 XP · every member of Looks Can Kill", ZIndex = 4 })
+	text(done, "Line", { Position = UDim2.fromOffset(8, 27), Size = UDim2.new(1, -16, 0, 18), FontFace = BODY, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, Text = "+50 XP · its cards earn +10% for good", ZIndex = 4 })
 
 	local chip = text(summary.Chips, "ChipXP", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), BackgroundTransparency = 0, BackgroundColor3 = PURPLE, FontFace = HEAD, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Text = "+114 XP", LayoutOrder = 3, Visible = false, ZIndex = 5 })
 	corner(chip, 10)
@@ -1679,6 +1681,54 @@ function Build.PackXP(frames: Instance)
 	local bar = levelBar(summary, "Level", 400, 548, 480, true)
 	setZ(bar, 5)
 	text(summary.Cards.Template, "XP", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 276), Size = UDim2.fromOffset(150, 16), FontFace = BODY, TextSize = 13, TextColor3 = PURPLE, TextXAlignment = Enum.TextXAlignment.Center, Text = "+2 XP", Visible = false })
+end
+
+-- Album rewards (roadmap "Album rewards"): one card off finishing an album, the reveal says so.
+--   Pull.ToGo  the pink "1 TO GO!" sticker under the binder-page tag (where AlbumDone shows):
+--              Title, and Line = what finishing pays ("Finish: +1,400 coins · its cards earn +10%")
+-- Run once in Edit (again = replaced), then save:
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("AlbumsController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).AlbumToGo(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+function Build.AlbumToGo(frames: Instance)
+	local page = frames.Albums.Pull
+	local old = page:FindFirstChild("ToGo")
+	if old then
+		old:Destroy()
+	end
+	local done = page:FindFirstChild("AlbumDone")
+	local line = done and done:FindFirstChild("Line")
+	if line then
+		line.Text = "+50 XP · its cards earn +10% for good"
+	end
+	local togo = new("Frame", { Name = "ToGo", Position = UDim2.fromOffset(1000, 226), Size = UDim2.fromOffset(250, 52), BackgroundColor3 = PINK, Rotation = -2, Visible = false, ZIndex = 4 }, page)
+	corner(togo, 12)
+	stroke(togo, 3)
+	text(togo, "Title", { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 20), FontFace = HEAD, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, Text = "1 TO GO!", ZIndex = 4 })
+	text(togo, "Line", { Position = UDim2.fromOffset(8, 27), Size = UDim2.new(1, -16, 0, 18), FontFace = BODY, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Finish: +1,400 coins · its cards earn +10%", ZIndex = 4 })
+	return togo
+end
+
+-- The pack summary's button row (Summary): SellAllButton, a cream ghost pill ("SELL DUPES +450",
+-- hidden when there's nothing to sell) in the row with DONE and OPEN AGAIN (the controller
+-- centres whichever are showing as one group), and More, the note under the chips when a pack
+-- shows only its best cards ("Showing your best 10 of 50 · the rest are in your binder").
+-- Run on its own to swap an older summary's text-only Sell all line (Edit mode, then save):
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("AlbumsController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).SummaryRow(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+summaryRow = function(summary: Instance)
+	for _, name in { "SellAll", "SellAllButton", "More" } do
+		local old = summary:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	local sell = ghost(summary, "SellAllButton", "SELL DUPES +450", 15, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(380, 628), AutomaticSize = Enum.AutomaticSize.None, Size = UDim2.fromOffset(SELL_ALL_W, 56), FontFace = HEAD, Visible = false })
+	sell:FindFirstChildOfClass("UICorner").CornerRadius = UDim.new(0, 14) -- (the same height and corners as DONE / OPEN AGAIN)
+	setZ(sell, 6)
+	soft(summary, "More", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 175), Size = UDim2.fromOffset(900, 16), TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Text = "Showing your best 10 of 50 · the rest are in your binder", Visible = false, ZIndex = 5 })
+end
+function Build.SummaryRow(frames: Instance)
+	summaryRow(frames.Albums.Pull.Summary)
 end
 
 -- Adds just the Bias button to an Albums frame built before it existed (Edit mode, then save):
@@ -1772,6 +1822,79 @@ function Build.Build(frames: Instance): Frame
 	root.Parent = frames
 	Build.PackXP(frames)
 	return root
+end
+
+-- [[ 98b · The quick bias pick: a group now, the member from your first pack ]]
+-- Two pages over the backdrop, for a new player's first open (AlbumsController, opts.First):
+--   Quick  "Who do you stan?": 8 big tiles (AlbumConstants.QUICK_GROUPS), See all (the full Bias
+--          page), SURPRISE ME, OPEN MY FREE PACK (the free pack of the picked group)
+--   Offer  after that pack: "Which one's your bias?" with a card per member you pulled, See all
+--          members, MAKE … MY BIAS, LATER
+-- Run once in Edit on a built frame, then save (safe to run again: it rebuilds both pages):
+--   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
+--   require(c).QuickBias(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+local QUICK_TILE = Vector2.new(150, 196)
+function Build.QuickBias(frames: Instance)
+	local root = frames.Albums
+	for _, name in { "Quick", "Offer" } do
+		local old = root:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+
+	-- Quick
+	local page = new("Frame", { Name = "Quick", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	text(page, "Title", { Position = UDim2.fromOffset(40, 60), Size = UDim2.fromOffset(700, 34), FontFace = HEAD, TextSize = 28, TextColor3 = CREAM, Text = "Who do you stan?" })
+	soft(page, "Sub", { Position = UDim2.fromOffset(40, 98), Size = UDim2.fromOffset(900, 20), Text = "Pick a group. Your first pack is from them, free." })
+	local gridW = QUICK_TILE.X * 4 + 18 * 3
+	local grid = new("Frame", { Name = "Groups", Position = UDim2.fromOffset(640 - gridW / 2, 150), Size = UDim2.fromOffset(gridW, QUICK_TILE.Y * 2 + 18), BackgroundTransparency = 1 }, page)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(QUICK_TILE.X, QUICK_TILE.Y), CellPadding = UDim2.fromOffset(18, 18), FillDirectionMaxCells = 4, SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	local tile = new("Frame", { Name = "Template", Size = UDim2.fromOffset(QUICK_TILE.X, QUICK_TILE.Y), BackgroundTransparency = 1, Visible = false }, grid)
+	local tileShadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(5, 5), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, Visible = false }, tile)
+	corner(tileShadow, 14)
+	local tb = new("TextButton", { Name = "Button", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, Text = "", AutoButtonColor = false, ZIndex = 2 }, tile)
+	corner(tb, 14)
+	stroke(tb, 3)
+	local photo = new("Frame", { Name = "Photo", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 1, -50), BackgroundColor3 = PURPLE, ClipsDescendants = true, ZIndex = 2 }, tb)
+	corner(photo, 9)
+	stroke(photo, 3)
+	text(photo, "Initial", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 44, TextTransparency = 0.6, Text = "B", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	local art = new("ImageLabel", { Name = "Art", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, Image = "", ZIndex = 2 }, photo)
+	corner(art, 9)
+	text(tb, "Label", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 6, 1, -10), Size = UDim2.new(1, -12, 0, 22), FontFace = HEAD, TextSize = 15, Text = "BTS", TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd, ZIndex = 2 })
+	chip(tile, "Picked", "PICKED", RED, 11, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -14), TextColor3 = CREAM, Visible = false, ZIndex = 4 })
+
+	ghost(page, "SeeAll", "See all groups", 15, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(370, 632), Size = UDim2.fromOffset(0, 44) })
+	button(page, "Surprise", 600, 632, 210, 52, PURPLE, "SURPRISE ME", 17)
+	local open = button(page, "Open", 890, 632, 330, 60, YELLOW, "", 20)
+	text(open, "Label", { Position = UDim2.fromOffset(0, 9), Size = UDim2.new(1, 0, 0, 24), FontFace = HEAD, TextSize = 20, Text = "OPEN MY FREE PACK", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	text(open, "Sub", { Position = UDim2.fromOffset(0, 33), Size = UDim2.new(1, 0, 0, 16), TextSize = 12, TextTransparency = 0.15, Text = "Pick a group first", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+
+	-- Offer
+	local offer = new("Frame", { Name = "Offer", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	text(offer, "Title", { Position = UDim2.fromOffset(40, 60), Size = UDim2.fromOffset(700, 34), FontFace = HEAD, TextSize = 28, TextColor3 = CREAM, Text = "Which one's your bias?" })
+	soft(offer, "Sub", { Position = UDim2.fromOffset(40, 98), Size = UDim2.fromOffset(1000, 20), Text = "Tap a card you just pulled." })
+	local cards = new("Frame", { Name = "Cards", Position = UDim2.fromOffset(40, 150), Size = UDim2.fromOffset(1200, 250), BackgroundTransparency = 1 }, offer)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Bottom, Padding = UDim.new(0, 18), SortOrder = Enum.SortOrder.LayoutOrder }, cards)
+	local m = new("TextButton", { Name = "Template", Visible = false, Size = UDim2.fromOffset(140, 214), BackgroundColor3 = WHITE, Text = "", AutoButtonColor = false }, cards)
+	corner(m, 14)
+	stroke(m, 3)
+	local mPhoto = new("Frame", { Name = "Photo", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(1, -16, 1, -48), BackgroundColor3 = BLUE, ClipsDescendants = true }, m)
+	corner(mPhoto, 9)
+	stroke(mPhoto, 3)
+	silhouette(mPhoto, 0.6, 1)
+	local mArt = new("ImageLabel", { Name = "Art", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, Image = "" }, mPhoto)
+	corner(mArt, 9)
+	text(m, "Label", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 6, 1, -9), Size = UDim2.new(1, -12, 0, 22), FontFace = HEAD, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.AtEnd })
+	chip(m, "MyBias", "MY BIAS", RED, 11, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, -18), TextColor3 = CREAM, Visible = false, ZIndex = 3 })
+
+	ghost(offer, "SeeAll", "See all members", 15, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 446), Size = UDim2.fromOffset(0, 40) })
+	soft(offer, "Perks", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 486), Size = UDim2.fromOffset(1000, 22), TextSize = 15, TextTransparency = 0.15, Text = "", TextXAlignment = Enum.TextXAlignment.Center, RichText = true })
+	button(offer, "Make", 545, 586, 380, 60, PINK, "TAP YOUR BIAS", 18)
+	button(offer, "Later", 845, 586, 170, 60, CREAM, "LATER", 18)
+	soft(offer, "Note", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 640), Size = UDim2.fromOffset(800, 20), TextSize = 13, Text = "No rush: you can pick your bias any time with the Bias button on Packs.", TextXAlignment = Enum.TextXAlignment.Center })
+	return page, offer
 end
 
 -- [[ Every group on sale (design board "65 · Packs · every group on sale") ]]
@@ -1874,6 +1997,335 @@ function Build.AllGroups(frames: Instance)
 	end
 	main.CanvasSize = UDim2.fromOffset(0, ALL_Y + 88 + 260)
 	require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons).Apply(bar)
+end
+
+-- [[ The trade-in counter (design board "107c · Trade-in · minimal") ]]
+-- Frames.Albums.Trade, after SHUFFLED's Fuse screen: the title with the trades as a filter bar
+-- above, centred over the card grid (Main.Tabs), one line saying the trade (Main.Head), the groups down the left
+-- (Groups.List), the spare cards (Main.Grid), and the Get panel on the right: your spares → the
+-- mystery card, the trade, a small table (Uses, Trades ready, Picked with its Clear, New to you,
+-- Sell value given up), Auto-fill and TRADE IN. The card that comes back plays on the Pull page like a
+-- 1-card pack (AlbumsController/Trade). Lists are filled by cloning the hidden Templates. Run
+-- once in Edit on a built frame, then save (safe to run again: it replaces the page):
+--   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
+--   require(c).TradeIn(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+local TRADE_TABS = { { "standard", "Standard → Selca" }, { "selca", "Selca → Store" }, { "store", "Store → Lucky Draw" }, { "luckydraw", "Lucky Draw → Fansign" } }
+local TRADE_CARD = Vector2.new(118, 164) -- a spare card in the grid
+local TRADE_ROWS = { { "Uses", "Uses" }, { "Ready", "Trades ready" }, { "Picked", "Picked" }, { "New", "New to you" }, { "Value", "Sell value given up" } }
+function Build.TradeIn(frames: Instance): Frame
+	local root = frames.Albums
+	local old = root:FindFirstChild("Trade")
+	if old then
+		old:Destroy()
+	end
+	local page = new("Frame", { Name = "Trade", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	text(page, "Title", { Position = UDim2.fromOffset(40, 60), Size = UDim2.fromOffset(160, 34), FontFace = HEAD, TextSize = 28, TextColor3 = CREAM, Text = "Trade-in" })
+	balance(page, 1176, 60, false)
+	closeButton(page, 1214, 79)
+
+	-- everything about the picked group and trade (hidden while you have no spares)
+	local main = new("Frame", { Name = "Main", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, page)
+	-- the trades: one quiet bar beside the title, the picked one filled in cream
+	local tabs = new("Frame", { Name = "Tabs", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(556, 77), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), BackgroundColor3 = CREAM, BackgroundTransparency = 0.94 }, main)
+	corner(tabs, 13)
+	stroke(tabs, 2, CREAM, 0.86)
+	pad(tabs, 3, 3, 3, 3)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, tabs)
+	for i, spec in TRADE_TABS do
+		local tab = new("TextButton", { Name = spec[1], LayoutOrder = i, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), BackgroundColor3 = CREAM, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, tabs)
+		corner(tab, 10)
+		pad(tab, 12, 12)
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, tab)
+		text(tab, "Label", { LayoutOrder = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), TextSize = 13, TextColor3 = CREAM, RichText = true, Text = spec[2] })
+		chip(tab, "Ready", "2", MINT, 11, { LayoutOrder = 2, Visible = false })
+	end
+	soft(main, "Head", { Position = UDim2.fromOffset(40, 107), Size = UDim2.fromOffset(820, 22), TextSize = 14, TextTransparency = 0.2, RichText = true, TextTruncate = Enum.TextTruncate.AtEnd, Text = "12 spare Store Benefits → 1 random Lucky Draw from the same group." })
+
+	-- the groups
+	local left = new("Frame", { Name = "Groups", Position = UDim2.fromOffset(36, 140), Size = UDim2.fromOffset(206, 566), BackgroundTransparency = 1 }, page)
+	local list = new("ScrollingFrame", { Name = "List", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = CREAM, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y }, left)
+	new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	pad(list, 4, 12, 4, 8)
+	local row = new("TextButton", { Name = "Template", Visible = false, Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = YELLOW, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, list)
+	corner(row, 11)
+	stroke(row, 3, INK, 1)
+	local icon = new("Frame", { Name = "Icon", Position = UDim2.fromOffset(8, 7), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = PURPLE, ClipsDescendants = true }, row)
+	corner(icon, 7)
+	stroke(icon, 2)
+	text(icon, "Initial", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 11, Text = "B", TextXAlignment = Enum.TextXAlignment.Center })
+	local art = new("ImageLabel", { Name = "Art", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, Image = "" }, icon)
+	corner(art, 7)
+	text(row, "Label", { Position = UDim2.fromOffset(44, 0), Size = UDim2.new(1, -110, 1, 0), TextSize = 14, TextColor3 = CREAM, Text = "BTS", TextTruncate = Enum.TextTruncate.AtEnd })
+	chip(row, "Ready", "2 ready", MINT, 11, { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -8, 0.5, 0) })
+	soft(left, "Empty", { Position = UDim2.fromOffset(4, 8), Size = UDim2.fromOffset(196, 80), TextSize = 14, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Visible = false, Text = "No spare cards yet. Open packs: duplicates you don't need end up here." })
+
+	-- the spare cards
+	local cellW, cellH = TRADE_CARD.X + 12, TRADE_CARD.Y + 36
+	local grid = new("ScrollingFrame", { Name = "Grid", Position = UDim2.fromOffset(256, 136), Size = UDim2.fromOffset(616, 584), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = CREAM, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y }, main)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(cellW, cellH), CellPadding = UDim2.fromOffset(20, 18), FillDirectionMaxCells = 4, SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	pad(grid, 6, 6, 12, 24)
+	local cell = new("TextButton", { Name = "Template", Visible = false, Size = UDim2.fromOffset(cellW, cellH), BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, grid)
+	local ring = new("Frame", { Name = "Ring", Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(TRADE_CARD.X + 12, TRADE_CARD.Y + 12), BackgroundTransparency = 1, Visible = false }, cell)
+	corner(ring, 15)
+	stroke(ring, 4, RED)
+	Photocard.Build(cell, "Card", TRADE_CARD.X, TRADE_CARD.Y).Position = UDim2.fromOffset(6, 6)
+	local tick = new("TextLabel", { Name = "Picked", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(TRADE_CARD.X + 6, 6), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = RED, FontFace = HEAD, TextSize = 12, TextColor3 = WHITE, Text = "×1", Visible = false, ZIndex = 6 }, cell)
+	corner(tick, 15)
+	stroke(tick, 3)
+	soft(cell, "Info", { Position = UDim2.fromOffset(6, TRADE_CARD.Y + 16), Size = UDim2.fromOffset(TRADE_CARD.X - 54, 16), TextSize = 12, TextTransparency = 0.4, Text = "Butter · ×4", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(cell, "Spare", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(TRADE_CARD.X + 6, TRADE_CARD.Y + 16), Size = UDim2.fromOffset(60, 16), TextSize = 12, TextColor3 = MINT, Text = "1 spare", TextXAlignment = Enum.TextXAlignment.Right })
+	chip(cell, "Warn", "Gold → Normal", RED, 10, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cellW / 2, TRADE_CARD.Y + 6), TextColor3 = WHITE, Visible = false, ZIndex = 6 })
+	soft(main, "Empty", { Position = UDim2.fromOffset(276, 260), Size = UDim2.fromOffset(560, 90), TextSize = 16, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+
+	-- what you get
+	local get = shadowed(page, "Get", 896, 140, 344, 548, CREAM, 20, 8)
+	-- your spares (the first picked one on top) → the mystery card
+	local stack = new("Frame", { Name = "Stack", Position = UDim2.fromOffset(28, 24), Size = UDim2.fromOffset(112, 156), BackgroundTransparency = 1, Rotation = -3 }, get)
+	Photocard.Build(stack, "Card", 112, 156)
+	chip(stack, "Count", "×12", WHITE, 12, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, 4), ZIndex = 6 })
+	text(get, "Arrow", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(170, 104), Size = UDim2.fromOffset(30, 30), FontFace = HEAD, TextSize = 22, Text = "→", TextXAlignment = Enum.TextXAlignment.Center })
+	local mystery = new("Frame", { Name = "Mystery", Position = UDim2.fromOffset(200, 24), Size = UDim2.fromOffset(112, 156), BackgroundTransparency = 1, Rotation = 3 }, get)
+	local mShadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(5, 5), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK }, mystery)
+	corner(mShadow, 12)
+	local mFace = new("Frame", { Name = "Face", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE }, mystery)
+	corner(mFace, 12)
+	stroke(mFace, 4)
+	new("UIGradient", { Name = "Tint", Rotation = 120, Color = ColorSequence.new(C("FFF1B8"), C("F2C94C")) }, mFace)
+	local inner = new("Frame", { Name = "Inner", Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 1, -20), BackgroundTransparency = 1 }, mFace)
+	corner(inner, 8)
+	stroke(inner, 3, INK, 0.65)
+	text(inner, "Q", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 44, TextTransparency = 0.7, Text = "?", TextXAlignment = Enum.TextXAlignment.Center })
+	text(get, "Title", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(170, 202), Size = UDim2.fromOffset(300, 24), FontFace = HEAD, TextSize = 17, Text = "1 random BTS Lucky Draw", TextXAlignment = Enum.TextXAlignment.Center })
+	text(get, "Line", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(170, 228), Size = UDim2.fromOffset(300, 18), FontFace = BODY_BOLD, TextSize = 13, TextTransparency = 0.4, Text = "Store Benefit → Lucky Draw", TextXAlignment = Enum.TextXAlignment.Center })
+	local tbl = new("Frame", { Name = "Table", Position = UDim2.fromOffset(20, 254), Size = UDim2.fromOffset(296, 32 * #TRADE_ROWS + 12), BackgroundColor3 = WHITE }, get)
+	corner(tbl, 14)
+	stroke(tbl, 2)
+	pad(tbl, 14, 14, 6, 6)
+	new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, tbl)
+	for i, spec in TRADE_ROWS do
+		local r = new("Frame", { Name = spec[1], LayoutOrder = i, Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1 }, tbl)
+		text(r, "Key", { Size = UDim2.fromScale(0.6, 1), FontFace = BODY_BOLD, TextSize = 14, TextTransparency = 0.4, Text = spec[2] })
+		text(r, "Value", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromScale(0.5, 1), TextSize = 14, Text = "0", TextXAlignment = Enum.TextXAlignment.Right })
+	end
+	text(get, "Note", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(170, 472), Size = UDim2.fromOffset(296, 30), FontFace = BODY_BOLD, TextSize = 12, TextTransparency = 0.45, TextWrapped = true, Text = "Pick 3 more · pinned cards and last copies never count", TextXAlignment = Enum.TextXAlignment.Center })
+	-- Auto-fill (the pass) beside TRADE IN; Clear on the Picked row while anything is picked
+	local auto = button(get, "AutoFill", 72, 504, 104, 52, WHITE, "Auto-fill", 15, nil, 5)
+	chip(auto, "Pass", "PASS", YELLOW, 10, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 0), ZIndex = 3, Visible = false })
+	button(get, "TradeIn", 226, 504, 184, 52, MINT, "TRADE IN", 19, nil, 5)
+	local clear = new("TextButton", { Name = "Clear", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -86, 0.5, 0), Size = UDim2.fromOffset(52, 22), BackgroundColor3 = C("EDE6D8"), FontFace = BODY, TextSize = 12, TextColor3 = INK, Text = "Clear", AutoButtonColor = false, Visible = false }, tbl.Picked)
+	corner(clear, 7)
+	return page
+end
+
+-- [[ Card upgrades (design boards "110c · Upgrades · rolled upgrades + reroll", "110d", "110b") ]]
+-- Frames.Albums.Upgrades, the same layout as the trade-in counter: the filter bar (All cards /
+-- Pinned / Bias) over the card grid (Main.Grid, a VirtualGrid of Template), the groups down the
+-- left, card points + coins at the top right (Balance.Points, with + for melting spares), and the
+-- Get panel: the picked card, its two rolled upgrades (Slot1 / Slot2: kind tag, icon, what the
+-- next level does, 5 pips), the reroll odds, REROLL and UPGRADE. Two sheets over it: Melt (spares
+-- → card points, one row per rarity with − / +, Auto-fill and MELT) and Roll (the reroll: the card
+-- and two reels that land on the new kinds). AlbumsController/Upgrade fills it all. Run once in
+-- Edit on a built frame, then save (safe to run again: it replaces the page):
+--   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
+--   require(c).Upgrades(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+local UP_TABS = { { "all", "All cards" }, { "pinned", "Pinned" }, { "bias", "Bias" } }
+local UP_CARD = Vector2.new(118, 164)
+local MELT_ROWS = { { "standard", "Standard", "FFFFFF" }, { "selca", "Selca", "FFD9E8" }, { "store", "Store Benefit", "CFF3DA" }, { "luckydraw", "Lucky Draw", "F2C94C" } }
+function Build.Upgrades(frames: Instance): Frame
+	local root = frames.Albums
+	local old = root:FindFirstChild("Upgrades")
+	if old then
+		old:Destroy()
+	end
+	local page = new("Frame", { Name = "Upgrades", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	text(page, "Title", { Position = UDim2.fromOffset(40, 60), Size = UDim2.fromOffset(200, 34), FontFace = HEAD, TextSize = 28, TextColor3 = CREAM, Text = "Upgrades" })
+	balance(page, 1176, 60, false)
+	-- card points, left of the coins, with + (melt spares)
+	local pts = new("Frame", { Name = "Points", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), BackgroundColor3 = CREAM, BackgroundTransparency = 0.9, LayoutOrder = 0 }, page.Balance)
+	corner(pts, 12)
+	stroke(pts, 2, CREAM, 0.75)
+	pad(pts, 10, 6)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, pts)
+	local dot = new("Frame", { Name = "Icon", Size = UDim2.fromOffset(18, 18), BackgroundColor3 = PURPLE, LayoutOrder = 1 }, pts)
+	corner(dot, 5)
+	stroke(dot, 3)
+	text(pts, "Amount", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), TextSize = 16, TextColor3 = CREAM, Text = "0", LayoutOrder = 2 })
+	local add = new("TextButton", { Name = "Add", LayoutOrder = 3, Size = UDim2.fromOffset(26, 26), BackgroundColor3 = MINT, FontFace = HEAD, TextSize = 16, TextColor3 = INK, Text = "+", AutoButtonColor = false }, pts)
+	corner(add, 8)
+	stroke(add, 2)
+	closeButton(page, 1214, 79)
+
+	local main = new("Frame", { Name = "Main", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, page)
+	local tabs = new("Frame", { Name = "Tabs", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(556, 77), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), BackgroundColor3 = CREAM, BackgroundTransparency = 0.94 }, main)
+	corner(tabs, 13)
+	stroke(tabs, 2, CREAM, 0.86)
+	pad(tabs, 3, 3, 3, 3)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, tabs)
+	for i, spec in UP_TABS do
+		local tab = new("TextButton", { Name = spec[1], LayoutOrder = i, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), BackgroundColor3 = CREAM, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, tabs)
+		corner(tab, 10)
+		pad(tab, 14, 14)
+		text(tab, "Label", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), TextSize = 13, TextColor3 = CREAM, RichText = true, Text = spec[2] })
+	end
+	soft(main, "Head", { Position = UDim2.fromOffset(40, 107), Size = UDim2.fromOffset(820, 22), TextSize = 14, TextTransparency = 0.2, Text = "Each card rolls 2 upgrades. Level them up, or reroll the pair for different kinds." })
+
+	-- the groups
+	local left = new("Frame", { Name = "Groups", Position = UDim2.fromOffset(36, 140), Size = UDim2.fromOffset(206, 566), BackgroundTransparency = 1 }, page)
+	local list = new("ScrollingFrame", { Name = "List", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, ScrollBarImageColor3 = CREAM, AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y }, left)
+	new("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	pad(list, 4, 12, 4, 8)
+	local row = new("TextButton", { Name = "Template", Visible = false, Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = YELLOW, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, list)
+	corner(row, 11)
+	stroke(row, 3, INK, 1)
+	local icon = new("Frame", { Name = "Icon", Position = UDim2.fromOffset(8, 7), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = PURPLE, ClipsDescendants = true }, row)
+	corner(icon, 7)
+	stroke(icon, 2)
+	text(icon, "Initial", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 11, Text = "B", TextXAlignment = Enum.TextXAlignment.Center })
+	local art = new("ImageLabel", { Name = "Art", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Crop, Image = "" }, icon)
+	corner(art, 7)
+	text(row, "Label", { Position = UDim2.fromOffset(44, 0), Size = UDim2.new(1, -96, 1, 0), TextSize = 14, TextColor3 = CREAM, Text = "BTS", TextTruncate = Enum.TextTruncate.AtEnd })
+	soft(row, "Count", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -8, 0, 0), Size = UDim2.new(0, 44, 1, 0), TextSize = 12, Text = "12", TextXAlignment = Enum.TextXAlignment.Right })
+
+	-- the cards
+	local cellW, cellH = UP_CARD.X + 12, UP_CARD.Y + 36
+	local grid = new("ScrollingFrame", { Name = "Grid", Position = UDim2.fromOffset(256, 136), Size = UDim2.fromOffset(616, 584), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = CREAM, CanvasSize = UDim2.new(), ScrollingDirection = Enum.ScrollingDirection.Y }, main)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(cellW, cellH), CellPadding = UDim2.fromOffset(20, 18), FillDirectionMaxCells = 4, SortOrder = Enum.SortOrder.LayoutOrder }, grid)
+	pad(grid, 6, 6, 14, 24)
+	local cell = new("TextButton", { Name = "Template", Visible = false, Size = UDim2.fromOffset(cellW, cellH), BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, grid)
+	local ring = new("Frame", { Name = "Ring", Size = UDim2.fromOffset(UP_CARD.X + 12, UP_CARD.Y + 12), BackgroundTransparency = 1, Visible = false, ZIndex = 0 }, cell)
+	corner(ring, 15)
+	stroke(ring, 4, RED)
+	local card = Photocard.Build(cell, "Card", UP_CARD.X, UP_CARD.Y)
+	card.Position = UDim2.fromOffset(6, 6)
+	card:SetAttribute("CardFx", "Tile")
+	soft(cell, "Info", { Position = UDim2.fromOffset(6, UP_CARD.Y + 16), Size = UDim2.fromOffset(UP_CARD.X - 44, 16), TextSize = 12, TextTransparency = 0.4, Text = "Butter", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(cell, "Earn", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(UP_CARD.X + 6, UP_CARD.Y + 16), Size = UDim2.fromOffset(44, 16), TextSize = 12, TextColor3 = YELLOW, Text = "+18%", TextXAlignment = Enum.TextXAlignment.Right })
+	soft(main, "Empty", { Position = UDim2.fromOffset(276, 260), Size = UDim2.fromOffset(560, 90), TextSize = 16, TextWrapped = true, Text = "No cards here yet.", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+
+	-- the picked card
+	local get = shadowed(page, "Get", 896, 140, 344, 548, CREAM, 20, 8)
+	local holder = new("Frame", { Name = "Holder", Position = UDim2.fromOffset(22, 24), Size = UDim2.fromOffset(104, 146), BackgroundTransparency = 1 }, get)
+	Photocard.Build(holder, "Card", 104, 146)
+	text(get, "CardName", { Position = UDim2.fromOffset(140, 24), Size = UDim2.fromOffset(180, 22), FontFace = HEAD, TextSize = 18, Text = "JIMIN", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(get, "Sub", { Position = UDim2.fromOffset(140, 48), Size = UDim2.fromOffset(186, 30), FontFace = BODY_BOLD, TextSize = 12, TextTransparency = 0.45, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Text = "BTS · Butter · Lucky Draw" })
+	text(get, "EarnKey", { Position = UDim2.fromOffset(140, 84), Size = UDim2.fromOffset(180, 16), FontFace = BODY_BOLD, TextSize = 12, TextTransparency = 0.4, Text = "Earning pinned" })
+	text(get, "EarnValue", { Position = UDim2.fromOffset(140, 100), Size = UDim2.fromOffset(180, 22), TextSize = 16, Text = "118 an hour" })
+	soft(get, "Rolled", { Position = UDim2.fromOffset(20, 184), Size = UDim2.fromOffset(300, 16), TextSize = 11.5, TextColor3 = INK, TextTransparency = 0.45, FontFace = BODY, Text = "ITS 2 ROLLED UPGRADES · tap one to level it" })
+	for i = 1, 2 do
+		local slot = new("TextButton", { Name = `Slot{i}`, Position = UDim2.fromOffset(20, 204 + (i - 1) * 54), Size = UDim2.fromOffset(304, 48), BackgroundColor3 = WHITE, Text = "", AutoButtonColor = false }, get)
+		corner(slot, 13)
+		stroke(slot, 2)
+		new("ImageLabel", { Name = "Icon", Position = UDim2.fromOffset(8, 8), Size = UDim2.fromOffset(32, 32), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit }, slot)
+		text(slot, "Kind", { Position = UDim2.fromOffset(48, 6), Size = UDim2.fromOffset(150, 18), FontFace = HEAD, TextSize = 14, Text = "Earn" })
+		text(slot, "Desc", { Position = UDim2.fromOffset(48, 25), Size = UDim2.fromOffset(150, 16), FontFace = BODY_BOLD, TextSize = 11.5, TextTransparency = 0.4, Text = "+18% → +24%" })
+		local pips = new("Frame", { Name = "Pips", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -10, 0.5, 0), Size = UDim2.fromOffset(94, 16), BackgroundTransparency = 1 }, slot)
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, pips)
+		for pIdx = 1, 5 do
+			local pip = new("Frame", { Name = `P{pIdx}`, LayoutOrder = pIdx, Size = UDim2.fromOffset(15, 15), BackgroundColor3 = WHITE }, pips)
+			corner(pip, 5)
+			stroke(pip, 2)
+		end
+	end
+	soft(get, "Unrolled", { Position = UDim2.fromOffset(20, 210), Size = UDim2.fromOffset(304, 90), TextSize = 14, TextColor3 = INK, TextTransparency = 0.35, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center, Text = "This card hasn't rolled its upgrades yet. Roll them for free: two of the four kinds below.", Visible = false })
+	local odds = new("Frame", { Name = "Odds", Position = UDim2.fromOffset(20, 318), Size = UDim2.fromOffset(304, 70), BackgroundColor3 = C("F3EEE3") }, get)
+	corner(odds, 12)
+	text(odds, "Title", { Position = UDim2.fromOffset(10, 6), Size = UDim2.fromOffset(280, 14), FontFace = BODY, TextSize = 11, TextTransparency = 0.45, Text = "REROLL ODDS" })
+	local orow = new("Frame", { Name = "Rows", Position = UDim2.fromOffset(10, 24), Size = UDim2.fromOffset(286, 40), BackgroundTransparency = 1 }, odds)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(140, 18), CellPadding = UDim2.fromOffset(6, 4), SortOrder = Enum.SortOrder.LayoutOrder }, orow)
+	for i = 1, 4 do
+		local r = new("Frame", { Name = `R{i}`, LayoutOrder = i, BackgroundTransparency = 1 }, orow)
+		new("ImageLabel", { Name = "Icon", Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit }, r)
+		text(r, "Label", { Position = UDim2.fromOffset(24, 0), Size = UDim2.fromOffset(116, 18), TextSize = 12, Text = "Fan buzz 40%" })
+	end
+	text(get, "Note", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(170, 396), Size = UDim2.fromOffset(300, 34), FontFace = BODY_BOLD, TextSize = 12, TextTransparency = 0.45, TextWrapped = true, Text = "Reroll rolls both · each slot keeps its level · never the same kind twice", TextXAlignment = Enum.TextXAlignment.Center })
+	text(get, "Cost", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(170, 440), Size = UDim2.fromOffset(300, 18), FontFace = BODY, TextSize = 13, Text = "", TextXAlignment = Enum.TextXAlignment.Center })
+	local reroll = button(get, "Reroll", 84, 500, 128, 56, WHITE, "", 14, nil, 5)
+	text(reroll, "Label", { Position = UDim2.fromOffset(0, 8), Size = UDim2.new(1, 0, 0, 20), FontFace = HEAD, TextSize = 14, Text = "REROLL", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	text(reroll, "Sub", { Position = UDim2.fromOffset(0, 29), Size = UDim2.new(1, 0, 0, 16), TextSize = 11.5, TextTransparency = 0.3, Text = "150 points", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	local up = button(get, "Upgrade", 238, 500, 168, 56, MINT, "", 18, nil, 5)
+	text(up, "Label", { Position = UDim2.fromOffset(0, 7), Size = UDim2.new(1, 0, 0, 22), FontFace = HEAD, TextSize = 17, Text = "UPGRADE", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	text(up, "Sub", { Position = UDim2.fromOffset(0, 30), Size = UDim2.new(1, 0, 0, 16), TextSize = 11.5, TextTransparency = 0.3, Text = "80 pts · 1,500 coins", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+
+	-- Melt: spares → card points
+	local melt = new("Frame", { Name = "Melt", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 20 }, page)
+	new("TextButton", { Name = "Scrim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4000, 4000), BackgroundColor3 = C("14102A"), BackgroundTransparency = 0.28, Text = "", AutoButtonColor = false, ZIndex = 20 }, melt)
+	local panel = new("Frame", { Name = "Panel", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 370), Size = UDim2.fromOffset(520, 440), BackgroundColor3 = CREAM, ZIndex = 21 }, melt)
+	corner(panel, 22)
+	stroke(panel, 4)
+	text(panel, "Title", { Position = UDim2.fromOffset(26, 22), Size = UDim2.fromOffset(400, 28), FontFace = HEAD, TextSize = 22, Text = "Get card points", ZIndex = 21 })
+	text(panel, "Sub", { Position = UDim2.fromOffset(26, 52), Size = UDim2.fromOffset(460, 18), FontFace = BODY_BOLD, TextSize = 13, TextTransparency = 0.4, Text = "Melt spare copies from any group. Your stars stay safe.", ZIndex = 21 })
+	local mclose = new("TextButton", { Name = "Close", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(486, 34), Size = UDim2.fromOffset(36, 36), BackgroundColor3 = RED, FontFace = HEAD, TextSize = 16, TextColor3 = INK, Text = "X", AutoButtonColor = false, ZIndex = 22 }, panel)
+	corner(mclose, 10)
+	stroke(mclose, 3)
+	for i, spec in MELT_ROWS do
+		local r = new("Frame", { Name = spec[1], Position = UDim2.fromOffset(26, 80 + (i - 1) * 54), Size = UDim2.fromOffset(468, 50), BackgroundTransparency = 1, ZIndex = 21 }, panel)
+		new("Frame", { Name = "Line", Position = UDim2.new(0, 0, 1, -1), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = C("EDE6D8"), BorderSizePixel = 0, ZIndex = 21 }, r)
+		local d = new("Frame", { Name = "Dot", Position = UDim2.fromOffset(0, 18), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = C(spec[3]), ZIndex = 21 }, r)
+		corner(d, 4)
+		stroke(d, 2)
+		text(r, "Rarity", { Position = UDim2.fromOffset(24, 7), Size = UDim2.fromOffset(200, 18), TextSize = 14, Text = spec[2], ZIndex = 21 })
+		text(r, "RSub", { Position = UDim2.fromOffset(24, 26), Size = UDim2.fromOffset(220, 16), FontFace = BODY_BOLD, TextSize = 11.5, TextTransparency = 0.45, Text = "42 spare · 1 point each", ZIndex = 21 })
+		for _, b in { { "Minus", "−", 290 }, { "Plus", "+", 370 } } do
+			local btn = new("TextButton", { Name = b[1], AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(b[3], 25), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = WHITE, FontFace = HEAD, TextSize = 16, TextColor3 = INK, Text = b[2], AutoButtonColor = false, ZIndex = 22 }, r)
+			corner(btn, 8)
+			stroke(btn, 2)
+		end
+		text(r, "Count", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(330, 25), Size = UDim2.fromOffset(44, 24), FontFace = HEAD, TextSize = 15, Text = "0", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 21 })
+		text(r, "Gain", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromOffset(468, 25), Size = UDim2.fromOffset(70, 20), TextSize = 13, Text = "+0", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 21 })
+	end
+	text(panel, "TotalKey", { Position = UDim2.fromOffset(26, 302), Size = UDim2.fromOffset(200, 20), TextSize = 15, Text = "You get", ZIndex = 21 })
+	text(panel, "Total", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(494, 302), Size = UDim2.fromOffset(200, 20), TextSize = 15, TextColor3 = C("2F9E5B"), Text = "+0 points", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 21 })
+	local mauto = button(panel, "AutoFill", 88, 364, 124, 50, WHITE, "Auto-fill", 14, nil, 4)
+	mauto.ZIndex = 22
+	chip(mauto, "Pass", "PASS", YELLOW, 10, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0, 0), ZIndex = 23, Visible = false })
+	local mgo = button(panel, "Go", 326, 364, 322, 50, MINT, "MELT", 17, nil, 4)
+	mgo.ZIndex = 22
+	text(panel, "Fine", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(260, 400), Size = UDim2.fromOffset(460, 18), FontFace = BODY_BOLD, TextSize = 11.5, TextTransparency = 0.5, Text = "Pinned cards and last copies never melt · can't be undone", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 21 })
+	for _, d in panel:GetDescendants() do
+		if d:IsA("GuiObject") and d.ZIndex < 21 then
+			d.ZIndex = 21
+		end
+	end
+	melt.Scrim.ZIndex = 20
+
+	-- Roll: the reroll moment
+	local roll = new("Frame", { Name = "Roll", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 30 }, page)
+	new("TextButton", { Name = "Scrim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4000, 4000), BackgroundColor3 = C("14102A"), BackgroundTransparency = 0.2, Text = "", AutoButtonColor = false, ZIndex = 30 }, roll)
+	text(roll, "Title", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 112), Size = UDim2.fromOffset(700, 22), FontFace = HEAD, TextSize = 15, TextColor3 = CREAM, TextTransparency = 0.25, Text = "REROLLING JIMIN'S UPGRADES", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 31 })
+	local rcard = new("Frame", { Name = "CardHolder", Position = UDim2.fromOffset(392, 170), Size = UDim2.fromOffset(150, 210), BackgroundTransparency = 1, ZIndex = 31 }, roll)
+	Photocard.Build(rcard, "Card", 150, 210)
+	for i = 1, 2 do
+		local y = 160 + (i - 1) * 140
+		soft(roll, `Slot{i}Label`, { Position = UDim2.fromOffset(560, y + 34), Size = UDim2.fromOffset(60, 40), TextSize = 12, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Right, Text = `Slot {i}\nLv 1`, ZIndex = 31 })
+		local reel = new("Frame", { Name = `Reel{i}`, Position = UDim2.fromOffset(632, y), Size = UDim2.fromOffset(260, 120), BackgroundColor3 = CREAM, ClipsDescendants = true, ZIndex = 31 }, roll)
+		corner(reel, 18)
+		stroke(reel, 5)
+		local win = new("Frame", { Name = "Window", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -16, 0, 52), BackgroundColor3 = C("DDF5E3"), ZIndex = 31 }, reel)
+		corner(win, 12)
+		stroke(win, 4)
+		local strip = new("Frame", { Name = "Strip", Size = UDim2.new(1, 0, 0, 52 * 9), BackgroundTransparency = 1, ZIndex = 32 }, reel)
+		new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }, strip)
+		for j = 1, 9 do
+			local item = new("Frame", { Name = `I{j}`, LayoutOrder = j, Size = UDim2.new(1, 0, 0, 52), BackgroundTransparency = 1, ZIndex = 32 }, strip)
+			new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 34, 0.5, 0), Size = UDim2.fromOffset(32, 32), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit, ZIndex = 33 }, item)
+			text(item, "Kind", { Position = UDim2.fromOffset(74, 0), Size = UDim2.new(1, -80, 1, 0), FontFace = HEAD, TextSize = 19, Text = "Earn", ZIndex = 33 })
+		end
+	end
+	chip(roll, "Result", "EARN + LUCKY CHARM!", YELLOW, 18, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 476), FontFace = HEAD, Rotation = -2, ZIndex = 31, Visible = false })
+	soft(roll, "Line", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 500), Size = UDim2.fromOffset(800, 20), TextSize = 14, TextTransparency = 0.15, Text = "", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 31 })
+	local nice = button(roll, "Nice", 560, 566, 150, 52, MINT, "NICE", 17, nil, 4)
+	local again = button(roll, "Again", 742, 566, 190, 52, WHITE, "", 14, nil, 4)
+	text(again, "Label", { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 20), FontFace = HEAD, TextSize = 14, Text = "REROLL AGAIN", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	text(again, "Sub", { Position = UDim2.fromOffset(0, 27), Size = UDim2.new(1, 0, 0, 16), TextSize = 11.5, TextTransparency = 0.3, Text = "150 points", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 2 })
+	for _, d in roll:GetDescendants() do
+		if d:IsA("GuiObject") and d.ZIndex < 31 then
+			d.ZIndex = d.ZIndex + 31
+		end
+	end
+	roll.Scrim.ZIndex = 30 -- (under everything in the sheet)
+	nice.Visible, again.Visible = false, false
+	roll.NiceShadow.Visible, roll.AgainShadow.Visible = false, false
+	return page
 end
 
 return Build

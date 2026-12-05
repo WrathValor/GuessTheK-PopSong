@@ -82,6 +82,16 @@ function DuelController.Start()
 					CameraController.Reset()
 				end
 			end
+		elseif message == "Searching" then
+			-- PLAY › FIND A RIVAL: looking in the background, free to do anything else meanwhile
+			call("HUD", "SetSearch", "Searching", packet.Ghost)
+		elseif message == "SearchFound" then
+			call("HUD", "SetSearch", "Found") -- the queue screen opens right after
+		elseif message == "SearchStopped" then
+			call("HUD", "SetSearch", "Stopped")
+		elseif message == "OpenSolo" then
+			-- PLAY › Practice put them on a stage: straight to the theme picker
+			task.delay(0.35, call, "Queue", "OpenSoloPicker") -- (after the queue card has opened)
 		elseif message == "RematchWaiting" then
 			call("Queue", "ShowRematch") -- stepped back on: the rival is still on their results
 		elseif message == "RivalFinishing" then
@@ -97,6 +107,10 @@ function DuelController.Start()
 			-- PRACTISE on Binder › Songs while already on a stage
 			Sounds.Play("Wrong")
 			call("HUD", "Toast", "Step off your stage first, then practise")
+		elseif message == "HostPartyFailed" then
+			-- HOST A PARTY on the queue card didn't take
+			Sounds.Play("Wrong")
+			call("HUD", "Toast", if packet.Why == "Full" then "All party stages are busy · try again in a bit" else "You can only host while you're alone on the stage")
 		elseif message == "NoStages" then
 			-- every stage is taken (Quick Play), or every tutorial lane and stage (the tutorial:
 			-- its Welcome comes back so they can try again or skip)

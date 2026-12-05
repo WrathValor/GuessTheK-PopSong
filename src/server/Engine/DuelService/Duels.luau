@@ -626,6 +626,27 @@ function Duels:_playRound(round: number)
 				self:_ghostGuess(state, now)
 			end
 		end
+		-- everyone's in but the ghost: settle its recorded answer now instead of waiting it out
+		-- (same result as waiting: it counts only if it lands inside the answer window and the cap)
+		if ghost and not ghost.Done and state.FirstGuessAt then
+			local waiting = false
+			for _, info in per do
+				if not info.Picked then
+					waiting = true
+					break
+				end
+			end
+			if not waiting then
+				local at = ghost.At
+				if at and at < state.FirstGuessAt + DuelConstants.ANSWER_WINDOW and at < self.Cap then
+					self:_ghostGuess(state, at)
+				else
+					ghost.Done = true
+					ghost.Picked = nil
+					ghost.Correct = false
+				end
+			end
+		end
 		local allIn = ghost == nil or ghost.Done
 		for _, info in per do
 			if not info.Picked then
@@ -1026,7 +1047,7 @@ function Duels:_recordMastery(song, picks: { [Player]: Pick })
 end
 
 function Duels:_logRound(round: number, song, picks: { [Player]: Pick }, owners: { [Player]: boolean })
-	local funnel = if self.Solo then "Solo" else "Duel"
+	local funnel = if self:Practice() or self.Tutorial then "Solo" else "Duel" -- (a ghost game is a duel here)
 	for p, pick in picks do
 		local result = if pick.Correct then "Correct" elseif pick.Picked then "Wrong" else "NoAnswer"
 		Analytics.Event(p, "RoundResult", pick.Time or 0, song.Id, result, `Tier{pick.Tier}`)

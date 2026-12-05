@@ -829,7 +829,7 @@ function Build.BuildFullScreen(frames: Instance)
 	squareButton(root, "Close", 1214, 79, 46, RED, Build.ICONS.Close)
 
 	-- the Showcase / Stats / Titles switch
-	local tabs = new("Frame", { Name = "Tabs", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 60), Size = UDim2.fromOffset(0, 40), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = CREAM, BackgroundTransparency = 0.92 }, root)
+	local tabs = new("Frame", { Name = "Tabs", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 60), Size = UDim2.fromOffset(0, 40), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = INK, BackgroundTransparency = 0.3 }, root) -- (dark: it sits on the player's banner art, which can be light)
 	corner(tabs, 12)
 	new("UIStroke", { Color = CREAM, Transparency = 0.75, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, tabs)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 3), PaddingTop = UDim.new(0, 3), PaddingBottom = UDim.new(0, 3) }, tabs)

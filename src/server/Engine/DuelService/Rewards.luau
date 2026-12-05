@@ -87,10 +87,12 @@ function Rewards._log(player: Player, data, result, earned: Earned, correct: num
 	end
 	if earned.Tutorial then
 		Analytics.Funnel(player, "Tutorial", tostring(player.UserId), "Finished")
+		Analytics.OnboardStep(player, "PracticeFinished", data)
 	end
 	local session = result.Sessions and result.Sessions[player]
 	if session then
-		Analytics.Funnel(player, if result.Solo then "Solo" else "Duel", session, "Results")
+		-- (a ghost game is on the Duel funnel, like the match it stands in for)
+		Analytics.Funnel(player, if result.Solo and not result.Ghost then "Solo" else "Duel", session, "Results")
 	end
 	if earned.Coins > 0 then
 		local sku = if earned.Perfect then TX.Perfect else tx
@@ -262,6 +264,12 @@ function Rewards.Apply(result, players: { Player }): { [Player]: Earned }
 			earned.XP += DuelConstants.PERFECT_XP
 			earned.Coins += DuelConstants.PERFECT_COINS
 			earned.CoinsDetail ..= " + perfect"
+		end
+
+		-- coins for each right answer, win or lose (DuelConstants.COINS_CORRECT)
+		if correct > 0 and (ghost or not result.Solo) and earned.Outcome ~= "Left" then
+			earned.Coins += correct * DuelConstants.COINS_CORRECT
+			earned.CoinsDetail ..= ` + {correct} right`
 		end
 
 		-- same-rival guard (see `farmed` above)
@@ -449,8 +457,9 @@ function Rewards.ApplyParty(result, info): { [Player]: Earned }
 		if not left and info.Eligible then
 			local share = payout[place] or payout[#payout]
 			local pot = result.Stake or 0
-			earned.Coins = math.floor(pot * share + 0.5)
+			earned.Coins = math.floor(pot * share + 0.5) + correct * DuelConstants.COINS_CORRECT
 			earned.CoinsDetail = `{math.floor(share * 100 + 0.5)}% of {pot} pot`
+				.. (if correct > 0 then ` + {correct} right` else "")
 			earned.XP = correct * DuelConstants.XP_CORRECT + (if place == 1 then DuelConstants.XP_WIN else DuelConstants.XP_LOSE)
 			-- AFK guard: no answer in any round = no share of the pot (the XP still counts)
 			if answered == 0 then

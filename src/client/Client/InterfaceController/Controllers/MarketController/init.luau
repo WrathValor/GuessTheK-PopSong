@@ -197,7 +197,19 @@ function Market:_paintFilters()
 	local f = self._frame.Pages.Browse.Filters
 	local q = self._q
 	for _, key in MarketConstants.RARITIES do
-		paintRarity(f.Rarities[key], key, q.Rarities[key] == true)
+		local on = q.Rarities[key] == true
+		local chip = f.Rarities[key]
+		paintRarity(chip, key, on)
+		-- picked = the dot fills in (some rarities, like Signed Polaroid, are near-white, so the
+		-- chip's colour alone doesn't show it)
+		local dot = chip:FindFirstChild("Dot") :: Frame?
+		if dot then
+			dot.BackgroundColor3 = if on then INK else rarityColour(key)
+			local foil = dot:FindFirstChild("Foil") :: UIGradient?
+			if foil then
+				foil.Enabled = not on
+			end
+		end
 	end
 	for _, key in MarketConstants.SORTS do
 		f.Sorts[key].BackgroundColor3 = if q.Sort == key then YELLOW else WHITE
@@ -285,7 +297,9 @@ function Market:_paintDetail(l, extra)
 	local have = copies(l.C)
 	p.Tags.New.Visible = have == 0
 	local bias = get(PlayerData.Inventory.Bias, "")
-	p.Tags.Earns.Text = `Earns {commas(Albums.EarnPerHour(l.C, have + 1, bias))} an hour pinned`
+	local after = table.clone(get(PlayerData.Inventory.Cards, {})) -- (as if you'd bought it: it may finish the album)
+	after[l.C] = have + 1
+	p.Tags.Earns.Text = `Earns {commas(Albums.EarnPerHour(l.C, have + 1, bias, after))} an hour pinned`
 	p.Tags.Seller.Text = `Seller: {l.N or "?"} · listed {ago(l.A)} · {span((l.E or 0) - os.time())} left`
 
 	local coins = get(PlayerData.Currencies.Won, 0)

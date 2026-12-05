@@ -10,6 +10,11 @@ Slash commands (only the user ids in ALLOWED_USERS can use them):
       names          member names in photo order instead of file names: "Haruto, Jihoon"
       year           the year, when the album is new
       shift          move crops down (or up, negative) by that % of the photo: "Haruto 8, Yoshi -5"
+  /pinterest group album [member] [search] [year] [shift]
+                                   searches Pinterest (gallery-dl) for one member, several
+                                   ("Haewon, Lily") or everyone in the album with no art, shows each
+                                   one's pins with Keep / Skip / Next, then crops and uploads all the
+                                   kept ones together, exactly like /cards
   /albums group                    the group's albums and who's missing art
   /addmember group album name      add a member to an album that already exists
   /packart group photo [album]     a group's cover art (square): its pack sleeve and binder header;
@@ -29,6 +34,10 @@ A new album is added to the Songs file with the members you uploaded and no song
 isn't in an album that already exists is refused (it would make a new card id): rename the
 file, use names, or /addmember first.
 
+A group member gets 3 photos per album, one per rarity band (cards.BANDS / the game's
+AlbumConstants.ART_BANDS): the decent one for Standard–Store Benefit, a better one for Lucky Draw,
+Fansign and Polaroid, the best for her One of One. "Haewon.jpg" ×3 fills them in that order;
+"Haewon high" / "Haewon one" pick. /pinterest keeps up to 3 per member in that order.
 A soloist (GroupType = "Solo") gets several cards per era (Versions, cards.SOLO_VERSIONS for a
 new album): photos named after them fill the versions with no art yet, in order; "IU 3.jpg"
 picks (or replaces) one.
@@ -71,10 +80,16 @@ POLL_LIMIT = 300  # give up waiting on a batch after this many seconds
 IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 ZIP_LIMIT = 60  # photos read from one zip
 LOOKUP_WAIT = 1.5  # seconds between album art lookups (iTunes allows ~20 a minute)
+PIN_LIMIT = 150  # pins read from one Pinterest search
+# Pinterest often shows little to a search that isn't signed in: a cookies.txt exported from your
+# browser (signed in) fixes that. Optional; never commit it.
+_cookies = os.environ.get("PINTEREST_COOKIES", "").strip() or str(HERE / "pinterest_cookies.txt")
+PIN_COOKIES = _cookies if Path(_cookies).is_file() else None
 
 client = discord.Client(intents=discord.Intents.default())  # (slash commands need no privileged intents)
 tree = app_commands.CommandTree(client)
 busy = asyncio.Lock()  # one batch at a time, so two never edit a Songs file together
+searching = asyncio.Lock()  # one Pinterest search at a time
 
 
 # [[ Helpers ]]
@@ -252,8 +267,18 @@ async def cards_command(
     if not await allowed(interaction):
         return
     await interaction.response.defer(thinking=True)
+    attachments = [p for p in (photo1, photo2, photo3, photo4, photo5, photo6, photo7, photo8, photo9, photo10) if p]
+
+    async def go():
+        await run_cards(interaction, group, album, await read_photos(attachments), names, year, shift)
+
+    await guarded(interaction, go())
+
+
+async def guarded(interaction: discord.Interaction, work):
+    """Runs a command's work, telling the user a ValueError's message, or what broke."""
     try:
-        await run_cards(interaction, group, album, [p for p in (photo1, photo2, photo3, photo4, photo5, photo6, photo7, photo8, photo9, photo10) if p], names, year, shift)
+        await work
     except ValueError as e:
         await interaction.followup.send(str(e))
     except Exception as e:
@@ -305,8 +330,9 @@ async def read_photos(attachments: list[discord.Attachment]) -> list[tuple[str, 
     return photos
 
 
-async def run_cards(interaction: discord.Interaction, group: str, album_name: str, attachments: list[discord.Attachment], names: str | None, year: int | None, shift: str | None):
-    photos = await read_photos(attachments)
+async def run_cards(interaction: discord.Interaction, group: str, album_name: str, photos: list[tuple[str, bytes]], names: str | None, year: int | None, shift: str | None):
+    """Photos [(name, bytes)] -> who's who, crops, a preview with Upload / Cancel, then the upload.
+    `interaction` must already be responded to (its follow-ups carry the preview)."""
     if not photos:
         raise ValueError("No photos in that (png, jpg, webp, or a .zip of them).")
     name_list = [n.strip() for n in (names or "").split(",") if n.strip()]
@@ -328,6 +354,7 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
     if solo_new:
         # a soloist's new era: their versions, all empty yet
         versioned = {"name": album_name, "members": [group], "versions": cards.SOLO_VERSIONS, "slots": cards.version_slots([group], cards.SOLO_VERSIONS)}
+
     if versioned:
         block = text[album["start"]:album["end"]] if album else ""
         slots, err = cards.assign_photos(versioned, photo_names, block)
@@ -340,6 +367,19 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
                 unknown.append(name)
         if unknown:
             raise ValueError(f"Not {', '.join(versioned['members'])}: {', '.join(unknown)}. Name the photos after them (or \"{versioned['members'][0]} 2\" …).")
+    # a group's album: up to 3 photos per member, one per rarity band (cards.assign_bands)
+    specials = album is not None and re.search(r"^\s*Specials\s*=\s*true", text[album["start"]:album["end"]], re.M)
+    if not versioned and not specials:
+        block = text[album["start"]:album["end"]] if album else ""
+        keys, err = cards.assign_bands(album["members"] if album else None, photo_names, block)
+        if err:
+            raise ValueError(err)
+        for name, key, (_, photo) in zip(photo_names, keys, photos):
+            if key:
+                picks.append((key, photo))
+            else:
+                unknown.append(name)
+        versioned = True  # (handled: the per-name loop below is for Specials)
     for name, (_, photo) in zip([] if versioned else photo_names, photos):
         if album:
             member = cards.match_member(album["members"], name)
@@ -360,11 +400,11 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
     # crop + preview
     crops = []
     for member, photo in picks:
-        crops.append((member, await asyncio.to_thread(cards.crop_card, photo, shifts.get(cards.member_key(member), 0.0))))
+        crops.append((member, await asyncio.to_thread(cards.crop_card, photo, shifts.get(cards.member_key(cards.split_band(member)[0]), 0.0))))
     sheet = await asyncio.to_thread(cards.preview_sheet, crops)
     where = f"**{group} · {album['name'] if album else album_name}**" + ("" if album else " (new album)")
     replacing = [m for m, _ in crops if album and cards.has_art(text[album["start"]:album["end"]], m)]
-    note = f"\nReplaces the art for: {', '.join(replacing)}" if replacing else ""
+    note = f"\nReplaces the art for: {', '.join(cards.band_label(m) for m in replacing)}" if replacing else ""
 
     # the album's cover, when it has none yet (a new album always)
     cover = None
@@ -405,8 +445,9 @@ async def upload_batch(channel, ref, path: Path, group: str, album_name: str, al
     if not album:
         if cards.is_solo(text):  # a soloist's era: one person, several versions
             text, album_id = cards.add_album(text, album_name, year or dt.date.today().year, [group], cards.SOLO_VERSIONS)
-        else:
-            text, album_id = cards.add_album(text, album_name, year or dt.date.today().year, [m for m, _ in crops])
+        else:  # its members from the photos' names (a band photo is its member's)
+            members = list(dict.fromkeys(cards.split_band(m)[0] for m, _ in crops))
+            text, album_id = cards.add_album(text, album_name, year or dt.date.today().year, members)
         write(path, text)
         album = cards.find_album(text, album_id)
     album_id, album_title = album["id"], album["name"]
@@ -419,14 +460,23 @@ async def upload_batch(channel, ref, path: Path, group: str, album_name: str, al
 
     status = await channel.send(f"Uploading {len(crops)} to Roblox, {BATCH} at a time…", reference=ref)
     approved, rejected, failed = [], [], []
+    blocked = False  # "User is moderated": the uploading account itself is under a moderation action
     for start in range(0, len(crops), BATCH):
         batch = crops[start:start + BATCH]
         ops = []
         for member, png in batch:
+            if blocked:
+                failed.append((member, "not sent (the account is moderated)"))
+                continue
             try:
                 ops.append((member, await asyncio.to_thread(cards.upload_image, API_KEY, GROUP_ID, png)))
             except Exception as e:
                 failed.append((member, str(e)))
+                if "User is moderated" in str(e):
+                    blocked = True  # (every upload will fail the same way: stop sending)
+        if blocked and not ops:
+            failed += [(m, "not sent (the account is moderated)") for m, _ in crops[start + len(batch):]]
+            break
         await asyncio.sleep(BATCH_WAIT)
         waited = BATCH_WAIT
         pending = list(ops)
@@ -457,7 +507,7 @@ async def upload_batch(channel, ref, path: Path, group: str, album_name: str, al
             await asyncio.sleep(10)
 
     cover_state = None
-    if cover:
+    if cover and not blocked:
         try:
             cover_state, cover_asset = await upload_cover(path, group, album_id, album_title, cover)
         except Exception as e:
@@ -473,14 +523,363 @@ async def upload_batch(channel, ref, path: Path, group: str, album_name: str, al
     if approved:
         lines.append("✅ " + ", ".join(f"{m} `{a}`" for m, a in approved) + f"\nArt written to `{path.relative_to(REPO).as_posix()}`.")
     if rejected:
-        lines.append("❌ Rejected by moderation: " + ", ".join(rejected) + ". Try another photo or a tighter crop (`shift`).")
+        lines.append("❌ Rejected by moderation: " + ", ".join(cards.band_label(m) for m in rejected) + ". **New photos** below picks others for them.")
     if failed:
         lines.append("⚠️ Didn't finish: " + "; ".join(f"{m}: {e}" for m, e in failed))
         if any("HTTP 500" in e for _, e in failed):
             lines.append("(HTTP 500 is Roblox's side: try again later.)")
-    if len(rejected) >= 2:
+    if blocked:
+        lines = [f"**{group} · {album_title}**: ⛔ Roblox says the uploading account is **moderated** (HTTP 403 "
+                 "\"User is moderated\"), so nothing can upload from it until that's cleared. That's the account, not "
+                 "these photos, so retrying or new photos won't help yet. Sign in to the alt on roblox.com: a "
+                 "warning just needs accepting; a ban has an end time. Then press **Retry** below."]
+        if approved:
+            lines.append("✅ Went in before it stopped: " + ", ".join(cards.band_label(m) for m, _ in approved))
+    elif len(rejected) >= 2:
         lines.append("Several rejections in one go: give it a while before the next batch.")
-    await status.reply("\n".join(lines))
+    # what didn't make it: retry the same crops, or pick new photos for those members
+    retry = [(m, png) for m, png in crops if m in {f for f, _ in failed}]
+    redo = list(dict.fromkeys(cards.split_band(m)[0] for m in rejected + [f for f, _ in failed]))
+    view = AfterUpload(channel, status, path, group, album_title, retry, redo) if (retry or redo) else None
+    msg = await status.reply("\n".join(lines), view=view)
+    if view:
+        view.message = msg
+
+
+class AfterUpload(discord.ui.View):
+    """Under an upload's report: **Retry** sends the crops that didn't finish again (not the
+    rejected ones: moderation would just reject them again); **New photos** opens /pinterest for
+    the members whose photos were rejected or didn't finish (it only asks for the photos they're
+    still missing)."""
+
+    def __init__(self, channel, ref, path: Path, group: str, album: str, retry, members: list[str]):
+        super().__init__(timeout=3600)
+        self.channel, self.ref, self.path, self.group, self.album = channel, ref, path, group, album
+        self.retry_crops, self.members = retry, members
+        self.message: discord.Message | None = None
+        if not retry:
+            self.remove_item(self.retry)
+        if not members:
+            self.remove_item(self.new_photos)
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await allowed(interaction)
+
+    async def _close(self, interaction: discord.Interaction):
+        self.stop()
+        await interaction.response.edit_message(view=None)
+
+    @discord.ui.button(label="Retry", style=discord.ButtonStyle.primary)
+    async def retry(self, interaction: discord.Interaction, _):
+        await self._close(interaction)
+        text = self.path.read_text(encoding="utf-8")
+        album = cards.find_album(text, self.album)
+        if busy.locked():
+            await self.channel.send("Another batch is uploading. This one starts when it's done.", reference=self.ref)
+        async with busy:
+            await upload_batch(self.channel, self.ref, self.path, self.group, self.album, album, self.retry_crops, None, None)
+
+    @discord.ui.button(label="New photos", style=discord.ButtonStyle.secondary)
+    async def new_photos(self, interaction: discord.Interaction, _):
+        self.stop()
+        await interaction.response.edit_message(view=None)
+        await guarded(interaction, run_pinterest(interaction, self.group, self.album, ", ".join(m.title() for m in self.members), None, None, None))
+
+    async def on_timeout(self):
+        if self.message:
+            try:
+                await self.message.edit(view=None)
+            except discord.HTTPException:
+                pass
+
+
+# [[ /pinterest ]]
+
+GRID = 12  # pins a page in the /pinterest grid (4 × 3)
+_thumbs: dict[str, bytes | None] = {}  # pin url -> its small copy (kept for the bot's run)
+
+
+def _thumb(url: str) -> bytes | None:
+    if url not in _thumbs:
+        try:
+            _thumbs[url] = cards.download(cards.pin_thumb_url(url))
+        except Exception:
+            try:
+                _thumbs[url] = cards.download(url)
+            except Exception:
+                _thumbs[url] = None
+    return _thumbs[url]
+
+
+class PinGrid(discord.ui.View):
+    """One member's pins as a numbered grid, GRID a page: pick a pin for each of her slots from
+    the dropdowns (a group member: the decent photo for low rarities, a better one for Lucky Draw
+    to Polaroid, the best for her One of One; a soloist: up to her versions), flipping pages
+    freely; picks stay while you flip. Done / Next member moves on with what's picked; Stop ends
+    the whole run. Either way `finish(interaction, kept, stop)`, kept = [(slot, pin)]."""
+
+    def __init__(self, author: int, pins: list[dict], member: str, slots: list[tuple[str, str]], finish, several: bool):
+        super().__init__(timeout=900)
+        self.author, self.pins, self.member, self.slots, self.finish = author, pins, member, slots, finish
+        self.page = 0
+        self.picked: dict[str, int] = {}  # slot key -> pin index
+        self.message: discord.Message | None = None
+        self.several = several
+        self._build()
+
+    @property
+    def pages(self) -> int:
+        return (len(self.pins) + GRID - 1) // GRID
+
+    def _build(self):
+        self.clear_items()
+        first = self.page * GRID
+        page_pins = range(first, min(first + GRID, len(self.pins)))
+        for row, (key, label) in enumerate(self.slots[:3]):
+            chosen = self.picked.get(key)
+            options = [discord.SelectOption(label=f"No pick" if chosen is None else f"Clear (was #{chosen + 1})", value="none")]
+            options += [discord.SelectOption(label=f"#{i + 1}", value=str(i), default=chosen == i) for i in page_pins]
+            select = discord.ui.Select(placeholder=(f"{label}: #{chosen + 1}" if chosen is not None else f"{label}: pick a number"),
+                                       options=options[:25], row=row)
+            select.callback = self._picker(key)
+            self.add_item(select)
+        nav = [("◀", "prev", self.page > 0, discord.ButtonStyle.secondary),
+               ("▶", "next", self.page < self.pages - 1, discord.ButtonStyle.secondary),
+               ("Next member" if self.several else "Done", "done", True, discord.ButtonStyle.success)]
+        if self.several:
+            nav.append(("Stop", "stop", True, discord.ButtonStyle.danger))
+        for label, action, enabled, style in nav:
+            button = discord.ui.Button(label=label, style=style, disabled=not enabled, row=3)
+            button.callback = self._nav(action)
+            self.add_item(button)
+
+    def content(self, head: str) -> str:
+        lines = [head]
+        for key, label in self.slots:
+            i = self.picked.get(key)
+            lines.append(f"• **{label}**: " + (f"#{i + 1}" if i is not None else "—"))
+        lines.append(f"Page {self.page + 1}/{self.pages} · #{self.page * GRID + 1}–{min((self.page + 1) * GRID, len(self.pins))} of {len(self.pins)}")
+        return "\n".join(lines)
+
+    async def sheet(self) -> discord.File:
+        first = self.page * GRID
+        pins = self.pins[first:first + GRID]
+        images = await asyncio.gather(*(asyncio.to_thread(_thumb, p["url"]) for p in pins))
+        png = await asyncio.to_thread(cards.pin_sheet, list(images), first + 1)
+        return discord.File(io.BytesIO(png), "pins.png")
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return interaction.user.id == self.author
+
+    def _picker(self, key: str):
+        async def pick(interaction: discord.Interaction):
+            value = interaction.data["values"][0]
+            if value == "none":
+                self.picked.pop(key, None)
+            else:
+                i = int(value)
+                for other, j in list(self.picked.items()):  # (one pin, one slot)
+                    if j == i and other != key:
+                        self.picked.pop(other)
+                self.picked[key] = i
+            self._build()
+            await interaction.response.edit_message(content=self.content(self.head), view=self)
+        return pick
+
+    def _nav(self, action: str):
+        async def go(interaction: discord.Interaction):
+            if action in ("prev", "next"):
+                self.page += -1 if action == "prev" else 1
+                self._build()
+                await interaction.response.defer()
+                await interaction.edit_original_response(content=self.content(self.head), attachments=[await self.sheet()], view=self)
+                return
+            self.stop()
+            kept = [(key, self.pins[i]) for key, _ in self.slots if (i := self.picked.get(key)) is not None]
+            note = f"{self.member}: " + (", ".join(f"{label} #{self.picked[key] + 1}" for key, label in self.slots if key in self.picked) or "nothing picked")
+            await interaction.response.edit_message(content=note + (". Stopped." if action == "stop" else "."), attachments=[], view=None)
+            await self.finish(interaction, kept, action == "stop")
+        return go
+
+    async def on_timeout(self):
+        if self.message:
+            await self.message.edit(content="Timed out (15 minutes). Run `/pinterest` again.", attachments=[], view=None)
+
+
+class PinRun:
+    """A /pinterest run over one or more members: searches each (the next one in the background
+    while you review the current one), reviews them in turn, then sends every kept pin through
+    run_cards together, so there's one preview and one Upload for the lot."""
+
+    def __init__(self, author: int, group: str, album_name: str, label: str, members: list[str], most: int,
+                 search: str | None, year: int | None, shift: str | None):
+        self.author, self.group, self.album_name, self.label = author, group, album_name, label
+        self.members, self.most, self.search, self.year, self.shift = members, most, search, year, shift
+        self.kept: list[tuple[str, dict]] = []
+        self.tasks: dict[int, asyncio.Task] = {}
+        self.used: dict[str, str] = {}  # member -> the search that found her pins (or gallery-dl's error)
+
+    def _slots(self, member: str) -> list[tuple[str, str]]:
+        """What to pick for this member: a group member's photos still missing (all 3 if none are,
+        so asking for her replaces them), a soloist's versions as "1", "2" … (up to `most`)."""
+        text = songs_file(self.group).read_text(encoding="utf-8")
+        if cards.is_solo(text):
+            return [(str(v), f"Version {v}") for v in range(1, min(self.most, 3) + 1)]
+        album = cards.find_album(text, self.album_name)
+        block = text[album["start"]:album["end"]] if album else ""
+        names = {"": "Low rarities", "High": "Lucky Draw–Polaroid", "One": "One of One"}
+        missing = [b for b in cards.BANDS if not cards.has_art(block, cards.band_key(member, b))]
+        return [(b or "low", names[b]) for b in (missing or cards.BANDS)]
+
+    async def _search(self, member: str) -> list[dict]:
+        """The member's pins. Pinterest sometimes gives a search nothing at all (WINTER's LEMONADE
+        search did, every time, while her bandmates' worked), so an empty answer steps down to
+        broader searches: without "photocard", without the album, then just group + name."""
+        name = member.title() if member.isupper() else member  # ("WINTER" -> "Winter": how people tag her)
+        queries = [f"{self.group} {name} {self.search or self.label + ' photocard'}"]
+        if not self.search:
+            queries += [f"{self.group} {name} {self.label}", f"{self.group} {name} photocard", f"{self.group} {name}"]
+        last = ""
+        async with searching:  # (one at a time: Pinterest blocks quick repeat searches)
+            for n, query in enumerate(dict.fromkeys(queries)):
+                if n:
+                    await asyncio.sleep(8)
+                try:
+                    pins = await asyncio.to_thread(cards.pinterest_search, member, self.group, self.label, PIN_LIMIT, PIN_COOKIES, query)
+                except cards.EmptySearch as e:
+                    last = str(e)
+                    continue
+                self.used[member] = query if n else ""  # (only a wider search is worth mentioning)
+                return pins
+        self.used[member] = last  # (gallery-dl's last words, for the message)
+        return []
+
+    def _prefetch(self, i: int):
+        if i < len(self.members) and i not in self.tasks:
+            self.tasks[i] = asyncio.create_task(self._search(self.members[i]))
+
+    async def review(self, interaction: discord.Interaction, i: int = 0):
+        """Shows member i's pins (searching first if needed); past the last member, uploads.
+        `interaction` has already been responded to: this uses its follow-ups."""
+        several = len(self.members) > 1
+        while i < len(self.members):
+            member = self.members[i]
+            self._prefetch(i)
+            self._prefetch(i + 1)
+            if not self.tasks[i].done():
+                await interaction.followup.send(f"Searching Pinterest for {member}…", ephemeral=True)
+            try:
+                pins = await self.tasks[i]
+            except Exception as e:
+                await interaction.followup.send(f"⚠️ {member}: the search failed (`{e}`). Moving on.")
+                i += 1
+                continue
+            if not pins:
+                why = self.used.get(member) or ""
+                await interaction.followup.send(f"Pinterest sent nothing back for {member} on any of 4 searches, down to just "
+                                                f"\"{self.group} {member.title()}\". Moving on. Try `search:` with her Korean name or "
+                                                f"another word, or add her photos with `/cards`." + (f"\n-# gallery-dl: {why[-180:]}" if why else ""))
+                i += 1
+                continue
+
+            async def finish(button: discord.Interaction, kept: list[tuple[str, dict]], stop: bool, i=i, member=member):
+                self.kept += [(member, slot, pin) for slot, pin in kept]
+                await guarded(button, self.upload(button) if stop else self.review(button, i + 1))
+
+            view = PinGrid(self.author, pins, member, self._slots(member), finish, several)
+            step = f" ({i + 1}/{len(self.members)})" if several else ""
+            found = self.used.get(member, "")
+            wider = bool(found)
+            view.head = (f"**{self.group} · {self.label} · {member}**{step}: {len(pins)} pins, best matches first"
+                         + (f" (from the wider search \"{found}\")" if wider else "") + ". "
+                         "Pick a number for each from the dropdowns (any page); ▶ for more.")
+            view.message = await interaction.followup.send(view.content(view.head), file=await view.sheet(), view=view, wait=True)
+            return
+        await self.upload(interaction)
+
+    async def upload(self, interaction: discord.Interaction):
+        for task in self.tasks.values():
+            task.cancel()  # (a Stop leaves searches nobody needs; the gallery-dl already running finishes on its own)
+        if not self.kept:
+            await interaction.followup.send("Nothing kept, so nothing to upload.")
+            return
+        await interaction.followup.send(f"Downloading {len(self.kept)} pin{'s' if len(self.kept) != 1 else ''} and cropping…")
+        photos = []  # (a group member's: "<member> low / high / one.jpg"; a soloist's fill their versions in order)
+        solo = cards.is_solo(songs_file(self.group).read_text(encoding="utf-8"))
+        for member, slot, pin in self.kept:
+            try:
+                name = f"{member}.jpg" if solo else f"{member} {slot}.jpg"
+                photos.append((name, await asyncio.to_thread(cards.download, pin["url"])))
+            except Exception as e:
+                raise ValueError(f"Couldn't download {member}'s pin ({pin['url']}): {e}")
+        shift = self.shift
+        if shift and re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*%?\s*", shift):  # a bare "8": every member
+            shift = ", ".join(f"{m} {shift.strip()}" for m in dict.fromkeys(m for m, _, _ in self.kept))
+        await run_cards(interaction, self.group, self.album_name, photos, None, self.year, shift)
+
+
+@tree.command(name="pinterest", description="Find photocards on Pinterest (a member, several, or all missing art) and upload like /cards")
+@app_commands.describe(
+    group="The group (from the Songs files)",
+    album="The album (or type a new one)",
+    member="Optional: one member, or several (Haewon, Lily). Leave it out for everyone in the album with no art",
+    search="Optional: words instead of \"<album> photocard\" (the group and member are always searched)",
+    year="The album's year (new albums)",
+    shift="Move crops down by % (negative = up): 8 for everyone, or Haewon 8, Lily -5",
+)
+@app_commands.autocomplete(group=group_autocomplete, album=album_autocomplete)
+async def pinterest_command(interaction: discord.Interaction, group: str, album: str, member: str | None = None,
+                            search: str | None = None, year: app_commands.Range[int, 2000, 2100] | None = None,
+                            shift: str | None = None):
+    if not await allowed(interaction):
+        return
+    await interaction.response.defer(thinking=True)
+    await guarded(interaction, run_pinterest(interaction, group, album, member, search, year, shift))
+
+
+async def run_pinterest(interaction: discord.Interaction, group: str, album_name: str, member: str | None,
+                        search: str | None, year: int | None, shift: str | None):
+    text = songs_file(group).read_text(encoding="utf-8")
+    group = cards.group_name(text)
+    album = cards.find_album(text, album_name)
+    solo = cards.is_solo(text)
+    asked = [n.strip() for n in (member or "").split(",") if n.strip()]
+    if album:
+        block = text[album["start"]:album["end"]]
+        unknown = [n for n in asked if not cards.match_member(album["members"], n)]
+        if unknown:  # (checked before searching, so a typo doesn't cost a search)
+            raise ValueError(f"Not in {album['name']}: {', '.join(unknown)}. Its members: {', '.join(album['members'])}. Or `/addmember` first.")
+        members = [cards.match_member(album["members"], n) for n in asked]
+        if not members:  # everyone with a card that has no art yet (a group member: any of her 3 photos)
+            members = [m for m in album["members"]
+                       if any(not cards.has_art(block, s) for s in album["slots"] if s == m or s.startswith(m + " "))
+                       or (not solo and cards.missing_bands(block, m) > 0)]
+            if not members:
+                raise ValueError(f"Everyone in {album['name']} has art. Name members in `member` to replace theirs.")
+    else:
+        latest = cards.latest_members(text)
+        # a name from the group's lineup keeps its spelling there (so the card ids match), else upper case
+        members = [group] if solo else [cards.match_member(latest, n) or n.upper() for n in asked]
+        if not members:  # the group's lineup = its newest album's members
+            members = latest
+            if not members:
+                raise ValueError(f"{group} has no albums with members yet, so list them in `member` (Haewon, Lily, …).")
+            await interaction.followup.send(f"**{album_name}** is a new album: searching for {group}'s members from their newest "
+                                            f"album ({', '.join(members)}). If the lineup changed, list them in `member`.")
+    members = list(dict.fromkeys(members))
+    # how many to keep per member: a soloist's versions, or a group member's photos still missing
+    # (up to 3: low rarities, high, One of One, kept in that order)
+    if solo:
+        most = album["versions"] if album else cards.SOLO_VERSIONS
+    elif album:
+        most = max(1, max(cards.missing_bands(text[album["start"]:album["end"]], m) for m in members))
+    else:
+        most = len(cards.BANDS)
+    label = album["name"] if album else album_name
+    if len(members) > 1:
+        await interaction.followup.send(f"**{group} · {label}**: {len(members)} members to find: {', '.join(members)}. "
+                                        "**Next member** moves on, **Stop** uploads what you've kept.")
+    await PinRun(interaction.user.id, group, album_name, label, members, most, search, year, shift).review(interaction)
 
 
 # [[ /packart ]]

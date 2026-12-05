@@ -9,6 +9,12 @@
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("StreetScreensBuild", true)
 --   local c = m:Clone(); c.Parent = m.Parent
 --   require(c).Flex(workspace.Map.Landmarks.BigScreen.SurfaceGui.Jumbotron.Content); c:Destroy()
+-- Vibrant (design board "102b · Big screen v3") lays the neon look over the built screen, keeping
+-- every name the client uses: a dark bezel, the panel as a full-bleed gradient (Face.Sheen, whose
+-- colours Client/StreetScreens sets per slide), an ink kicker tag, white headings with an ink
+-- edge, white text wherever it sits straight on the gradient, and a Ticker of recent highlights
+-- along the bottom. Safe to run again:
+--   require(c).Vibrant(workspace.Map.Landmarks.BigScreen.SurfaceGui.Jumbotron)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
@@ -135,6 +141,98 @@ function Build.Flex(content: Instance)
 		raise(tag, TAKEOVER_Z + 20 - tag.ZIndex)
 	end
 	return slide, t
+end
+
+-- ------------------------------ Vibrant pass ------------------------------- --
+
+local BEZEL = C("0B0816")
+local STICKER = C("FFE600")
+local DOT_TILE = "rbxassetid://81780873730574" -- assets/ui/DotTile.png (white dot, 64 px tile)
+
+local function pop(l: TextLabel)
+	l.TextColor3 = Color3.new(1, 1, 1)
+	l.TextStrokeColor3 = INK
+	l.TextStrokeTransparency = 0
+end
+
+-- text with nothing opaque behind it between itself and Content sits on the gradient
+local function onGradient(l: TextLabel, content: Instance): boolean
+	local p: Instance? = l
+	while p and p ~= content do
+		if p:IsA("GuiObject") and p.BackgroundTransparency < 0.5 then
+			return false
+		end
+		if p.Name == "Takeover" or p.Name == "Tag" then
+			return false
+		end
+		p = p.Parent
+	end
+	return true
+end
+
+function Build.Vibrant(jumbotron: Frame)
+	local content = jumbotron.Content
+	jumbotron.BackgroundColor3 = BEZEL
+
+	local panel = content.Panel
+	panel.Shadow.BackgroundColor3 = C("3A3550")
+	local face = panel.Face
+	face.BackgroundColor3 = Color3.new(1, 1, 1)
+	local sheen = face:FindFirstChild("Sheen") or new("UIGradient", { Name = "Sheen" }, face)
+	sheen.Rotation = 20
+	sheen.Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0, C("FF3D9A")),
+		ColorSequenceKeypoint.new(0.55, C("8B6CFF")),
+		ColorSequenceKeypoint.new(1, C("2F7DFF")),
+	})
+
+	-- the tag: an ink kicker with yellow letters
+	local tag = content.Tag
+	tag.Label.BackgroundColor3 = INK
+	tag.Label.TextColor3 = STICKER
+	tag.Shadow.BackgroundColor3 = BEZEL
+	tag.Label.Rotation = 0 -- straight (the v2 tag leant -2°)
+	tag.Shadow.Rotation = 0
+
+	-- the dot grid: one tiled image over the gradient, under every slide (assets/ui/DotTile.png)
+	local dots = face:FindFirstChild("Dots") or new("ImageLabel", { Name = "Dots" }, face)
+	dots.Size = UDim2.fromScale(1, 1)
+	dots.BackgroundTransparency = 1
+	dots.Image = DOT_TILE
+	dots.ImageTransparency = 0.6
+	dots.ScaleType = Enum.ScaleType.Tile
+	dots.TileSize = UDim2.fromOffset(14, 14)
+	dots.ZIndex = 1 -- (0 doesn't draw; the slides are siblings of the Panel, above it anyway)
+	local round = face:FindFirstChildOfClass("UICorner")
+	if round and not dots:FindFirstChildOfClass("UICorner") then
+		round:Clone().Parent = dots
+	end
+
+	for _, d in content:GetDescendants() do
+		if d:IsA("TextLabel") and onGradient(d, content) then
+			pop(d)
+		end
+	end
+
+	-- the ticker: recent highlights scrolling along the bottom of the panel
+	local old = content:FindFirstChild("Ticker")
+	if old then
+		old:Destroy()
+	end
+	local ticker = new("Frame", { Name = "Ticker", Position = UDim2.fromOffset(16, 24 + 236 - 20), Size = UDim2.fromOffset(568, 20), BackgroundColor3 = INK, BackgroundTransparency = 0.08, ClipsDescendants = true, ZIndex = 15, Visible = false }, content)
+	new("UICorner", { CornerRadius = UDim.new(0, 6) }, ticker)
+	text(ticker, "Text", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 568, 0.5, 0),
+		Size = UDim2.fromOffset(0, 16),
+		AutomaticSize = Enum.AutomaticSize.X,
+		TextSize = 12,
+		TextColor3 = STICKER,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		Text = "★ mochi_jjang pulled V · Proof POLAROID #7      ★ hanniholic came back from 0–3",
+		ZIndex = 16,
+	})
+	return ticker
 end
 
 return Build

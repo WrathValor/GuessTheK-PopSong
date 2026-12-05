@@ -16,16 +16,16 @@ return {
 			Year = 2019,
 			MusicId = "rbxassetid://133233715924971",
 			PlaybackSpeed = 0.52,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 0.2,-- TODO: tune (Song Tuner)
+			ChorusPosition = 32.1,
 		},
 		{
 			Name = "REALLY REALLY",
 			Year = 2017,
 			MusicId = "rbxassetid://125660109448920",
 			PlaybackSpeed = 0.48,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 0.2,-- TODO: tune (Song Tuner)
+			ChorusPosition = 27.7,
 		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau)

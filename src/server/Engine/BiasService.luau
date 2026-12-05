@@ -77,6 +77,9 @@ local function set(player: Player, group: any, member: any)
 		data.Inventory.BiasAt.Set(now)
 	end)
 	Analytics.Event(player, "BiasPicked", 1, group, if old == "" then "First" else "Change")
+	if old == "" then
+		Analytics.Onboarding(player, "PickedBias")
+	end
 	reply(true)
 end
 

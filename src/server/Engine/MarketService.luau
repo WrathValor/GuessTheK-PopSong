@@ -414,6 +414,7 @@ local function detail(player: Player, id: any)
 		history = SerialService.History(l.C, l.R)
 	end
 	local best, n = others(player, l.C, id)
+	Analytics.Step(player, "MarketBuy", "ViewedCard")
 	reply(player, "Detail", true, nil, {
 		Id = id,
 		Listing = l,
@@ -447,6 +448,7 @@ local function sold(player: Player, data, id: string, buyer: string?, at: number
 		log(data, "Sold", { C = l.C, P = l.P, B = l.B })
 		data.Inventory.MarketSold.Increment(1)
 	end)
+	Analytics.Funnel(player, "MarketSell", id, "Sold") -- (one run per listing: its id)
 	reply(player, "Sold", true, nil, { Id = id, Card = l.C, Price = l.P })
 end
 
@@ -514,6 +516,7 @@ local function list(player: Player, data, packet)
 	end
 	value.Id = id
 	listings[id] = value
+	Analytics.Funnel(player, "MarketSell", id, "Listed")
 	reply(player, "List", true, nil, { Card = cardId, Id = id })
 end
 
@@ -567,6 +570,7 @@ local function collect(player: Player, data, id: any)
 		log(data, "Paid", { P = pay, N = 1 })
 	end)
 	Analytics.Economy(player, "Source", "Coins", pay, coins(data), AnalyticsEvents.Transactions.MarketSale, Albums.Card(l.C) and (Albums.Card(l.C) :: any).Rarity.Key)
+	Analytics.Funnel(player, "MarketSell", id, "Collected")
 	reply(player, "Collect", true, nil, { Id = id, Coins = pay })
 end
 
@@ -591,6 +595,9 @@ local function collectAll(player: Player, data)
 		log(data, "Paid", { P = pay, N = #ids })
 	end)
 	Analytics.Economy(player, "Source", "Coins", pay, coins(data), AnalyticsEvents.Transactions.MarketSale, "all")
+	for _, id in ids do
+		Analytics.Funnel(player, "MarketSell", id, "Collected")
+	end
 	reply(player, "CollectAll", true, nil, { Coins = pay, Count = #ids })
 end
 
@@ -673,6 +680,7 @@ local function buy(player: Player, data, id: any, price: any)
 	unlist(id)
 	local card = Albums.Card(l.C) :: any
 	Analytics.Economy(player, "Sink", "Coins", l.P, coins(data), AnalyticsEvents.Transactions.MarketBuy, card.Rarity.Key)
+	Analytics.Step(player, "MarketBuy", "Bought")
 	reply(player, "Buy", true, nil, { Id = id, Card = l.C, Serial = l.R })
 	task.spawn(tellSeller, l, player.Name)
 	task.spawn(recordSale, l.C, l.P)

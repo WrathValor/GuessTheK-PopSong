@@ -10,6 +10,8 @@
 --   require(StarterPlayer.StarterPlayerScripts.Client.Client.Leaderboards.Build).Build(game.ReplicatedStorage.Assets.ClientGui)
 --   (…Build).BuildLike(game.ReplicatedStorage.Assets.ClientGui)   -- the like goal sign alone
 --   (…Build).Collectors(game.ReplicatedStorage.Assets.ClientGui)  -- adds the Top Collectors tab to a built big board
+--   (…Build).BuildJoin(game.ReplicatedStorage.Assets.ClientGui)   -- the Join sign alone
+--   (…Build).Vibrant(game.ReplicatedStorage.Assets.ClientGui)     -- the PlazaBoardsV3 look on signs already built
 -- The big board's Sign frame ("Sign", not "Face": a SurfaceGui has a Face property): Header
 -- (Title, Sub), Tabs (one TextButton per board, by its Name, + <Name>Shadow), Podium (Place1–3:
 -- Card (Photo.Avatar, PlayerName, Value) on a Step), List (Row4–Row10: Rank, PlayerName, Value)
@@ -25,10 +27,10 @@ local PINK = C("FF9EC4")
 local BLUE = C("9ED8F5")
 local PEACH = C("FFD2CE")
 local MUTED = C("5C566B")
-local MINE = C("FFF1B8") -- your own row
+local MINE = C("FFE600") -- your own row (sticker yellow, PlazaBoardsV3)
 local HEAD = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 local BODY = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
-local COIN = require(game:GetService("ReplicatedStorage").Constants.Currencies).Coins.Icon
+local GEN_PACK = require(game:GetService("ReplicatedStorage").Constants.Currencies).GenPacks.Icon
 
 local W, H = 640, 800 -- the Join sign
 local BW = 1280 -- the big board (same height)
@@ -322,7 +324,7 @@ end
 
 -- ------------------------------ Join the Group ----------------------------- --
 
-local function joinSign(parent: Instance, groupCoins: number, groupTitle: string)
+local function joinSign(parent: Instance, groupPacks: number, groupTitle: string)
 	local gui, face = surface(parent, Build.JOIN_SIGN.Name, Build.JOIN_SIGN.Board, Build.JOIN_SIGN.Frame, W)
 	face.BackgroundColor3 = PINK
 	header(face, "JOIN THE GROUP", "FREE REWARDS · ONE TIME", MINT)
@@ -332,7 +334,7 @@ local function joinSign(parent: Instance, groupCoins: number, groupTitle: string
 	local top = HEADER + 24 + 36
 	local area = 392
 	local specs = {
-		{ Name = "Coins", W = 186, H = 278, Big = tostring(groupCoins), Small = "coins", Bg = C("FFF6D6") },
+		{ Name = "Packs", W = 186, H = 278, Big = `×{groupPacks}`, Small = "gen packs", Bg = C("FFF6D6") },
 		{ Name = "Stage", W = 220, H = 330, Big = "Group stage", Small = "only from joining", Bg = C("4A3F78") },
 		{ Name = "Title", W = 186, H = 278, Big = "Title", Small = "on your name tag", Bg = C("DCD3FF") },
 	}
@@ -343,10 +345,10 @@ local function joinSign(parent: Instance, groupCoins: number, groupTitle: string
 		local art = new("Frame", { Name = "Art", Position = UDim2.fromOffset(10, 10), Size = UDim2.new(1, -20, 1, -10 - 8 - 22 - 34 - 4), BackgroundColor3 = s.Bg, ClipsDescendants = true }, c)
 		corner(art, 10)
 		stroke(art, 2)
-		label(c, "Big", { Position = UDim2.new(0, 6, 1, -8 - 22 - 34), Size = UDim2.new(1, -12, 0, 34), FontFace = HEAD, TextSize = if s.Name == "Coins" then 32 else 25, Text = s.Big })
+		label(c, "Big", { Position = UDim2.new(0, 6, 1, -8 - 22 - 34), Size = UDim2.new(1, -12, 0, 34), FontFace = HEAD, TextSize = if s.Name == "Packs" then 32 else 25, Text = s.Big })
 		label(c, "Small", { Position = UDim2.new(0, 6, 1, -8 - 22), Size = UDim2.new(1, -12, 0, 22), TextSize = 17, TextColor3 = MUTED, Text = s.Small })
-		if s.Name == "Coins" then
-			new("ImageLabel", { Name = "Coin", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(100, 100), BackgroundTransparency = 1, Image = COIN, ScaleType = Enum.ScaleType.Fit }, art)
+		if s.Name == "Packs" then
+			new("ImageLabel", { Name = "Pack", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(110, 110), BackgroundTransparency = 1, Image = GEN_PACK, ScaleType = Enum.ScaleType.Fit }, art)
 		elseif s.Name == "Stage" then
 			-- the drawn stage shows until the real one (CosmeticView, filled in by the client) has loaded
 			local back = new("Frame", { Name = "Back", Position = UDim2.fromScale(0.18, 0.16), Size = UDim2.fromScale(0.64, 0.44), BackgroundColor3 = BLUE }, art)
@@ -494,8 +496,9 @@ function Build.Build(starterGui: Instance)
 
 	mainSign(starterGui)
 	Build.Collectors(starterGui)
-	joinSign(starterGui, RewardsCatalog.GROUP.Coins, RewardsCatalog.GROUP.Title)
+	joinSign(starterGui, RewardsCatalog.GROUP.GenPacks, RewardsCatalog.GROUP.Title)
 	likeSign(starterGui)
+	Build.Vibrant(starterGui)
 end
 
 -- just the like goal sign (the others stay as they are)
@@ -505,6 +508,117 @@ function Build.BuildLike(starterGui: Instance)
 		old:Destroy()
 	end
 	return likeSign(starterGui)
+end
+
+-- just the Join sign (the others stay as they are)
+function Build.BuildJoin(starterGui: Instance)
+	local RewardsCatalog = require(game:GetService("ReplicatedStorage").Constants.RewardsCatalog)
+	local old = starterGui:FindFirstChild("Leaderboard_" .. Build.JOIN_SIGN.Name)
+	if old then
+		old:Destroy()
+	end
+	return joinSign(starterGui, RewardsCatalog.GROUP.GenPacks, RewardsCatalog.GROUP.Title)
+end
+
+-- ------------------------------ Vibrant pass ------------------------------- --
+
+-- The "PlazaBoardsV3" look (design canvas 102a) laid over signs already built, so the Studio-only
+-- extras (the VIP chips) are kept: gradient faces, a dot grid (one tiled image), yellow taglines
+-- and white text with an ink edge on the coloured faces. Safe to run again.
+-- The big board's face colour is still set per tab by the client; its Sheen only shades it.
+local STICKER = C("FFE600")
+local function seq(...: string): ColorSequence
+	local hexes = { ... }
+	local keys = {}
+	for i, h in hexes do
+		table.insert(keys, ColorSequenceKeypoint.new((i - 1) / (#hexes - 1), C(h)))
+	end
+	return ColorSequence.new(keys)
+end
+local function sheen(p: GuiObject, colour: ColorSequence, rotation: number)
+	local g = p:FindFirstChild("Sheen") or new("UIGradient", { Name = "Sheen" }, p)
+	g.Color = colour
+	g.Rotation = rotation
+end
+local function pop(l: Instance?)
+	if l and l:IsA("TextLabel") then
+		l.TextColor3 = WHITE
+		l.TextStrokeColor3 = INK
+		l.TextStrokeTransparency = 0
+	end
+end
+-- the dot grid: one tiled image on the face, under everything (assets/ui/DotTile.png)
+local DOT_TILE = "rbxassetid://81780873730574"
+local function dots(face: Frame)
+	local d = face:FindFirstChild("Dots") or new("ImageLabel", { Name = "Dots" }, face)
+	d.Size = UDim2.fromScale(1, 1)
+	d.BackgroundTransparency = 1
+	d.Image = DOT_TILE
+	d.ImageTransparency = 0.6
+	d.ScaleType = Enum.ScaleType.Tile
+	d.TileSize = UDim2.fromOffset(28, 28)
+	d.ZIndex = 1 -- (0 doesn't draw) so everything else on the face goes up one, once
+	if not face:GetAttribute("DotsRaised") then
+		for _, x in face:GetDescendants() do
+			if x:IsA("GuiObject") and x ~= d then
+				x.ZIndex += 1
+			end
+		end
+		face:SetAttribute("DotsRaised", true)
+	end
+	local round = face:FindFirstChildOfClass("UICorner")
+	if round and not d:FindFirstChildOfClass("UICorner") then
+		round:Clone().Parent = d
+	end
+end
+
+local function stripe(face: Frame)
+	local h = face:FindFirstChild("Header")
+	if not h then
+		return
+	end
+	local old = h:FindFirstChild("Stripe") -- the hazard stripe was tried and dropped (3 Dec 2026)
+	if old then
+		old:Destroy()
+	end
+	h.Sub.TextColor3 = STICKER
+end
+
+function Build.Vibrant(starterGui: Instance)
+	local main = starterGui:FindFirstChild("Leaderboard_" .. Build.MAIN_SIGN.Name)
+	if main then
+		local face = main.Sign
+		sheen(face, seq("FFFFFF", "D4CCFF", "A9B4E8"), 35) -- shades whatever colour the open tab paints
+		stripe(face)
+		dots(face)
+		local you = face:FindFirstChild("You")
+		if you then
+			you.BackgroundColor3 = MINE
+		end
+	end
+
+	local join = starterGui:FindFirstChild("Leaderboard_" .. Build.JOIN_SIGN.Name)
+	if join then
+		local face = join.Sign
+		face.BackgroundColor3 = WHITE
+		sheen(face, seq("2FD3FF", "18B8C9", "3BE3A0"), 35)
+		stripe(face)
+		dots(face)
+		pop(face:FindFirstChild("Heading"))
+		pop(face:FindFirstChild("Note"))
+	end
+
+	local like = starterGui:FindFirstChild("Leaderboard_" .. Build.LIKE_SIGN.Name)
+	if like then
+		local face = like.Sign
+		face.BackgroundColor3 = WHITE
+		sheen(face, seq("FF6FB5", "FF3D9A", "FF8A3D"), 35)
+		stripe(face)
+		dots(face)
+		pop(face:FindFirstChild("Count"))
+		pop(face:FindFirstChild("Of"))
+		pop(face:FindFirstChild("Footer"))
+	end
 end
 
 return Build

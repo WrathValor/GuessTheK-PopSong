@@ -7,9 +7,11 @@
   match_member(members, name)        -> the album's member name for a filename / typed name
   set_art(text, album_id, member, id)-> the Songs file text with Art[member] set
   assign_photos(album, names, block) -> each photo's card for a soloist's era (Versions)
+  assign_bands(members, names, block) -> each photo's rarity band in a group's album (3 photos a member)
   square_art(image_bytes) / set_pack_art(text, id) / pack_art_path(repo, group)   group cover art
   set_album_cover(text, album_id, id) / cover_path(repo, group, album)            an album's own cover
   find_album_art(group, album, year, ...) -> the album's cover from Spotify / iTunes / Deezer, or None
+  pinterest_search(member, group, album) -> Pinterest pins that name the member / album (gallery-dl)
   upload_image(api_key, group_id, png) / poll_operation(api_key, op_id)   (Open Cloud)
   card_path(repo, group, album, member) -> where the crop is kept (assets/Photocards/…)
 
@@ -21,6 +23,12 @@ A soloist's album has `Versions = 5` (Songs/init.luau): its cards are "IU", "IU 
 each its own Art entry. Photos just named after the soloist fill the empty versions in order;
 "IU 3.jpg" (or "IU 1") picks one, and replaces its art if it has some.
 
+A group member can have three photos in an album (4 Dec 2026, AlbumConstants.ART_BANDS in the
+game): Art["HAEWON"] the decent one, for Standard / Selca / Store Benefit; Art["HAEWON|High"] for
+Lucky Draw / Fansign / Signed Polaroid; Art["HAEWON|One"] for her One of One. Same card ids:
+the game just shows the band's photo. Photos named "Haewon.jpg" fill her empty bands in that
+order; "Haewon high", "Haewon one" (or "Haewon 2", "Haewon 3", "Haewon low", "Haewon 1") pick one.
+
 Run it on its own to check a group and album without Discord:
     python tools/cardbot/cards.py "TREASURE" "REBOOT"
     python tools/cardbot/cards.py --art "TWS" "Sparkling Blue"     (the cover it would find)
@@ -31,6 +39,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -88,7 +97,7 @@ def preview_sheet(cards: list[tuple[str, bytes]]) -> bytes:
         im = Image.open(io.BytesIO(png)).resize((tw, th))
         x, y = (i % cols) * tw, (i // cols) * (th + label)
         sheet.paste(im, (x, y))
-        draw.text((x + 6, y + th + 6), name[:22], fill=(251, 247, 240))
+        draw.text((x + 6, y + th + 6), band_label(name)[:24], fill=(251, 247, 240))
     out = io.BytesIO()
     sheet.save(out, "PNG")
     return out.getvalue()
@@ -118,6 +127,68 @@ def match_member(members: list[str], name: str) -> str | None:
 
 def slug(s: str) -> str:
     return re.sub(r"-+", "-", re.sub(r"[^0-9a-z]+", "-", s.translate(ACCENTS).lower())).strip("-")
+
+
+# [[ Rarity bands (a group member's 3 photos) ]]
+
+BANDS = ["", "High", "One"]  # Art["HAEWON"], Art["HAEWON|High"], Art["HAEWON|One"]
+BAND_NAMES = {"": "low rarities", "High": "Lucky Draw · Fansign · Polaroid", "One": "One of One"}
+_BAND_WORDS = {"low": "", "1": "", "high": "High", "2": "High", "rare": "High", "one": "One", "3": "One",
+               "oneofone": "One", "1of1": "One"}
+
+
+def band_key(member: str, band: str) -> str:
+    return member if band == "" else f"{member}|{band}"
+
+
+def split_band(key: str) -> tuple[str, str]:
+    """ "HAEWON|High" -> ("HAEWON", "High"); "HAEWON" -> ("HAEWON", "")."""
+    member, _, band = key.partition("|")
+    return member, band
+
+
+def band_label(key: str) -> str:
+    member, band = split_band(key)
+    return member if not band else f"{member} · {'1 of 1' if band == 'One' else 'high'}"
+
+
+def assign_bands(members: list[str] | None, names: list[str], block: str) -> tuple[list[str | None], str | None]:
+    """Each photo's Art key in a group's album: "Haewon high.jpg" / "Haewon 2" -> "HAEWON|High",
+    "Haewon one" / "Haewon 3" -> "HAEWON|One", "Haewon low" / "Haewon 1" -> "HAEWON"; plain
+    "Haewon.jpg" takes her first band with no art (low, high, One of One) that no other photo
+    took. `members` None = a new album (the names make the members). A None key = not a member."""
+    picked: list[str | None] = [None] * len(names)
+    taken: set[str] = set()
+    later = []
+    for i, name in enumerate(names):
+        stem = re.sub(r"\.(png|jpe?g|webp|gif|bmp)$", "", name, flags=re.I).replace("_", " ").strip()
+        words = stem.rsplit(" ", 1)
+        band = None
+        if len(words) == 2 and words[1].lower() in _BAND_WORDS:
+            stem, band = words[0], _BAND_WORDS[words[1].lower()]
+        person = match_member(members, stem) if members is not None else stem.upper()
+        if not person:
+            continue
+        if band is not None:
+            key = band_key(person, band)
+            if key in taken:
+                return picked, f"Two photos are for {band_label(key)}."
+            picked[i] = key
+            taken.add(key)
+        else:
+            later.append((i, person))
+    for i, person in later:
+        free = [band_key(person, b) for b in BANDS if band_key(person, b) not in taken and not has_art(block, band_key(person, b))]
+        if not free:
+            return picked, (f"{person} already has all 3 photos (or other photos took them). Name one "
+                            f"\"{person.title()} high\" (or low / one) to replace it.")
+        picked[i] = free[0]
+        taken.add(free[0])
+    return picked, None
+
+
+def missing_bands(block: str, member: str) -> int:
+    return sum(1 for b in BANDS if not has_art(block, band_key(member, b)))
 
 
 # [[ Soloist versions ]]
@@ -257,6 +328,20 @@ def find_album(text: str, album: str) -> dict | None:
     return None
 
 
+def latest_members(text: str) -> list[str]:
+    """The group's current lineup: the Members of its newest album (by Year; a tie goes to the one
+    further down the file). Members are only kept per album, so this is the best guess for a new one."""
+    best, best_key = [], None
+    for n, a in enumerate(_albums(text)):
+        if not a["members"]:
+            continue
+        y = re.search(r"^\s*Year\s*=\s*(\d{4})", text[a["start"]:a["end"]], re.M)
+        key = (int(y.group(1)) if y else 0, n)
+        if best_key is None or key > best_key:
+            best, best_key = a["members"], key
+    return best
+
+
 def add_album(text: str, name: str, year: int, members: list[str], versions: int = 1) -> tuple[str, str]:
     """Adds a new album (empty Songs, Art to come) at the end of Albums. Returns (text, id).
     `versions` > 1: a soloist's era with that many photocards (Versions)."""
@@ -365,10 +450,11 @@ def card_path(repo: Path, group: str, album: str, member: str) -> Path:
         return parent / want
 
     safe = lambda s: re.sub(r'[<>:"/\\|?*]', "", s).strip() or "_"
+    person, band = split_band(member)  # (a band photo sits beside the plain one: HAEWON_high.png)
     g = pick(root, safe(group))
     a = pick(g, safe(album))
-    m = pick(a, safe(member))
-    return m / f"{safe(member).upper()}.png"
+    m = pick(a, safe(person))
+    return m / (f"{safe(person).upper()}.png" if not band else f"{safe(person).upper()}_{band.lower()}.png")
 
 
 # [[ Group cover art (PackArt: the group pack's sleeve and the binder) ]]
@@ -606,6 +692,124 @@ def cover_sheet(items: list[tuple[str, bytes]]) -> bytes:
     out = io.BytesIO()
     sheet.save(out, "PNG")
     return out.getvalue()
+
+
+# [[ Pinterest search (gallery-dl) ]]
+
+PIN_FIELDS = ("title", "grid_title", "description", "seo_alt_text", "auto_alt_text", "closeup_unified_description")
+
+
+def _pin_text(meta: dict) -> str:
+    """Everything a pin says about itself: its title, description, alt text and board name."""
+    parts = [str(meta.get(k) or "") for k in PIN_FIELDS]
+    board = meta.get("board")
+    parts.append(str(board.get("name", "")) if isinstance(board, dict) else str(board or ""))
+    return " ".join(parts)
+
+
+def _mentions(text: str, name: str) -> bool:
+    """Whether a pin's text names someone/something. Short names (IU, V, I.N) only as written and
+    as a whole word, so "v" in "velvet" or the word "in" for I.N don't count."""
+    key = _norm(name)
+    if not key:
+        return False
+    if len(key) >= 4:
+        return key in _norm(text)
+    word = re.escape(name.strip().translate(ACCENTS).casefold())
+    return re.search(r"(?<![0-9a-z])" + word + r"(?![0-9a-z])", text.translate(ACCENTS).casefold()) is not None
+
+
+class EmptySearch(RuntimeError):
+    """Pinterest gave back no pins at all: usually it's throttling quick repeat searches."""
+
+
+def pinterest_search(member: str, group: str, album: str, limit: int = 150,
+                     cookies: str | None = None, query: str | None = None) -> list[dict]:
+    """Searches Pinterest (for `query`, or "<group> <member> <album> photocard") with gallery-dl:
+    metadata only, nothing downloaded. Returns [{ url, title, link, score }], best first: pins
+    naming the member and the album, then the member only, then the album only, then the rest.
+    Raises EmptySearch when Pinterest returned nothing at all."""
+    query = query or f"{group} {member} {album} photocard"
+    cmd = [sys.executable, "-m", "gallery_dl", "-j", "--range", f"1-{limit}"]
+    if cookies:
+        cmd += ["--cookies", cookies]
+    cmd.append("https://www.pinterest.com/search/pins/?q=" + requests.utils.quote(query))
+    run = subprocess.run(cmd, capture_output=True, timeout=300)
+    if run.returncode and not run.stdout.strip():
+        raise RuntimeError("gallery-dl failed: " + run.stderr.decode("utf-8", "replace").strip()[-300:])
+    try:
+        messages = json.loads(run.stdout or b"[]")
+    except json.JSONDecodeError:
+        raise RuntimeError("gallery-dl gave output I can't read: " + run.stdout[:200].decode("utf-8", "replace"))
+    pins, seen, files = [], set(), 0
+    for msg in messages:
+        if not (isinstance(msg, list) and len(msg) >= 3 and msg[0] == 3):  # [3, url, metadata] = a file
+            continue
+        url, meta = msg[1], msg[2] or {}
+        if url in seen or not re.search(r"\.(jpe?g|png|webp)(\?|$)", url, re.I):  # (skip videos and gifs)
+            continue
+        seen.add(url)
+        files += 1
+        text = _pin_text(meta)
+        score = 2 * _mentions(text, member) + _mentions(text, album)
+        # (4 Dec 2026: pins naming neither stay too, last: in the grid you can see who it is, and a
+        # member with plain-titled pins, like WINTER's, would otherwise come back empty)
+        pin_id = meta.get("id")
+        pins.append({"url": url, "title": (meta.get("title") or meta.get("grid_title") or "").strip(),
+                     "link": f"https://www.pinterest.com/pin/{pin_id}/" if pin_id else None, "score": score})
+    if not files:
+        raise EmptySearch(run.stderr.decode("utf-8", "replace").strip()[-200:])
+    pins.sort(key=lambda p: -p["score"])  # (stable: Pinterest's order within a score)
+    return pins
+
+
+def pin_thumb_url(url: str) -> str:
+    """A Pinterest image's small copy (i.pinimg.com/originals/… -> /474x/…), for the grid."""
+    return re.sub(r"/(originals|\d+x)/", "/474x/", url, count=1)
+
+
+def pin_sheet(images: list[bytes | None], first: int = 1, cols: int = 4) -> bytes:
+    """A numbered grid of pins (first, first + 1, …) for picking: 4 a row, each 4:5 like a card.
+    A pin that wouldn't download shows as a grey box with its number."""
+    from PIL import ImageDraw, ImageFont
+
+    tw, th, gap = 240, 300, 8
+    rows = (len(images) + cols - 1) // cols or 1
+    sheet = Image.new("RGB", (cols * (tw + gap) + gap, rows * (th + gap) + gap), (30, 27, 46))
+    draw = ImageDraw.Draw(sheet)
+    try:
+        font = ImageFont.truetype("arialbd.ttf", 30)
+    except OSError:
+        try:
+            font = ImageFont.load_default(30)
+        except TypeError:
+            font = ImageFont.load_default()
+    for i, data in enumerate(images):
+        x, y = gap + (i % cols) * (tw + gap), gap + (i // cols) * (th + gap)
+        if data:
+            try:
+                im = Image.open(io.BytesIO(data)).convert("RGB")
+                # fill the 4:5 box from the top (like the card crop), no stretching
+                scale = max(tw / im.width, th / im.height)
+                im = im.resize((max(tw, round(im.width * scale)), max(th, round(im.height * scale))))
+                left = (im.width - tw) // 2
+                sheet.paste(im.crop((left, 0, left + tw, th)), (x, y))
+            except Exception:
+                draw.rectangle((x, y, x + tw, y + th), fill=(70, 66, 88))
+        else:
+            draw.rectangle((x, y, x + tw, y + th), fill=(70, 66, 88))
+        n = str(first + i)
+        draw.rounded_rectangle((x + 6, y + 6, x + 22 + 20 * len(n), y + 48), 10, fill=(255, 230, 0), outline=(30, 27, 46), width=3)
+        draw.text((x + 14, y + 10), n, fill=(30, 27, 46), font=font)
+    out = io.BytesIO()
+    sheet.save(out, "PNG")
+    return out.getvalue()
+
+
+def download(url: str) -> bytes:
+    r = requests.get(url, headers=ART_HEADERS, timeout=60)
+    r.raise_for_status()
+    return r.content
 
 
 # [[ Open Cloud ]]

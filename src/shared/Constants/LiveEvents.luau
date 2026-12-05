@@ -69,7 +69,7 @@ LiveEvents.EVENTS = table.freeze({
 		Leftover = 5,
 		Set = "Christmas '26",
 		Icon = "rbxassetid://80478991714480", -- a pastel tree with a '26 tag (assets/ui/Events/Christmas26Tree.png, board 79g D; the Santa-hat card, C, is rbxassetid://122499860150238)
-		Pack = table.freeze({ Name = "Winter pack", Short = "WINTER", Icon = "rbxassetid://108740710970654", Art = "rbxassetid://90905361054650", CardMin = "selca" }),
+		Pack = table.freeze({ Name = "Winter pack", Short = "WINTER", Icon = "rbxassetid://108740710970654", Art = "rbxassetid://90905361054650", CardMin = "standard" }), -- (any rarity: the set has Standard cards too)
 		-- Snowflakes an hour per pinned Christmas '26 card (kept low: a Winter pack is 150)
 		Binder = table.freeze({ standard = 3, selca = 4, store = 5, luckydraw = 7, fansign = 10, polaroid = 14, oneofone = 20 }),
 		Winter = table.freeze({ Round = table.freeze({ Snowflakes = 3, MinSongs = 4 }), Theme = true }),
@@ -138,7 +138,8 @@ LiveEvents.EVENTS = table.freeze({
 			table.freeze({ Id = "SnowBias", Kind = "Title", Title = "Snow Bias", Name = "Snow Bias", Hint = "Profile title", Price = 400, Limit = 1, Exclusive = true, Colour = "FFF6D6" }),
 			table.freeze({ Id = "Photobook", Kind = "Premium", Pack = "photobook", Name = "Photobook pack", Hint = "Premium pack", Price = 500, Limit = 3, Art = "rbxassetid://76102402433080", Colour = "FFF6D6" }),
 			table.freeze({ Id = "Luck30", Kind = "Luck", Minutes = 30, Name = "30 min Luck", Hint = "+50% Luck potion", Price = 250, Limit = 5, Art = "rbxassetid://136253068957955", Colour = "E8FBEE" }),
-			table.freeze({ Id = "Coins", Kind = "Coins", Amount = 2500, Name = "2,500 coins", Hint = "Coins", Price = 100, Art = "rbxassetid://75882247530961", Colour = "FFF6D6" }),
+			-- (no Coins item: 2,500 coins for 100 Snowflakes made Robux Snowflakes a much cheaper way to
+			-- buy coins than the coin packs; removed 1 Dec 2026)
 		}),
 	}),
 })

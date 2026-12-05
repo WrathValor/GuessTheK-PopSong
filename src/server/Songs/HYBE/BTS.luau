@@ -169,16 +169,24 @@ return {
 			Year = 2026,
 			MusicId = "rbxassetid://137968770726791",
 			PlaybackSpeed = 0.43,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 1,-- TODO: tune (Song Tuner)
+			ChorusPosition = 24.3,
 		},
 		{
 			Name = "HOOLIGAN",
 			Year = 2026,
 			MusicId = "rbxassetid://78331474114032",
 			PlaybackSpeed = 0.53,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 0.5,-- TODO: tune (Song Tuner)
+			ChorusPosition = 64.9,
+		},
+		{
+			Name = "ON",
+			Year = 2020,
+			MusicId = "rbxassetid://128047475223191",
+			PlaybackSpeed = 0.75,
+			TimePosition = 0.5,-- TODO: tune (Song Tuner)
+			ChorusPosition = 154.2,
 		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
@@ -225,7 +233,7 @@ return {
 			Year = 2020,
 			Colour = "F3C2C8",
 			Cover = "rbxassetid://137527559110973",
-			Songs = { "Black Swan", "Boy With Luv", "Mikrokosmos" },
+			Songs = { "Black Swan", "Boy With Luv", "Mikrokosmos", "ON" },
 			Members = { "J-HOPE", "JIMIN", "JIN", "JUNGKOOK", "RM", "SUGA", "V" },
 			Art = {
 				["J-HOPE"] = "rbxassetid://82195623023997",

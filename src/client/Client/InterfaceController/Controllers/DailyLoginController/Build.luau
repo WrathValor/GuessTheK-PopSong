@@ -41,6 +41,9 @@ Build.CARD_W, Build.CARD_H, Build.GAP, Build.BIG_W = 136, 156, 14, 230
 -- (panel centred on the canvas: higher up, the close button slid under the Roblox top bar
 -- and the top half of it stopped taking clicks)
 Build.PANEL = { X = 266, Y = 78, W = 748, H = 548 }
+-- the streak chip / WEEK switch row's top, below the panel's top (clear of the tilted sticker)
+local STREAK_Y = 52
+Build.STREAK_Y = STREAK_Y
 Build.GRID_X, Build.GRID_Y = 298, 200
 Build.BIG_X = Build.GRID_X + 3 * Build.CARD_W + 2 * Build.GAP + 18
 Build.COLOURS = { Done = C("E4F7E9"), Today = YELLOW, Next = WHITE }
@@ -186,16 +189,16 @@ function Build.Build(frames: Instance)
 
 	-- the streak chip, centred at the top, with the rule under it
 	-- (DailyLoginController sizes the chip to its words, and this to the chip + 6)
-	local streakShadow = new("Frame", { Name = "StreakShadow", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640 + 3, P.Y + 40), Size = UDim2.fromOffset(176, 38), BackgroundColor3 = INK, BorderSizePixel = 0 }, root)
+	local streakShadow = new("Frame", { Name = "StreakShadow", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640 + 3, P.Y + STREAK_Y), Size = UDim2.fromOffset(176, 38), BackgroundColor3 = INK, BorderSizePixel = 0 }, root)
 	corner(streakShadow, 14)
-	local streak = new("Frame", { Name = "Streak", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, P.Y + 40), Size = UDim2.fromOffset(170, 32), BackgroundColor3 = PEACH, BorderSizePixel = 0 }, root)
+	local streak = new("Frame", { Name = "Streak", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, P.Y + STREAK_Y), Size = UDim2.fromOffset(170, 32), BackgroundColor3 = PEACH, BorderSizePixel = 0 }, root)
 	corner(streak, 11)
 	stroke(streak, 3)
 	local srow = new("Frame", { Name = "Row", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, streak)
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, srow)
 	new("ImageLabel", { Name = "Flame", LayoutOrder = 1, Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Image = SeasonConstants.ICONS.Streak }, srow)
 	text(srow, "Days", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), FontFace = HEAD, TextSize = 16, Text = "3 DAY STREAK" })
-	text(root, "Rule", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, P.Y + 78), Size = UDim2.fromOffset(400, 16), TextSize = 12, TextColor3 = MUTED, Text = "Miss a day and it starts over at day 1" })
+	text(root, "Rule", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, P.Y + STREAK_Y + 38), Size = UDim2.fromOffset(400, 16), TextSize = 12, TextColor3 = MUTED, Text = "Miss a day and it starts over at day 1" })
 
 	-- the days
 	local days = new("Frame", { Name = "Days", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1 }, root)
@@ -233,7 +236,88 @@ function Build.Build(frames: Instance)
 	pad(prize, 7)
 
 	root.Parent = frames
+	Build.Weeks(frames)
+	Build.PackArt(frames)
+	Build.Double(frames)
 	return root
+end
+
+-- DOUBLE IT · R$5 (RewardsCatalog.DAILY_DOUBLE): in the Next row once today's reward is claimed,
+-- beside the countdown (in Tomorrow's place while it's on offer). Run on its own to add it to an
+-- older frame (Edit mode, then save):
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("DailyLoginController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Double(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+function Build.Double(frames: Instance): TextButton
+	local row = frames.DailyLogin.Next
+	local old = row:FindFirstChild("Double")
+	if old then
+		old:Destroy()
+	end
+	local b = new("TextButton", { Name = "Double", LayoutOrder = 3, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 56), BackgroundColor3 = YELLOW, FontFace = HEAD, TextSize = 18, TextColor3 = INK, Text = "DOUBLE IT · R$5", AutoButtonColor = false, Visible = false }, row)
+	corner(b, 14)
+	stroke(b, 4)
+	pad(b, 22)
+	return b
+end
+
+-- The premium packs' own art on the Day 7 / Day 14 card (RewardsCatalog.DAILY Premium): a copy
+-- of the Packs page's Photobook and Limited Edition packs (Albums.Shop.Side.Premium.<key>.Pack)
+-- in Days.Day7.Face.Art as PackPhotobook / PackLimited, each a CanvasGroup holding the Pack
+-- (hidden; DailyLoginController shows the day's one in place of the icon, faded once claimed). Run after the Packs page is built (safe to run again):
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("DailyLoginController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).PackArt(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+Build.PACK_ART = { photobook = "PackPhotobook", limited = "PackLimited" }
+function Build.PackArt(frames: Instance)
+	local premium = frames.Albums.Shop.Side.Premium
+	local holder = frames.DailyLogin.Days.Day7
+	local art = holder.Face.Art
+	for key, name in Build.PACK_ART do
+		local old = art:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+		-- (the art box is the card's width less 16, by its own height: sized in design px)
+		local w, h = holder.Size.X.Offset * art.Size.X.Scale + art.Size.X.Offset, art.Size.Y.Offset
+		-- a CanvasGroup the size of the art box, so a claimed day can fade the whole pack at once
+		-- (GroupTransparency, like the icons' ImageTransparency)
+		local group = new("CanvasGroup", { Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 4 }, art)
+		local pack = premium[key].Pack:Clone()
+		pack.Name = "Pack"
+		pack.AnchorPoint = Vector2.new(0.5, 0.5)
+		pack.Position = UDim2.fromScale(0.5, 0.5)
+		pack.Visible = true
+		new("UIScale", { Name = "Fit", Scale = math.min(w * 0.8 / pack.Size.X.Offset, h * 0.8 / (pack.Size.Y.Offset + 6)) }, pack)
+		pack.Parent = group
+	end
+end
+
+-- The two-week ladder on show (design boards "106 / 106b · Daily login v2"): a WEEK 1 / WEEK 2
+-- switch beside the streak chip (DailyLoginController centres the pair) and the cycle line
+-- under them. Run on its own to add it to an older frame (Edit mode, then save):
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("DailyLoginController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Weeks(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+function Build.Weeks(frames: Instance): Frame
+	local root = frames.DailyLogin
+	local old = root:FindFirstChild("Weeks")
+	if old then
+		old:Destroy()
+	end
+	local P = Build.PANEL
+	local weeks = new("Frame", { Name = "Weeks", AnchorPoint = Vector2.new(0, 0), Position = UDim2.fromOffset(660, P.Y + STREAK_Y), Size = UDim2.fromOffset(186, 32), BackgroundColor3 = INK, BackgroundTransparency = 0.93, BorderSizePixel = 0 }, root)
+	corner(weeks, 11)
+	stroke(weeks, 2, C("CFC6B6"))
+	pad(weeks, 3, 3, 3, 3)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder, VerticalAlignment = Enum.VerticalAlignment.Center }, weeks)
+	for i = 1, 2 do
+		local b = new("TextButton", { Name = "Week" .. i, LayoutOrder = i, Size = UDim2.new(0.5, -1, 1, 0), BackgroundColor3 = INK, BackgroundTransparency = if i == 1 then 0 else 1, FontFace = BODY, TextSize = 13, TextColor3 = if i == 1 then CREAM else INK, Text = "WEEK " .. i, AutoButtonColor = false }, weeks)
+		corner(b, 8)
+	end
+	local rule = root:FindFirstChild("Rule")
+	if rule then
+		rule.Size = UDim2.fromOffset(560, 16)
+		rule.Text = "Two weeks, then it starts over · miss a day and it's back to Week 1, Day 1"
+	end
+	return weeks
 end
 
 return Build

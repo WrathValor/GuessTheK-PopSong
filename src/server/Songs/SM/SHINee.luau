@@ -57,17 +57,17 @@ return {
 			Name = "ATMOS",
 			Year = 2026,
 			MusicId = "rbxassetid://86828351054110",
-			PlaybackSpeed = 0.50,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			PlaybackSpeed = 0.5,
+			TimePosition = 0.4,-- TODO: tune (Song Tuner)
+			ChorusPosition = 35.4,
 		},
 		{
 			Name = "HARD",
 			Year = 2023,
 			MusicId = "rbxassetid://117059932180934",
 			PlaybackSpeed = 0.81,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 0.5,-- TODO: tune (Song Tuner)
+			ChorusPosition = 34.7,
 		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.

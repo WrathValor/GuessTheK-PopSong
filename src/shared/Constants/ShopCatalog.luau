@@ -134,12 +134,15 @@ ShopCatalog.PACK_COLOURS = { "B9A6FF", "A7E9B8", "FFD2CE", "9ED8F5", "FFE07A" }
 -- Tag puts a sticker on the bundle. Hidden bundles aren't shown but still grant, so a product
 -- that's retired keeps paying out any purchase still being processed.
 -- Pile = the stacked-coin picture (shop banner + the purchase reveal)
+-- (2 Dec 2026: Amounts ×3, same products and Robux prices. With faster free income a 5,000 bag was
+-- ~2 days of a Mid player's coins, and a 24 R$ Photobook pack was ~7× the value of coins bought.
+-- The Ids keep their old numbers so receipts in flight still grant.)
 ShopCatalog.CoinBundles = {
-	{ Id = "Coins250", Amount = 250, ProductId = 3729530222, Pile = "rbxassetid://121219836580813" },
-	{ Id = "Coins500", Amount = 500, ProductId = 3726064237, Pile = "rbxassetid://80732573906769" },
-	{ Id = "Coins1000", Amount = 1000, ProductId = 3729530471, Tag = "POPULAR", Pile = "rbxassetid://81363910226647" },
-	{ Id = "Coins2500", Amount = 2500, ProductId = 3726065843, Pile = "rbxassetid://75882247530961" },
-	{ Id = "Coins5000", Amount = 5000, ProductId = 3729530903, Tag = "BEST VALUE", Pile = "rbxassetid://95124619717890" },
+	{ Id = "Coins250", Amount = 750, ProductId = 3729530222, Pile = "rbxassetid://121219836580813" },
+	{ Id = "Coins500", Amount = 1500, ProductId = 3726064237, Pile = "rbxassetid://80732573906769" },
+	{ Id = "Coins1000", Amount = 3000, ProductId = 3729530471, Tag = "POPULAR", Pile = "rbxassetid://81363910226647" },
+	{ Id = "Coins2500", Amount = 7500, ProductId = 3726065843, Pile = "rbxassetid://75882247530961" },
+	{ Id = "Coins5000", Amount = 15000, ProductId = 3729530903, Tag = "BEST VALUE", Pile = "rbxassetid://95124619717890" },
 	{ Id = "Coins12000", Amount = 12000, ProductId = 3726066331, Hidden = true, Pile = "rbxassetid://95124619717890" }, -- the old Mega bag
 }
 
@@ -156,9 +159,9 @@ ShopCatalog.RollBundles = {
 	{ Id = "Tickets1", Currency = "GenPacks", Amount = 1, ProductId = pick(3730112610, 3736256022) },
 	{ Id = "Tickets5", Currency = "GenPacks", Amount = 5, ProductId = pick(3730112632, 3736256078), Tag = "POPULAR" },
 	{ Id = "Tickets12", Currency = "GenPacks", Amount = 12, ProductId = pick(3730112656, 3736256092) },
-	-- the bigger stacks (28 Nov 2026; dev 249 / 449: live ids 0 show "Soon" until they're made)
-	{ Id = "Tickets25", Currency = "GenPacks", Amount = 25, ProductId = pick(0, 3737145825) },
-	{ Id = "Tickets50", Currency = "GenPacks", Amount = 50, ProductId = pick(0, 3737145831), Tag = "BEST VALUE" },
+	-- the bigger stacks (28 Nov 2026; 249 / 449, live products made 1 Dec 2026)
+	{ Id = "Tickets25", Currency = "GenPacks", Amount = 25, ProductId = pick(3738183266, 3737145825) },
+	{ Id = "Tickets50", Currency = "GenPacks", Amount = 50, ProductId = pick(3738183291, 3737145831), Tag = "BEST VALUE" },
 	-- card upgrades went with the song Index (25 Nov 2026): off the shop, a purchase still in
 	-- flight pays Currencies.UPGRADE_COINS each
 	{ Id = "Upgrades1", Currency = "Upgrades", Amount = 1, ProductId = 3730112680, Hidden = true },
@@ -170,14 +173,14 @@ ShopCatalog.RollBundles = {
 -- the Events shop's "Get Snowflakes" section (EventsController), shown only while an event is
 -- live: small to big in a 2 × 2 grid, then the Big one beside it. Each step gives more per Robux.
 -- Pile = its art (assets/ui/Events/SnowPile*.png). Dev 19 / 49 / 99 / 199 / 499 (28 Nov 2026;
--- the dev 2,400 and 8,500 products are off sale); live ids 0 show "Soon" until they're made.
+-- the dev 2,400 and 8,500 products are off sale); live products made 1 Dec 2026.
 local PILE1, PILE2, PILE3 = "rbxassetid://117709435848489", "rbxassetid://93750975105250", "rbxassetid://120587372361465"
 ShopCatalog.EventCurrencyBundles = {
-	{ Id = "EventCurrency100", Amount = 100, ProductId = pick(0, 3737367484), Pile = "rbxassetid://76169455721527" },
-	{ Id = "EventCurrency300", Amount = 300, ProductId = pick(0, 3737365802), Pile = PILE1 },
-	{ Id = "EventCurrency650", Amount = 650, ProductId = pick(0, 3737365826), Pile = PILE2, Tag = "POPULAR" },
-	{ Id = "EventCurrency1400", Amount = 1400, ProductId = pick(0, 3737365836), Pile = PILE3 },
-	{ Id = "EventCurrency3800", Amount = 3800, ProductId = pick(0, 3737367505), Pile = "rbxassetid://81299498091700", Tag = "BEST VALUE", Big = true },
+	{ Id = "EventCurrency100", Amount = 100, ProductId = pick(3738183460, 3737367484), Pile = "rbxassetid://76169455721527" },
+	{ Id = "EventCurrency300", Amount = 300, ProductId = pick(3738183469, 3737365802), Pile = PILE1 },
+	{ Id = "EventCurrency650", Amount = 650, ProductId = pick(3738183478, 3737365826), Pile = PILE2, Tag = "POPULAR" },
+	{ Id = "EventCurrency1400", Amount = 1400, ProductId = pick(3738183498, 3737365836), Pile = PILE3 },
+	{ Id = "EventCurrency3800", Amount = 3800, ProductId = pick(3738183511, 3737367505), Pile = "rbxassetid://81299498091700", Tag = "BEST VALUE", Big = true },
 }
 
 -- the shown RollBundles of one currency, in order
@@ -228,12 +231,12 @@ ShopCatalog.DebutPack = {
 -- clock, up to BOOST_MAX_SECONDS) and PinSlots (Slots upgrade levels; past the max, PinSlot's
 -- RefundCoins each). The old three stay off the shop once the new ones have product ids here.
 local NEW_BUNDLES = {
-	{ Id = "WorldTour", Name = "World Tour", Sub = "Limited Editions, 4 hours of Luck and a pin slot", ProductId = pick(0, 3737145843), Big = true, Limit = 1,
+	{ Id = "WorldTour", Name = "World Tour", Sub = "Limited Editions, 4 hours of Luck and a pin slot", ProductId = pick(3738183303, 3737145843), Big = true, Limit = 1,
 		Tag = "FEATURED", TagColour = "FF5A4E", Gradient = { "DCD3FF", "D9F7E2" },
 		GenPacks = 15, Premium = { limited = 3 }, LuckMinutes = 240, PinSlots = 1, Coins = 7500 },
-	{ Id = "FanMeeting", Name = "Fan Meeting", Sub = "A first taste of the good packs", ProductId = pick(0, 3737145858), Limit = 2,
+	{ Id = "FanMeeting", Name = "Fan Meeting", Sub = "A first taste of the good packs", ProductId = pick(3738183313, 3737145858), Limit = 2,
 		Gradient = { "FFE4EF", "FFF6F3" }, GenPacks = 3, Premium = { photobook = 1 }, LuckMinutes = 30 },
-	{ Id = "LuckyDrawEvent", Name = "Lucky Draw Event", Sub = "Premium packs with Luck running", ProductId = pick(0, 3737145849), Limit = 2,
+	{ Id = "LuckyDrawEvent", Name = "Lucky Draw Event", Sub = "Premium packs with Luck running", ProductId = pick(3738183331, 3737145849), Limit = 2,
 		Tag = "POPULAR", TagColour = "FFE07A", Gradient = { "FFF3B8", "FFFBEA" },
 		GenPacks = 6, Premium = { photobook = 2, limited = 1 }, LuckMinutes = 120, Coins = 2000 },
 }
@@ -341,12 +344,26 @@ ShopCatalog.Passes = {
 			{ Name = "VIP Gold style", Desc = "Exclusive gold banner + photocard", Icon = "rbxassetid://119995213928145" },
 			{ Name = "Gold platform", Desc = "Stand on a gold platform in your duels", Icon = "rbxassetid://86375644031928" },
 		} },
+	-- your 5 best pinned cards float behind you instead of 3 (AlbumConstants.FLEX_PASS_CARDS;
+	-- Client/InterfaceController/Controllers/FlexController). GamePassId: the live game's pass
+	-- (0 until it's made; givepass grants it for testing)
+	{ Id = "FlexCards", Name = "Flex +2", Sub = "Show off 5 of your pinned cards behind you instead of 3", Line = "Show off 5 cards\ninstead of 3!", GamePassId = 0, Bg = "FF9EC4", Icon = "+2", Art = "" },
+	-- Skip on the pack reveal (AlbumsController:_skip) jumps straight to the summary. Without the
+	-- pass, Skip offers the pass instead; holding to go fast stays free. GamePassId: the live
+	-- game's pass (0 until it's made: Skip stays free for everyone until then; givepass for testing)
+	{ Id = "SkipReveal", Name = "Skip Pass", Sub = "Skip the card-by-card reveal and see your whole pack at once", Line = "Skip straight to\nyour cards!", GamePassId = 0, Bg = "B9A6FF", Icon = "SKIP", Art = "rbxassetid://84547737399470" }, -- assets/ui/SkipPass.png (board 99a)
+	-- AUTO-FILL on the trade-in counter (AlbumConstants.TRADE_PASS; AlbumsController/Trade): fills
+	-- the trade with every spare copy that keeps a card's Gold / Rainbow stars. Without it you tap
+	-- each copy in. Sold from the trade-in screen (no shop card). GamePassId: the development
+	-- place's pass (5 Dec 2026, R$99); the live game's is 0 until it's made, and AUTO-FILL is
+	-- free there until then (givepass for testing)
+	{ Id = "TradeAutoFill", Name = "Auto-fill Pass", Sub = "Fill every trade-in with your spare cards in one tap, keeping your stars", Line = "Fill trade-ins\nin one tap!", GamePassId = pick(0, 2108239603), Bg = "A7E9B8", Icon = "AUTO", Art = "rbxassetid://74110300455270" }, -- assets/ui/TradeAutoFill.png
 }
 
 -- [[ Pin slot: the Slots upgrade's next level for Robux ]]
 -- (the Upgrades tab's Slots card shows it beside the coin price; PlayerData grants it. Bought
--- once already maxed: RefundCoins instead. Live id 0 until the live product is made.)
-ShopCatalog.PinSlot = { Id = "PinSlot", ProductId = pick(0, 3737139565), RefundCoins = 25000 }
+-- once already maxed: RefundCoins instead.)
+ShopCatalog.PinSlot = { Id = "PinSlot", ProductId = pick(3738183342, 3737139565), RefundCoins = 25000 }
 
 -- [[ Boost potions: 2× coins or 2× XP for a while ]]
 -- Robux products ("Boosts 1" board). The clock only runs while you're in the game
@@ -368,8 +385,8 @@ end
 local COINS_SMALL = { Id = "CoinsSmall", Kind = "Coins", Seconds = 30 * 60, ProductId = pick(3733529669, 3733232797), Image = "rbxassetid://120664233001275" }
 local COINS_BIG = { Id = "CoinsBig", Kind = "Coins", Seconds = 2 * 60 * 60, ProductId = pick(3733529934, 3733232856), Image = "rbxassetid://90605715561632", Best = true }
 local LUCK = {
-	{ Id = "LuckSmall", Kind = "Luck", Seconds = 30 * 60, ProductId = pick(0, 3737141318), Image = "rbxassetid://136253068957955" },
-	{ Id = "LuckBig", Kind = "Luck", Seconds = 2 * 60 * 60, ProductId = pick(0, 3737141327), Image = "rbxassetid://85347957795481", Best = true },
+	{ Id = "LuckSmall", Kind = "Luck", Seconds = 30 * 60, ProductId = pick(3738183399, 3737141318), Image = "rbxassetid://136253068957955" },
+	{ Id = "LuckBig", Kind = "Luck", Seconds = 2 * 60 * 60, ProductId = pick(3738183409, 3737141327), Image = "rbxassetid://85347957795481", Best = true },
 }
 -- the XP potions: off the shelf, but still granted (a purchase in flight, a gift, a live game that
 -- has no Luck products yet: it keeps selling these until LUCK has its live ids)
@@ -430,8 +447,8 @@ ShopCatalog.GiftProducts = {
 	CoinsBig = pick(3733530269, 3733547053),
 	XPSmall = pick(3733530284, 3733547062),
 	XPBig = pick(3733530300, 3733547076),
-	LuckSmall = pick(0, 3737141335),
-	LuckBig = pick(0, 3737141343),
+	LuckSmall = pick(3738183426, 3737141335),
+	LuckBig = pick(3738183436, 3737141343),
 }
 for id, product in table.clone(ShopCatalog.GiftProducts) do
 	if product == 0 then

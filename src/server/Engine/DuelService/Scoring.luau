@@ -7,6 +7,8 @@
 --   • who wins a 1v1, and the Party Stage placement order
 --   • the stake roll, the win-streak multiplier and a win's coins
 --   • the perfect-game check, the same-rival guard and the suspect-game check
+--   • Rapid Fire: the clock change for an answer, coins a right answer pays at a streak, and a
+--     run's pay under the daily cap
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
@@ -133,6 +135,42 @@ function Scoring.GhostCoins(stake: number, winsBefore: number): (number, number,
 	local tapered = winsBefore >= DuelConstants.GHOST_DAILY_WINS
 	local scale = if tapered then DuelConstants.GHOST_TAPER_SCALE else DuelConstants.GHOST_COIN_SCALE
 	return math.floor(stake * scale + 0.5), scale, tapered
+end
+
+-- [[ Rapid Fire ]]
+
+-- seconds an answer puts on (or takes off) Rapid Fire's clock: a right one by how fast it was
+-- (DuelConstants.RAPID.TIME_BONUS, else SLOW), a wrong one -WRONG
+function Scoring.RapidTime(correct: boolean, seconds: number): number
+	local RAPID = DuelConstants.RAPID
+	if not correct then
+		return -RAPID.WRONG
+	end
+	for _, row in RAPID.TIME_BONUS do
+		if seconds <= row[1] then
+			return row[2]
+		end
+	end
+	return RAPID.SLOW
+end
+
+-- coins one right answer pays in Rapid Fire, by the streak it makes (DuelConstants.RAPID.COINS)
+function Scoring.RapidRate(streak: number): number
+	for _, row in DuelConstants.RAPID.COINS do
+		if streak >= row[1] then
+			return row[2]
+		end
+	end
+	return 0
+end
+
+-- what a Rapid Fire run's coins pay out: full rate up to RAPID.DAILY_FULL today, OVER_SCALE
+-- after. before = coins already earned (pre-cap) today. Returns coins paid, and whether the
+-- cap cut any.
+function Scoring.RapidPay(coins: number, before: number): (number, boolean)
+	local full = math.max(0, math.min(coins, DuelConstants.RAPID.DAILY_FULL - before))
+	local over = coins - full
+	return full + math.floor(over * DuelConstants.RAPID.OVER_SCALE + 0.5), over > 0
 end
 
 -- a game's answers that look like a modified client (DuelConstants.SUSPECT_*): "Instant" or

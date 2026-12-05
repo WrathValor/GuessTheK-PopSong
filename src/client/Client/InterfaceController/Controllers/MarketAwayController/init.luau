@@ -1,12 +1,18 @@
 --| MarketAwayController ("MarketAway")
 -- The "While you were away" pop-up (Interface.Frames.MarketAway, built by ./Build from design
 -- board "67b · Market · Away pop-up + ended toast"). Once a session, a few seconds after joining
--- and only back in the lobby (no screen open, past the first-time tutorial), if any of your
--- Market listings sold before you joined (Inventory.Listings, W) and aren't collected yet, or
--- ran out unsold since you last looked (Inventory.MarketLog "Ended" after MarketSeen): up to 3
--- cards (+N more), the coins waiting, then SEE MY LISTINGS (the Market on My listings) or
--- COLLECT ALL (MarketRemote "CollectAll"; MarketController shows the coins). Showing it counts
--- as looking (MarketRemote "Seen"), so the ended ones leave the HUD badge.
+-- and only back in the lobby (no screen open, past the first-time tutorial), when there's news:
+--   • Binder: what your pinned cards earned while you were away (Engine/BinderService puts it
+--     on the player as you join: AwayCoins, AwaySeconds, AwayCapped = the binder filled up),
+--     shown from MIN_AWAY_COINS after at least MIN_AWAY_SECONDS away
+--   • Market: listings that sold before you joined (Inventory.Listings, W) and aren't collected
+--     yet, or ran out unsold since you last looked (Inventory.MarketLog "Ended" after
+--     MarketSeen): up to 3 cards (+N more)
+-- The sections there's news for stack up and the panel's height follows. Then the coins
+-- waiting (the binder's whole bank + the Market's), SEE MY LISTINGS (OPEN BINDER with no
+-- listings), and COLLECT ALL (BinderRemote "Collect" + MarketRemote "CollectAll";
+-- MarketController shows the Market's coins). Showing the listings counts as looking
+-- (MarketRemote "Seen"), so the ended ones leave the HUD badge.
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -18,6 +24,7 @@ local Promise = require(ReplicatedStorage.Packages.promise)
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
+local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local MarketConstants = require(ReplicatedStorage.Constants.MarketConstants)
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local FrameTransition = require(ReplicatedStorage.Modules.UI.Animations.FrameTransition)
@@ -30,6 +37,7 @@ local Build = require(script.Build)
 
 -- -------------------------------- Variables ------------------------------- --
 local MarketRemote = Bridgenet.ReferenceBridge("MarketRemote")
+local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
 local LOCAL_PLAYER = Players.LocalPlayer
 
 local C = Color3.fromHex
@@ -41,6 +49,9 @@ local MINT = C("A7E9B8")
 local DELAY = 8 -- seconds after joining before it can show (the server's join check settles first)
 local POLL = 2
 local GIVE_UP = 600 -- stop waiting for the lobby after this long
+local MIN_AWAY_SECONDS = 300 -- the binder line needs at least this long away
+local MIN_AWAY_COINS = 1
+local PAD, GAP = 28, 16
 
 -- --------------------------------- Helpers -------------------------------- --
 local function get(path, fallback)
@@ -52,6 +63,30 @@ local function commas(n: number): string
 	local s = tostring(math.floor(n))
 	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
 	return (out:gsub("^,", ""))
+end
+
+-- "5h 12m", "12m", "2d 3h"
+local function duration(seconds: number): string
+	local m = math.floor(seconds / 60)
+	local h, d = m // 60, m // 1440
+	if d > 0 then
+		return `{d}d {h % 24}h`
+	elseif h > 0 then
+		return `{h}h {m % 60}m`
+	end
+	return `{math.max(m, 1)}m`
+end
+
+-- the binder: (coins earned while away, or 0 when there's nothing to say), and its whole bank now
+local function binder(): (number, number, number)
+	local lv = Upgrades.Levels(PlayerData)
+	local cards = get(PlayerData.Inventory.Cards, {})
+	local rate = Albums.Rate(cards, get(PlayerData.Inventory.Bias, nil), get(PlayerData.Inventory.Pins, ""), Albums.Boost(PlayerData.GamePasses, lv), lv)
+	local waiting = Albums.Waiting(get(PlayerData.Rewards.BinderBank, 0), get(PlayerData.Rewards.BinderAt, os.time()), rate, os.time(), nil, lv)
+	local away = LOCAL_PLAYER:GetAttribute("AwayCoins")
+	local seconds = LOCAL_PLAYER:GetAttribute("AwaySeconds")
+	local earned = if type(away) == "number" and type(seconds) == "number" and seconds >= MIN_AWAY_SECONDS and away >= MIN_AWAY_COINS then away else 0
+	return earned, waiting, rate
 end
 
 -- what to show: { { C, R?, Sold, Coins? } } (sold first), and the coins waiting
@@ -93,7 +128,9 @@ function MarketAway.new()
 	self._interface = nil
 	self._frame = nil :: any
 	self._janitor = Janitor.new()
-	self._coins = 0
+	self._coins = 0 -- the Market's
+	self._binderCoins = 0 -- the binder's whole bank
+	self._listings = false
 	return (self :: any) :: UITypes.Controller
 end
 
@@ -108,16 +145,26 @@ function MarketAway:Initialize(interface)
 	j:Add(panel.SeeListings.Activated:Connect(function()
 		Sounds.Play("Click")
 		self._interface:Close(self.Name)
+		local listings = self._listings
 		task.delay(0.25, function()
 			if self._interface.Mode == "Gameplay" then
-				self._interface:Open("Market", "Listings")
+				if listings then
+					self._interface:Open("Market", "Listings")
+				else
+					self._interface:Open("Binder")
+				end
 			end
 		end)
 	end))
 	j:Add(panel.CollectAll.Activated:Connect(function()
 		if self._coins > 0 then
-			Sounds.Play("Click")
 			MarketRemote:Fire({ Action = "CollectAll" })
+		end
+		if self._binderCoins >= 1 then
+			BinderRemote:Fire({ Action = "Collect" })
+			Sounds.Play("Coins")
+		elseif self._coins > 0 then
+			Sounds.Play("Click")
 		end
 		self._interface:Close(self.Name)
 	end))
@@ -133,7 +180,7 @@ function MarketAway:Initialize(interface)
 				and not LOCAL_PLAYER:GetAttribute("Stage")
 			if ready then
 				local items = gather()
-				if #items > 0 then
+				if #items > 0 or binder() > 0 then
 					self._interface:Open(self.Name)
 				end
 				return
@@ -146,7 +193,40 @@ end
 function MarketAway:_paint()
 	local panel = self._frame.Panel
 	local items, coins = gather()
+	local earned, waiting, rate = binder()
 	self._coins = coins
+	self._binderCoins = waiting
+	self._listings = #items > 0
+	local y = 88
+
+	-- how long you were gone
+	local seconds = LOCAL_PLAYER:GetAttribute("AwaySeconds")
+	panel.Sub.Text = if type(seconds) == "number" and seconds > 0 then `You were gone {duration(seconds)}` else "Since you last played"
+
+	-- the binder
+	local showBinder = earned > 0
+	panel.Binder.Visible, panel.BinderShadow.Visible = showBinder, showBinder
+	if showBinder then
+		panel.Binder.Position = UDim2.fromOffset(PAD, y)
+		panel.BinderShadow.Position = UDim2.fromOffset(PAD + 4, y + 4)
+		panel.Binder.Earned.Amount.Text = `+{commas(earned)}`
+		local pinned = math.min(#Albums.Pins(get(PlayerData.Inventory.Pins, "")), Albums.PinSlots(Upgrades.Levels(PlayerData)))
+		local rateText = if rate % 1 == 0 then commas(rate) else string.format("%.1f", rate)
+		panel.Binder.Detail.Text = if LOCAL_PLAYER:GetAttribute("AwayCapped") == true
+			then "Your binder filled up. Upgrade Storage to hold more"
+			else `{pinned} pinned · {rateText} an hour · half rate while away`
+		y += panel.Binder.Size.Y.Offset + GAP + 4
+	end
+
+	-- the Market
+	local showMarket = #items > 0
+	panel.MarketHeading.Visible, panel.Cards.Visible = showMarket, showMarket
+	panel.MarketHeading.Position = UDim2.fromOffset(PAD, y)
+	if showMarket then
+		y += 24
+		panel.Cards.Position = UDim2.fromOffset(0, y)
+		y += panel.Cards.Size.Y.Offset
+	end
 	for i = 1, Build.SLOTS do
 		local slot = panel.Cards[`Slot{i}`]
 		local it = items[i]
@@ -164,18 +244,40 @@ function MarketAway:_paint()
 		end
 	end
 	local more = #items - Build.SLOTS
-	panel.More.Visible = more > 0
+	panel.More.Visible = showMarket and more > 0
 	panel.More.Text = `+{more} more in My listings`
-	panel.Collect.Inner.Amount.Text = if coins > 0 then `{commas(coins)} to collect` else "Nothing to collect"
-	panel.Collect.BackgroundColor3 = if coins > 0 then C("FFE07A") else SAND
-	panel.CollectAll.Text = if coins > 0 then "COLLECT ALL" else "OK"
-	panel.CollectAll.BackgroundColor3 = if coins > 0 then MINT else WHITE
+	panel.More.Position = UDim2.fromOffset(0, y + 2)
+	y += if panel.More.Visible then 22 + GAP else GAP
+
+	-- the coins waiting, then the buttons; the panel's height follows
+	local total = coins + waiting
+	panel.Collect.Position = UDim2.fromOffset(PAD, y)
+	panel.Collect.Inner.Amount.Text = if total > 0 then `{commas(total)} to collect` else "Nothing to collect"
+	panel.Collect.BackgroundColor3 = if total > 0 then C("FFE07A") else SAND
+	y += panel.Collect.Size.Y.Offset + GAP + 4
+	for _, name in { "SeeListings", "CollectAll" } do
+		local b, shadow = panel[name], panel[name .. "Shadow"]
+		local h = b.Size.Y.Offset
+		b.Position = UDim2.fromOffset(b.Position.X.Offset, y + h / 2)
+		shadow.Position = UDim2.fromOffset(shadow.Position.X.Offset, y + 3)
+	end
+	panel.SeeListings.Text = if showMarket then "SEE MY LISTINGS" else "OPEN BINDER"
+	panel.CollectAll.Text = if total > 0 then "COLLECT ALL" else "OK"
+	panel.CollectAll.BackgroundColor3 = if total > 0 then MINT else WHITE
+	local H = y + panel.CollectAll.Size.Y.Offset + PAD
+	local W = panel.Size.X.Offset
+	panel.Size = UDim2.fromOffset(W, H)
+	panel.Position = UDim2.fromOffset(640 - W / 2, 360 - H / 2)
+	self._frame.PanelShadow.Size = panel.Size
+	self._frame.PanelShadow.Position = UDim2.fromOffset(640 - W / 2 + 8, 360 - H / 2 + 8)
 end
 
 function MarketAway:Activate()
 	self:_paint()
 	self._frame.Visible = true
-	MarketRemote:Fire({ Action = "Seen" })
+	if self._listings then
+		MarketRemote:Fire({ Action = "Seen" })
+	end
 	if self.State == "Active" or self.State == "Activating" then
 		return Promise.resolve()
 	end

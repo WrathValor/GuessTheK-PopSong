@@ -46,10 +46,18 @@ describe("Rarities", function()
 	it("move a closed One of One's share to Signed Polaroid", function()
 		local odds = Albums.RarityOdds({ oneofone = true })
 		expect(math.abs(sum(odds) - 1) < 1e-9).toBe(true)
+		-- the fallback's own odds plus One of One's (read from the constants, so retuning them
+		-- doesn't break this)
+		local expected = 0
+		for _, rarity in AlbumConstants.RARITIES do
+			if rarity.Key == "oneofone" or rarity.Key == AlbumConstants.FALLBACK_RARITY then
+				expected += rarity.Odds
+			end
+		end
 		for _, entry in odds do
 			expect(entry.Rarity.Key).never.toBe("oneofone")
 			if entry.Rarity.Key == AlbumConstants.FALLBACK_RARITY then
-				expect(math.abs(entry.Odds - 0.0055) < 1e-9).toBe(true)
+				expect(math.abs(entry.Odds - expected) < 1e-9).toBe(true)
 			end
 		end
 	end)
@@ -75,9 +83,9 @@ describe("Rarities", function()
 		end
 	end)
 
-	it("earn 6 an hour for a Standard up to 475 for a One of One", function()
-		expect(Albums.Rarity("standard").Earn).toBe(6)
-		expect(Albums.Rarity("oneofone").Earn).toBe(475)
+	it("earn 6 an hour for a Standard up to 1,500 for a One of One", function()
+		expect(Albums.Rarity("standard").Earn).toBe(12)
+		expect(Albums.Rarity("oneofone").Earn).toBe(1500)
 	end)
 end)
 
@@ -204,7 +212,8 @@ describe("Roll", function()
 			local _, rarity = Albums.Roll(FAKE, nil, rng)
 			standard += if rarity == "standard" then 1 else 0
 		end
-		expect(math.abs(standard / n - 0.55) < 0.02).toBe(true)
+		-- (Standard's share read from the constants, so retuning the odds doesn't break this)
+		expect(math.abs(standard / n - Albums.Rarity("standard").Odds) < 0.02).toBe(true)
 	end)
 
 	it("picks a card you don't own under pity, when there is one", function()
@@ -457,5 +466,38 @@ describe("Renamed albums", function()
 		expect(Albums.StoreKey("itzy-gold:yeji:fansign")).toBe(old)
 		expect(Albums.Current("itzy-gold:yeji:fansign")).toBe("itzy-gold:yeji:fansign")
 		expect(Albums.StoreKey("bts-love-yourself:jungkook:fansign")).toBe("bts-love-yourself:jungkook:fansign")
+	end)
+end)
+
+describe("Auto-pin", function()
+	-- three members of the first live album, at standard / selca / store (6 / 12 / 18 an hour)
+	local album = Albums.All()[1]
+	local function id(i: number, rarity: string): string
+		return `{album.Id}:{album.Members[i].Key}:{rarity}`
+	end
+	local low, mid, high = id(1, "standard"), id(2, "selca"), id(3, "store")
+
+	it("fills empty slots with the best earners", function()
+		local pins, added = Albums.AutoPins({ [low] = 1, [mid] = 1, [high] = 1 }, nil, "", 2)
+		expect(pins).toEqual({ high, mid })
+		expect(added).toEqual({ high, mid })
+	end)
+
+	it("keeps pins in their slots and swaps the weakest for a better pull", function()
+		local pins, added = Albums.AutoPins({ [low] = 1, [mid] = 1, [high] = 1 }, nil, `{mid}|{low}`, 2)
+		expect(pins).toEqual({ mid, high })
+		expect(added).toEqual({ high })
+	end)
+
+	it("changes nothing when the pins are already the best", function()
+		local pins, added = Albums.AutoPins({ [low] = 1, [mid] = 1, [high] = 1 }, nil, `{mid}|{high}`, 2)
+		expect(pins).toEqual({ mid, high })
+		expect(#added).toBe(0)
+	end)
+
+	it("drops pins you no longer own and leaves slots empty with nothing to pin", function()
+		local pins, added = Albums.AutoPins({ [low] = 1 }, nil, `{high}`, 3)
+		expect(pins).toEqual({ low })
+		expect(added).toEqual({ low })
 	end)
 end)

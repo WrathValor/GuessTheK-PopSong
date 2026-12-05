@@ -16,6 +16,7 @@ local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local DataMigrations = require(script.Parent.DataMigrations)
+local RewardsCatalog = require(ReplicatedStorage.Constants.RewardsCatalog)
 
 --| Helpers
 
@@ -45,6 +46,34 @@ if (DuelConstants.SAVE_STREAK_PRODUCT_ID or 0) > 0 then
 			data.Statistics.StreaksSaved.Increment(1)
 		end,
 	}
+end
+
+-- the daily double (RewardsCatalog.DAILY_DOUBLE): the daily login reward last claimed, paid
+-- again, and that claim's day marked doubled (Rewards.DailyDoubleDay; once a day: the client only
+-- offers it then). Coins / tickets / gen packs, potion time and a premium pack, like the claim
+-- (Engine/RewardsService claimDaily).
+for _, double in RewardsCatalog.DAILY_DOUBLE do
+	if (double.ProductId or 0) > 0 then
+		Products[double.Id] = {
+			Id = double.ProductId,
+			Category = "DailyDouble",
+			Grant = function(data)
+				local index = RewardsCatalog.LastClaimedIndex(data.Rewards.DailyStreak.Get())
+				local reward = RewardsCatalog.DAILY[index]
+				for _, r in RewardsCatalog.RewardList(reward) do
+					Currencies.Data(data, r.Kind).Increment(r.Amount)
+				end
+				for _, b in RewardsCatalog.DailyBoosts(reward) do
+					local clock = data.Boosts[b.Kind]
+					clock.Set(math.min(clock.Get() + b.Minutes * 60, ShopCatalog.BOOST_MAX_SECONDS))
+				end
+				if reward.Premium then
+					data.Inventory.PremiumOwned[reward.Premium].Increment(1)
+				end
+				data.Rewards.DailyDoubleDay.Set(RewardsCatalog.Day(data.Rewards.LastDailyClaim.Get()))
+			end,
+		}
+	end
 end
 
 -- coin bundles bought with Robux
@@ -391,6 +420,15 @@ local PlayerData = Scribe({
 			MarketSeen = Count(),
 			MarketEarned = Count(),
 			MarketSold = Count(),
+			-- achievements claimed (Modules/Library/Achievements, Engine/AchievementService): each
+			-- track's tiers claimed (track id → count, always the first n) and the group ones by id
+			AchieveTiers = Scribe.MapOf("string", Count(), { MaxKeys = 64, MaxKeyLength = 24 }),
+			Achieved = Scribe.SetOf(Id(64), { MaxItems = 3000 }),
+			-- card upgrades (Modules/Library/CardUps, Engine/CardUpService): each upgraded card's
+			-- two rolled upgrades and their levels ("earn:3|stamina:1"), by card id, and the card
+			-- points spare copies melt into (they pay for levels and rerolls)
+			CardUps = Scribe.MapOf("string", Scribe.String("", { MaxLength = 40 }), { MaxKeys = 3000, MaxKeyLength = 80 }),
+			CardPoints = Count(),
 		},
 
 		-- boost potions: seconds of play left on each clock (Engine/BoostService)
@@ -423,6 +461,7 @@ local PlayerData = Scribe({
 		Rewards = {
 			DailyStreak = Count(), -- consecutive days claimed
 			LastDailyClaim = Count(), -- os.time() of the last daily claim (0 = never)
+			DailyDoubleDay = Count(), -- UTC day (RewardsCatalog.Day) whose claim was doubled with Robux (RewardsCatalog.DAILY_DOUBLE)
 			Claimed = Scribe.SetOf(Id(40)), -- one-off rewards already collected ("Group", codes…)
 			StarterAt = Count(), -- os.time the starter offer began (0 = not yet; ShopCatalog.DebutPack.Bonus)
 			Bundles = Scribe.MapOf("string", Count(), { MaxKeys = 20, MaxKeyLength = 20 }), -- times each ShopCatalog.Bundles entry was bought
@@ -536,6 +575,9 @@ local PlayerData = Scribe({
 			-- "Low effects": card tiles (binder, All cards, profile, HUD) keep still; a card
 			-- opened full size still plays its effects (Modules/UI/CardDecor)
 			LowEffects = false,
+			-- "Auto-pin best cards" (on by default): empty pin slots fill with your best earners and
+			-- a better pull swaps out a weaker pin (Engine/BinderService.AutoPin, Albums.AutoPins)
+			AutoPin = true,
 			TutorialDone = false, -- finished or skipped the first-join tutorial
 			-- the K-POPPED! onboarding (design boards 62–62e, TutorialController/Flow): the last
 			-- step reached ("" = not started, "Done" = finished or skipped; SettingsService)
@@ -580,6 +622,10 @@ local PlayerData = Scribe({
 			PerfectGames = Count(),
 			CollectionPoints = Count(), -- photocard collection points (Albums.CollectionPoints, Engine/CollectorService)
 			CoinsEarned = Count(), -- lifetime coins from duels
+			-- lifetime counters for achievements (Engine/RewardsService.RecordStats; started 4 Dec 2026)
+			PacksOpened = Count(),
+			BinderCollected = Count(), -- binder coins collected
+			AchievePoints = Count(), -- achievement points (Engine/AchievementService)
 			SuspectGames = Count(), -- duels flagged by Scoring.Suspect (DuelConstants.SUSPECT_*); nothing reads it but the stats command
 			-- ghost rival games (DuelService Rewards): finished, won, and today's wins for the daily
 			-- taper (GhostWinsToday counts the UTC day in GhostDay, days since 1970)
@@ -590,6 +636,14 @@ local PlayerData = Scribe({
 			-- recent form, for picking a ghost rival your size (Engine/GhostPool.Target): your last
 			-- few duel + ghost scores and your win/loss run, as "12,0,33|-2" (GhostPool.PushForm)
 			Form = Scribe.String("", { MaxLength = 32 }),
+			-- Rapid Fire (DuelService Rewards): runs, best streak ever, the last run's best
+			-- streak (the RapidWeekly board's peak), and today's coins before the cap
+			-- (RapidCoinsToday counts the UTC day in RapidDay)
+			RapidRuns = Count(),
+			RapidBest = Count(),
+			RapidLast = Count(),
+			RapidCoinsToday = Count(),
+			RapidDay = Count(),
 		},
 	},
 	Products = if next(Products) then Products else nil,
@@ -611,6 +665,8 @@ local PlayerData = Scribe({
 		MostAnswers = { Stat = "Statistics.CorrectAnswers", Replicate = true, Limit = 100 }, -- all time
 		TopFans = { Stat = "Player.XP", Replicate = true, Limit = 100 }, -- shown as a level (Modules/Levels)
 		TopCollectors = { Stat = "Statistics.CollectionPoints", Replicate = true, Limit = 100 }, -- Engine/CollectorService
+		-- Rapid Fire: the best streak of the week (peak of each run's best, Mondays UTC)
+		RapidWeekly = { Stat = "Statistics.RapidLast", Replicate = true, Limit = 100, Period = "Weekly", Mode = "Peak", StoreName = "LB_RapidW" },
 	},
 	-- one-off fixes to old saves, run once per profile on load (Modules/DataMigrations)
 	Migrations = DataMigrations,

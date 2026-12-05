@@ -23,7 +23,7 @@ MarketConstants.SALES_STORE = "MarketSales_v1" -- DataStore: each card id's last
 MarketConstants.RARITIES = { "standard", "selca", "store", "luckydraw", "fansign", "polaroid", "oneofone" }
 MarketConstants.RARITY_COLOURS = { standard = "F3EEE0", selca = "FFD2E5", store = "A7E9B8", luckydraw = "FFFFFF", fansign = "FFFFFF", polaroid = "FBF7F0", oneofone = "FFFFFF" }
 -- (Lucky Draw, Fansign and One of One are white under their Photocard foil: holo, glitter, rainbow)
-MarketConstants.ONE_OF_ONE_FLOOR = 5000 -- (a One of One can't be sold to the game, so it has no Sell price)
+MarketConstants.ONE_OF_ONE_FLOOR = 50000 -- (a One of One can't be sold to the game, so it has no Sell price; well over a Polaroid's 5,000)
 
 MarketConstants.FEE = 0.10 -- taken from the price when a card sells (a coin sink)
 MarketConstants.LIMIT = 10 -- listings at once

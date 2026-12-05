@@ -11,6 +11,12 @@
 --   Analytics.Economy(player, "Source" | "Sink", "Coins" | "XP", amount, balance, transaction, sku)
 --   Analytics.Onboarding(player, stepName)
 --   Analytics.Funnel(player, "Duel" | "Solo", sessionId, stepName)
+--   Analytics.Step(player, funnel, stepName, new?)   a step of a per-visit funnel (Packs,
+--                MarketBuy, Robux): `new` starts a fresh session (the screen just opened)
+--   Analytics.EventStep(player, eventId, stepName)   the Event funnel (one session per event)
+--   Analytics.OnboardStep(player, stepName, data?)  the detailed onboarding funnel (OnboardSteps)
+--                + how long it took to get there; nothing once data says the onboarding's done
+--   Analytics.OnboardSkipped(player, screen)       Skip pressed during the onboarding
 
 local AnalyticsService = game:GetService("AnalyticsService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -20,6 +26,7 @@ local Players = game:GetService("Players")
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local Events = require(ReplicatedStorage.Constants.AnalyticsEvents)
 local Songs = require(ReplicatedStorage.Modules.Library.Songs)
+local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 
 local AnalyticsRemote = Bridgenet.ReferenceBridge("AnalyticsRemote")
 
@@ -98,8 +105,24 @@ function Analytics.Economy(player: Player, flow: string, currency: string, amoun
 		return
 	end
 	local flowType = if flow == "Sink" then Enum.AnalyticsEconomyFlowType.Sink else Enum.AnalyticsEconomyFlowType.Source
-	debugPrint(player.Name, flow, currency, amount, "→", balance, transaction, sku)
-	pcall(AnalyticsService.LogEconomyEvent, AnalyticsService, player, flowType, currency, amount, math.max(0, balance), clean(transaction), clean(sku or transaction))
+	-- Roblox keeps 20 transaction types: send the merged one (Constants/AnalyticsEvents
+	-- TransactionTypes), the SKU keeps the detail
+	sku = sku or transaction
+	local group = Events.TransactionTypes[transaction]
+	if type(group) == "table" then
+		if group.Shop then
+			sku = string.gsub(transaction, "^Shop", "")
+		end
+		group = group.Type
+	end
+	if not group then
+		if Analytics.DEBUG then
+			warn("[Analytics] transaction", transaction, "isn't in AnalyticsEvents.TransactionTypes")
+		end
+		group = transaction
+	end
+	debugPrint(player.Name, flow, currency, amount, "→", balance, group, sku)
+	pcall(AnalyticsService.LogEconomyEvent, AnalyticsService, player, flowType, currency, amount, math.max(0, balance), clean(group), clean(sku))
 end
 
 -- Onboarding: each step once per player per server (Roblox ignores repeats anyway)
@@ -153,6 +176,11 @@ local function clientAllowed(player: Player): boolean
 	return true
 end
 
+-- screens with Robux items on them: opening one starts a Robux funnel run ("ShopOpened")
+local STOREFRONTS = { Shop = true, Albums = true, Events = true, SaveStreak = true }
+-- ScreenOpened name → the per-visit funnel it starts
+local VISIT_FUNNELS = { Albums = "Packs", Market = "MarketBuy" }
+
 local function onClient(player: Player, packet)
 	if type(packet) ~= "table" or type(packet.Name) ~= "string" then
 		return
@@ -181,13 +209,49 @@ local function onClient(player: Player, packet)
 	if value and (value ~= value or value < 0 or value > 100000) then
 		value = nil
 	end
-	if packet.Name == "ScreenOpened" and values[1] == "Shop" then
+	-- a screen (or offer) that sells something for Robux: a new Robux funnel run
+	if (packet.Name == "ScreenOpened" and STOREFRONTS[values[1] or ""]) or packet.Name == "MoneyOffer" then
 		Analytics.Funnel(player, "Robux", Analytics.ShopSession(player, true), "ShopOpened")
+	end
+	-- the per-visit funnels start when their screen opens
+	if packet.Name == "ScreenOpened" then
+		local funnel = VISIT_FUNNELS[values[1] or ""]
+		if funnel then
+			Analytics.Step(player, funnel, "Opened", true)
+		end
+		if values[1] == "Events" then
+			local live = LiveEvents.Current()
+			if live then
+				Analytics.EventStep(player, live.Id, "Opened")
+			end
+		end
 	end
 	if packet.Name == "SoloPickerOpened" then
 		Analytics.Funnel(player, "Solo", Analytics.SoloSession(player, true), "PickerOpened")
 	end
 	Analytics.Event(player, packet.Name, value, values[1], values[2], values[3])
+end
+
+-- [[ Funnel sessions ]]
+
+local function newId(player: Player): string
+	return `{player.UserId}-{os.time()}-{math.random(1000, 9999)}`
+end
+
+-- per-visit funnels (Packs, MarketBuy): funnel → player → session id
+local visitSessions: { [string]: { [Player]: string } } = {}
+function Analytics.Step(player: Player, funnel: string, stepName: string, new: boolean?)
+	local byPlayer = visitSessions[funnel] or {}
+	visitSessions[funnel] = byPlayer
+	if new or not byPlayer[player] then
+		byPlayer[player] = newId(player)
+	end
+	Analytics.Funnel(player, funnel, byPlayer[player], stepName)
+end
+
+-- the Event funnel: one run per player per event
+function Analytics.EventStep(player: Player, eventId: string, stepName: string)
+	Analytics.Funnel(player, "Event", `{player.UserId}-{eventId}`, stepName)
 end
 
 -- a solo run's funnel id: a new one each time the picker opens
@@ -208,19 +272,68 @@ function Analytics.ShopSession(player: Player, new: boolean?): string
 	return shopSessions[player]
 end
 
+-- [[ The onboarding, step by step ]]
+-- Events.Funnels.OnboardSteps, once per player per step, plus OnboardStepTime (seconds since
+-- the step before, or since joining for the first). `data` (PlayerData.Server) is passed by
+-- the services that log what a player did, so nothing is logged after the onboarding.
+local onboardClock: { [Player]: { Start: number, Last: number, Seen: { [string]: boolean } } } = {}
+
+local function clockFor(player: Player)
+	local c = onboardClock[player]
+	if not c then
+		c = { Start = os.clock(), Last = os.clock(), Seen = {} }
+		onboardClock[player] = c
+	end
+	return c
+end
+
+function Analytics.OnboardStep(player: Player, stepName: string, data: any?)
+	if data then
+		local ok, onboard = pcall(function()
+			return data.Settings.Onboard.Get()
+		end)
+		if not ok or onboard == "Done" then
+			return
+		end
+	end
+	if not table.find(Events.Funnels.OnboardSteps, stepName) or not valid(player) then
+		return
+	end
+	local c = clockFor(player)
+	if c.Seen[stepName] then
+		return
+	end
+	c.Seen[stepName] = true
+	local now = os.clock()
+	Analytics.Funnel(player, "OnboardSteps", tostring(player.UserId), stepName)
+	Analytics.Event(player, "OnboardStepTime", math.floor(now - c.Last + 0.5), stepName)
+	c.Last = now
+end
+
+function Analytics.OnboardSkipped(player: Player, screen: string?)
+	local c = clockFor(player)
+	Analytics.Event(player, "OnboardSkipped", math.floor(os.clock() - c.Start + 0.5), screen or "Welcome")
+end
+
 function Analytics.Start()
 	AnalyticsRemote:Connect(onClient)
 	Players.PlayerAdded:Connect(function(player)
 		Analytics.Onboarding(player, "Joined")
+		clockFor(player) -- (the onboarding's clock starts on joining: Welcome's time is the load)
 	end)
 	for _, player in Players:GetPlayers() do
 		Analytics.Onboarding(player, "Joined")
+		clockFor(player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
 		onboarded[player] = nil
+		onboardClock[player] = nil
 		clientCount[player] = nil
 		soloSessions[player] = nil
 		shopSessions[player] = nil
+		for _, byPlayer in visitSessions do
+			byPlayer[player] = nil
+		end
 	end)
 end
 

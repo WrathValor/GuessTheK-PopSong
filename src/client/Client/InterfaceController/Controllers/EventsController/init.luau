@@ -85,7 +85,9 @@ local function pct(p: number): string
 	if p <= 0 then
 		return "-"
 	end
-	local s = string.format("%.2f", p * 100)
+	-- two decimals, or up to four for the tiniest (a One of One's share of one album is ~0.001%),
+	-- so a real chance never reads as 0%
+	local s = string.format(if p * 100 < 0.01 then "%.4f" else "%.2f", p * 100)
 	s = s:gsub("0+$", ""):gsub("%.$", "")
 	return s .. "%"
 end
@@ -186,6 +188,16 @@ end
 
 -- [[ The pack's odds ]]
 
+-- ", Selca or better" when the set's card has a rarity floor (Pack.CardMin above Standard);
+-- "" when any rarity can turn up
+local function floorText(event): string
+	local min = Albums.Rarity(event.Pack.CardMin)
+	if not min or Albums.RarityRank(min.Key) <= 1 then
+		return ""
+	end
+	return `, {min.Name} or better`
+end
+
 -- cards 1-4 roll like any gen pack; the last is the set's card, at Pack.CardMin or better
 function Events:_showOdds(link: GuiObject)
 	local event = live()
@@ -215,8 +227,7 @@ function Events:_showOdds(link: GuiObject)
 			end
 		end
 	end
-	local min = Albums.Rarity(event.Pack.CardMin)
-	pop.Note.Text = `{size} cards: {size - 1} from every group, then 1 {event.Set or event.Name} card, {if min then min.Name else "Selca"} or better. These cards only come from this pack.`
+	pop.Note.Text = `{size} cards: {size - 1} from every group, then 1 {event.Set or event.Name} card{floorText(event)}. These cards only come from this pack.`
 	self:_place(pop, link)
 end
 
@@ -248,8 +259,8 @@ function Events:_showContents(link: GuiObject)
 	list.Names.Text = table.concat(names, " · ")
 	list.Other.Label.Text = "Any other card"
 	list.Other.Chance.Text = pct((size - 1) / size)
-	local min = Albums.Rarity(event.Pack.CardMin)
-	list.Note.Text = `Every pack has {size} cards: 1 {setName} card ({if min then min.Name else "Selca"} or better), then {size - 1} from every group.`
+	local floor = floorText(event)
+	list.Note.Text = `Every pack has {size} cards: 1 {setName} card{if floor ~= "" then ` ({string.sub(floor, 3)})` else ""}, then {size - 1} from every group.`
 	self:_place(pop, link)
 end
 

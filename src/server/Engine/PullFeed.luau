@@ -58,7 +58,7 @@ local function assetId(art: any): string?
 	return if type(art) == "string" then string.match(art, "(%d+)%s*$") else nil
 end
 
--- 0.0005 → "0.05% a card (1 in 2,000)"
+-- 0.0001 → "0.01% a card (1 in 10,000)"
 local function chance(odds: number): string
 	local pct = odds * 100
 	local text = if pct >= 1 then string.format("%.1f%%", pct) else string.format("%.2f%%", pct)

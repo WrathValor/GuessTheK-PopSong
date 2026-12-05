@@ -24,16 +24,17 @@ local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local Ladders = require(ReplicatedStorage.Modules.Library.Ladders)
+local Achievements = require(ReplicatedStorage.Modules.Library.Achievements)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 
 local Effects = require(script.Effects)
 local Nudges = require(script.Nudges)
+local Search = require(script.Search)
 local Boosts = require(script.Boosts)
 
 -- -------------------------------- Variables ------------------------------- --
 local LOCAL_PLAYER = Players.LocalPlayer
-local QueueRemote = Bridgenet.ReferenceBridge("QueueRemote")
 local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
 
 local FILL_TWEEN = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
@@ -156,6 +157,8 @@ function HUDController.Initialize(self: Self, interface: any)
 	-- one-time lobby hints: Packs once you can afford one, Rewards once one's earned
 	self._nudges = Nudges.new(hud, self._janitor, self._interface)
 	self._nudges:RewardsEarned(self._rewardsEarned or 0)
+	-- the background duel search's pill (Interface.Notify.Search: over every screen)
+	self._search = Search.new(hud.Parent:WaitForChild("Notify"), self._janitor)
 	-- looping eye-catchers: rainbow Shop outline, Quick Play sheen, Rewards badge hop
 	Effects.Start(hud, self._janitor, function(gui)
 		Juice.Pop(gui, 0.18)
@@ -708,8 +711,9 @@ function HUDController._bindButtons(self: Self)
 	local hud = self._hud
 	local menu = hud.Menu
 
+	-- PLAY (was Quick Play): the mode picker (PlayController)
 	self._janitor:Add(menu.QuickPlay.Activated:Connect(function()
-		QueueRemote:Fire("QuickPlay")
+		self:_open("Play")
 	end))
 
 	for tile, target in TILE_TARGETS do
@@ -756,11 +760,11 @@ function HUDController._bindButtons(self: Self)
 	end))
 end
 
--- [[ K-POPPED!: the Binder card, your bias, the Packs / Binder badges ]]
+-- [[ K-POPPED!: the Binder card, your bias, the Packs / Binder badges, the card button ]]
 -- (HUDController/BuildKPopped made them; a HUD without them is skipped)
 
 local function rate(n: number): string
-	return if n % 1 == 0 then ShopCatalog.Format(n) else string.format("%.1f", n)
+	return if n % 1 == 0 or n >= 100 then ShopCatalog.Format(math.floor(n)) else string.format("%.1f", n) -- (a decimal only on small rates)
 end
 
 function HUDController._bindKPopped(self: Self)
@@ -770,6 +774,9 @@ function HUDController._bindKPopped(self: Self)
 	local biasButton = hud.Buttons:FindFirstChild("Bias")
 	local tiles = hud.TopLeft
 	local packs, binderTile = tiles:FindFirstChild("Packs"), tiles:FindFirstChild("Binder")
+	-- the card button (design board 97a, ./BuildCardCta): what you can do with your cards right now
+	local cta = hud.Menu:FindFirstChild("CardCta")
+	local ctaState = "Binder" :: "Packs" | "Collect" | "Binder"
 	local collecting = false
 
 	local function cards(): { [string]: number }
@@ -850,14 +857,47 @@ function HUDController._bindKPopped(self: Self)
 		end
 		biasButton.Card.Art.Image = art
 	end
-	-- the badges: every pack you can open right now on Packs (the red count: free packs ready,
-	-- pack tickets, gen packs and the live event's packs), coins waiting on the Binder ("+412")
+	-- every pack you can open right now: free packs ready, pack tickets, gen packs and the live
+	-- event's packs (and the free packs alone, for the nudge)
+	local function openable(): (number, number)
+		local free = Albums.FreePacks(PlayerData.Inventory.FreePacks.Get() or 0, PlayerData.Inventory.FreePackAt.Get() or 0, os.time(), Upgrades.Levels(PlayerData))
+		local n = free + Currencies.Count(LOCAL_PLAYER, "Tickets") + Currencies.Count(LOCAL_PLAYER, "GenPacks")
+		if ReplicatedStorage:GetAttribute("LiveEvent") then
+			n += Currencies.Count(LOCAL_PLAYER, "EventPacks")
+		end
+		return n, free
+	end
+	-- the card button, first match wins: packs to open → OPEN PACK; 30 min or more of binder
+	-- earnings waiting → COLLECT; else OPEN BINDER
+	local CTA_COLOURS = { Packs = Color3.fromHex("FFE07A"), Collect = Color3.fromHex("A7E9B8"), Binder = Color3.fromHex("B9A6FF") }
+	local function fillCta()
+		if not cta then
+			return
+		end
+		local n = openable()
+		local coins, r = waiting()
+		local label, sub
+		if n > 0 then
+			ctaState, label, sub = "Packs", "OPEN PACK", if n == 1 then "1 pack waiting" else `{n} packs waiting`
+		elseif coins >= 1 and coins >= r * 0.5 then
+			ctaState, label, sub = "Collect", "COLLECT", `+{ShopCatalog.Format(coins)} waiting`
+		else
+			ctaState, label = "Binder", "OPEN BINDER"
+			sub = if r > 0 then `earning {rate(r)} an hour` else "pin cards to earn coins"
+		end
+		cta.Label.Text = label
+		cta.Sub.Text = sub
+		cta.BackgroundColor3 = CTA_COLOURS[ctaState]
+	end
+	-- the badges: every pack you can open right now on Packs (the red count), coins waiting on
+	-- the Binder ("+412"), and the card button
 	local function fillBadges()
+		fillCta()
 		if packs and packs:FindFirstChild("Count") then
-			local free = Albums.FreePacks(PlayerData.Inventory.FreePacks.Get() or 0, PlayerData.Inventory.FreePackAt.Get() or 0, os.time(), Upgrades.Levels(PlayerData))
-			local n = free + Currencies.Count(LOCAL_PLAYER, "Tickets") + Currencies.Count(LOCAL_PLAYER, "GenPacks")
-			if ReplicatedStorage:GetAttribute("LiveEvent") then
-				n += Currencies.Count(LOCAL_PLAYER, "EventPacks")
+			local n, free = openable()
+			if self._nudges then
+				local lv = Upgrades.Levels(PlayerData)
+				self._nudges:FreePacks(free, Upgrades.StashCap(lv))
 			end
 			packs.Count.Visible = n > 0
 			packs.Count.Text = if n > 9 then "9+" else tostring(n)
@@ -914,6 +954,24 @@ function HUDController._bindKPopped(self: Self)
 			BinderRemote:Fire({ Action = "Collect" })
 		end))
 	end
+	if cta then
+		self._ctaPress = function()
+			fillCta()
+			if ctaState == "Packs" then
+				self:_open("Albums")
+			elseif ctaState == "Collect" then
+				if collecting then
+					return
+				end
+				collecting = true
+				Sounds.Play("Click")
+				BinderRemote:Fire({ Action = "Collect" })
+			else
+				self:_open("Binder")
+			end
+		end
+		self._janitor:Add(cta.Activated:Connect(self._ctaPress))
+	end
 	if biasButton then
 		self._janitor:Add(biasButton.Activated:Connect(function()
 			self:_open("Albums", { Page = "Bias" })
@@ -930,11 +988,32 @@ function HUDController._bindKPopped(self: Self)
 				if card then
 					Juice.Pop(card, 0.1)
 				end
+				if cta then
+					Juice.Pop(cta, 0.1)
+				end
 			end
 			fillBinder()
+			fillBadges()
 		elseif packet.Action == "SetBonus" and self.State == "Active" and type(packet.Albums) == "table" then
 			local album = Albums.Get(packet.Albums[1])
 			self:Toast(`{album and album.Name or "Album"} complete! +{ShopCatalog.Format(packet.Coins or 0)} coins`)
+		elseif packet.Action == "AutoPin" and type(packet.Added) == "table" and packet.Added[1] then
+			-- the server filled or upgraded your pins (Settings.AutoPin, Engine/BinderService)
+			local text
+			if #packet.Added == 1 then
+				local info = Albums.Card(packet.Added[1])
+				local lv = Upgrades.Levels(PlayerData)
+				local earn = Albums.EarnPerHour(packet.Added[1], cards()[packet.Added[1]] or 0, PlayerData.Inventory.Bias.Get(), cards()) * Albums.Boost(PlayerData.GamePasses, lv)
+				text = `Auto-pinned {info and info.Member.Name or "a card"}: +{rate(earn)} coins an hour`
+			else
+				local _, r = waiting()
+				text = `Auto-pinned your {#packet.Added} best cards: {rate(r)} coins an hour`
+			end
+			self._pinToast = text -- (shown once the lobby is back, if a screen's open now)
+			if self.State == "Active" then
+				Notify.Toast(text, { Kind = "Notify" })
+				self._pinToast = nil
+			end
 		elseif packet.Action == "Badge" and type(packet.Badges) == "table" and packet.Badges[1] then
 			-- group badge rungs reached (Engine/LadderService), best first
 			local best = packet.Badges[1]
@@ -955,6 +1034,57 @@ function HUDController._bindKPopped(self: Self)
 		end
 	end), "Disconnect")
 	all()
+
+	-- achievements (design board "105c"): the Binder tile's count of ones ready to claim, and a
+	-- toast when one becomes ready (not for the ones already waiting when you join)
+	local seen: { [string]: boolean }? = nil
+	local queued = false
+	local started = os.clock() -- (data still landing for the first seconds: nothing toasts)
+	local function fillClaim()
+		local ok, ctx = pcall(Achievements.Context, PlayerData)
+		if not ok then
+			return
+		end
+		local ready = Achievements.Claimable(ctx)
+		if binderTile and binderTile:FindFirstChild("Claim") then
+			binderTile.Claim.Visible = #ready > 0
+			binderTile.Claim.Text = if #ready > 9 then "9+" else tostring(#ready)
+		end
+		local fresh = {}
+		for _, id in ready do
+			if seen and not seen[id] and os.clock() - started > 10 then
+				table.insert(fresh, id)
+			end
+		end
+		seen = {}
+		for _, id in ready do
+			(seen :: any)[id] = true
+		end
+		if #fresh > 0 then
+			local id = fresh[1]
+			local def = Achievements.Get(id)
+			local name = if def and string.sub(id, 1, 2) == "T:" then Achievements.TierName(def, Achievements.TrackState(def, ctx).Tier) elseif def then def.Name else "Achievement"
+			local text = `Achievement unlocked: {name}!` .. (if #fresh > 1 then ` (+{#fresh - 1} more)` else "") .. " Claim it in your Binder"
+			self._badgeToast = text -- (shown once the lobby is back, if a screen's open now)
+			if self.State == "Active" then
+				Notify.Toast(text, { Kind = "Notify" })
+				self._badgeToast = nil
+			end
+		end
+	end
+	local function claimChanged()
+		if queued then
+			return
+		end
+		queued = true
+		task.delay(1, function()
+			queued = false
+			fillClaim()
+		end)
+	end
+	for _, field in { PlayerData.Inventory.Cards, PlayerData.Inventory.Mastery, PlayerData.Inventory.AchieveTiers, PlayerData.Inventory.Achieved, PlayerData.Statistics.Wins, PlayerData.Statistics.CorrectAnswers, PlayerData.Statistics.PacksOpened, PlayerData.Statistics.BinderCollected, PlayerData.Player.XP, PlayerData.DailySong.Wins, PlayerData.Inventory.MarketSold } do
+		self._janitor:Add(field.Observe(claimChanged))
+	end
 end
 
 -- [[ Static content ]]
@@ -1049,6 +1179,22 @@ function HUDController.SetDailyBadge(self: Self, ready: boolean)
 end
 
 -- A one-line notification (Modules/UI/Notify), e.g. every stage is busy. opts as Notify.Toast.
+-- The background duel search (DuelController passes QueueRemote's packets on):
+-- "Searching" (ghost = seconds until a ghost steps in), "Found", "Stopped"
+function HUDController.SetSearch(self: Self, state: string, ghost: number?)
+	local search = self._search
+	if not search then
+		return
+	end
+	if state == "Searching" then
+		search:Searching(ghost)
+	elseif state == "Found" then
+		search:Found()
+	else
+		search:Stopped()
+	end
+end
+
 function HUDController.Toast(self: Self, message: string, opts: any?)
 	Notify.Toast(message, opts)
 end
@@ -1115,8 +1261,12 @@ function HUDController._bindPad(self: Self)
 		end
 	end
 	self._unpad = PadBinds.Bind("HUD", {
-		{ Key = Enum.KeyCode.ButtonY, Chip = menu.QuickPlay, Run = function()
-			QueueRemote:Fire("QuickPlay")
+		{ Key = Enum.KeyCode.ButtonY, Chip = menu.QuickPlay, Run = open("Play") },
+		-- the card button (L1): whatever it says right now (_bindKPopped sets _ctaPress)
+		{ Key = Enum.KeyCode.ButtonL1, Chip = menu:FindFirstChild("CardCta") or menu.QuickPlay, Run = function()
+			if self._ctaPress then
+				self._ctaPress()
+			end
 		end },
 		{ Key = Enum.KeyCode.ButtonR1, Chip = tiles.Shop, Run = open("Shop") },
 		{ Key = Enum.KeyCode.DPadLeft, Chip = tiles.Binder, Run = open("Binder") },
@@ -1129,6 +1279,14 @@ end
 function HUDController.Activate(self: Self)
 	self.State = "Active"
 	self:_bindPad()
+	-- pins the server filled while a screen was up (a pack's pulls): say so now
+	local pinned = self._pinToast
+	if pinned then
+		self._pinToast = nil
+		task.delay(1.4, function()
+			Notify.Toast(pinned, { Kind = "Notify" })
+		end)
+	end
 	-- a badge reached while a screen was up (a duel's stars): say so now
 	local badge = self._badgeToast
 	if badge then

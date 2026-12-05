@@ -183,6 +183,17 @@ function DailySong:_paintAdvent()
 	local cardFace = body.AdventCard
 	cardFace.Visible = advent ~= nil
 	body.AdventCardShadow.Visible = advent ~= nil
+	-- the result's chorus button sits a little higher while the door card is under it (the card's
+	-- snow cap would cover its bottom edge); BaseY = its built height, kept so this never drifts
+	local result = body:FindFirstChild("Result")
+	for _, name in { "Chorus", "ChorusShadow" } do
+		local b = result and result:FindFirstChild(name) :: GuiObject?
+		if b then
+			local base = b:GetAttribute("BaseY") or b.Position.Y.Offset
+			b:SetAttribute("BaseY", base)
+			b.Position = UDim2.new(b.Position.X.Scale, b.Position.X.Offset, b.Position.Y.Scale, base - (if advent then 14 else 0))
+		end
+	end
 	if not advent then
 		body.Advent.Visible = false
 		self._adventOpen = false

@@ -16,6 +16,29 @@ return table.freeze({
 	ROUNDS = 7,
 	ROUND_CAP = 20, -- a round never lasts longer than this
 	SOLO_CAP = 180, -- solo practice has no clock: this only ends a round someone walked away from
+	-- Rapid Fire (design board "92b · Rapid Fire v3", Engine/RapidService): solo and off the
+	-- stages, songs back to back against a clock that starts at CLOCK seconds and only runs
+	-- down. Each song plays from its usual start until you answer. A right answer adds time by
+	-- how fast it was (TIME_BONUS: answered within s seconds → +t; slower → +SLOW), a wrong one
+	-- takes WRONG seconds and ends the streak. 0 ends the run. Right answers pay COINS by the
+	-- streak they make (first row whose streak it reaches), at full rate up to DAILY_FULL coins
+	-- a UTC day, OVER_SCALE of it after. The server sends BATCH songs at a time (more once
+	-- REFILL_AT are left) and stops the clock for GAP seconds after each answer while the
+	-- client shows it. MAX_SONGS only stops a run that never ends.
+	RAPID = table.freeze({
+		CLOCK = 30,
+		WRONG = 3,
+		TIME_BONUS = table.freeze({ { 1, 5 }, { 2, 4 }, { 3, 3 }, { 5, 2 } }),
+		SLOW = 1,
+		BATCH = 6,
+		REFILL_AT = 3,
+		GAP = 0.8,
+		READY_TIMEOUT = 10,
+		MAX_SONGS = 250,
+		COINS = table.freeze({ { 20, 5 }, { 10, 4 }, { 5, 3 }, { 1, 2 } }), -- (was 1 / 2 / 3 / 4 until 2 Dec 2026)
+		DAILY_FULL = 3000, -- (was 1500 until 2 Dec 2026)
+		OVER_SCALE = 0.25,
+	}),
 	LOAD_TIMEOUT = 8, -- longest the round clock waits for players' clips to load
 	AUDIO_SWAPS = 2, -- Song mode: a clip that won't load (402 / missing) is swapped for another song, at most this many times a round
 	-- a clip only counts as broken when every player in the round says theirs failed, so one
@@ -51,8 +74,9 @@ return table.freeze({
 	WINTER_INTRO = 2.4, -- the WINTER ROUND sign before the event's Christmas round (GameController/WinterIntro)
 	MODES = table.freeze({ "Song", "Choreography" }),
 
-	-- stake roll: 30-130 coins, weighted to the low end (averages ~52)
-	STAKES = table.freeze({ 30, 40, 50, 70, 90, 130 }),
+	-- stake roll: 60-260 coins, weighted to the low end (averages ~104). Doubled from 30-130 on
+	-- 1 Dec 2026 when pack odds got harder: ~1 gen pack an hour of play was too slow.
+	STAKES = table.freeze({ 60, 80, 100, 140, 180, 260 }),
 	STAKE_WEIGHTS = table.freeze({ 30, 25, 18, 12, 10, 5 }),
 	-- solo practice's stake (paid as XP, a seventh per right answer): about two thirds of a
 	-- duel's (averages ~34), so duels stay the better way to level. Same weights.
@@ -68,7 +92,10 @@ return table.freeze({
 	XP_CORRECT = 10,
 	XP_WIN = 50,
 	XP_LOSE = 20,
-	LOSER_COINS = 10,
+	LOSER_COINS = 25, -- (was 10 until 1 Dec 2026)
+	-- coins for every right answer, win or lose (duels, ghost duels and parties; not solo
+	-- practice, which pays XP): a steadier trickle than one payout at the end. Added 1 Dec 2026.
+	COINS_CORRECT = 5,
 	PERFECT_XP = 100,
 	PERFECT_COINS = 50,
 	PERFECT_MAX_TIER = 3, -- "none past 2 s": every correct answer on tier 3 or better
@@ -107,6 +134,9 @@ return table.freeze({
 	-- ghost rival (Engine/GhostPool + Duels.Ghost): alone on a stage this long, a recorded
 	-- duel is replayed as your rival. Always shown as a ghost, never by its player's name.
 	GHOST_ENABLED = true,
+	-- how many duel stages can be party stages at once (QueueRemote "HostParty"); the rest stay
+	-- free for matchmaking
+	MAX_PARTY_STAGES = 3,
 	GHOST_AFTER = 18, -- seconds alone on a stage before a ghost steps up (after the 15 s QUICK SOLO nudge)
 	GHOST_AFTER_FIRST = 3, -- the same, for a player who hasn't finished a duel yet
 	-- still new (fewer than GHOST_NEW_GAMES duels + ghost games finished): a short wait. The
@@ -117,13 +147,17 @@ return table.freeze({
 	-- in time, so regulars wait this long instead of GHOST_AFTER
 	GHOST_QUIET_PLAYERS = 6,
 	GHOST_AFTER_QUIET = 8,
+	-- PLAY › FIND A RIVAL searches in the background (Engine/DuelService): nobody's stuck on a
+	-- stage waiting, so a real rival gets far longer to turn up before a ghost steps in. Everyone
+	-- waits this long, new or not. (The GHOST_AFTER* waits above are for standing on a stage.)
+	SEARCH_GHOST_AFTER = 30,
 	-- while waiting, every this many seconds the server looks for a real rival on another stage
 	-- (someone else waiting alone, open practice, or a ghost game's results) and moves you there instead
 	GHOST_MATCH_EVERY = 3,
-	GHOST_COIN_SCALE = 0.8, -- beating a ghost pays this share of the stake (losing: LOSER_COINS)
+	GHOST_COIN_SCALE = 0.9, -- beating a ghost pays this share of the stake (losing: LOSER_COINS)
 	-- past this many ghost wins in a day (UTC, saved on the profile) a win pays GHOST_TAPER_SCALE
-	GHOST_DAILY_WINS = 10,
-	GHOST_TAPER_SCALE = 0.25,
+	GHOST_DAILY_WINS = 25, -- (10 until 1 Dec 2026: quiet servers are mostly ghosts)
+	GHOST_TAPER_SCALE = 0.5, -- (0.25 until 1 Dec 2026)
 	-- which recording steps up (Engine/GhostPool.Target): the one whose score is closest to your
 	-- recent form (your last GHOST_FORM_GAMES duel + ghost scores, Statistics.Form), not just
 	-- your level. Level is time played, not how well you know K-pop: on level alone a casual

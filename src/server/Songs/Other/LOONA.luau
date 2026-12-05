@@ -19,6 +19,14 @@ return {
 			PlaybackSpeed = 0.83,
 			Draft = true, -- not in the game until its audio is checked
 		},
+		{
+			Name = "Why Not?",
+			Year = 2020,
+			MusicId = "rbxassetid://87239561885691",
+			PlaybackSpeed = 0.93,
+			TimePosition = 0.5,-- TODO: tune (Song Tuner)
+			ChorusPosition = 59,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -28,7 +36,7 @@ return {
 			Year = 2020,
 			Colour = "EDDCC0",
 			Cover = "rbxassetid://136159973458035",
-			Songs = { "So What" },
+			Songs = { "Why Not?" },
 			Members = { "HEEJIN", "HYUNJIN", "YEOJIN", "VIVI", "KIM LIP", "JINSOUL", "CHOERRY", "YVES", "CHUU", "GO WON", "OLIVIA HYE" },
 			Art = {
 				["CHUU"] = "rbxassetid://89443591821182",

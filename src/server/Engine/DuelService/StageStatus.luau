@@ -5,7 +5,9 @@
 --   • yellow            – one player waiting for a rival (join = instant duel), or practising
 --                         solo with "Rivals can join my practice" on
 --   • pink, pulsing     – a duel (or solo game) is on
--- DuelService calls Refresh(stage) whenever a stage's players or State change.
+-- DuelService calls Refresh(stage) whenever a stage's players or State change. While a stage
+-- is a party stage (State "Party") the strip is PartyService's (PartyService/Sign): Refresh
+-- lets go of it, and the first Refresh after it's a duel stage again repaints it.
 
 local TweenService = game:GetService("TweenService")
 
@@ -25,6 +27,16 @@ function StageStatus.Refresh(stage)
 	local visual = stage.Model:FindFirstChild("Visual")
 	local strip = visual and visual:FindFirstChild("Stage_Neon") :: BasePart?
 	if not strip then
+		return
+	end
+	if stage.State == "Party" then
+		local old = pulses[stage]
+		if old then
+			old:Cancel()
+			pulses[stage] = nil
+		end
+		stage.Status = nil
+		stage.Model:SetAttribute("Status", "Party")
 		return
 	end
 	local count = (if stage.Players.A then 1 else 0) + (if stage.Players.B then 1 else 0)

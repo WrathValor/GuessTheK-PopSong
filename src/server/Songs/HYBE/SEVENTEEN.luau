@@ -96,6 +96,14 @@ return {
 			TimePosition = 1,
 			ChorusPosition = 49.3,
 		},
+		{
+			Name = "F*ck My Life",
+			Year = 2023,
+			MusicId = "rbxassetid://70773739086123",
+			PlaybackSpeed = 0.57,
+			TimePosition = 0.5,-- TODO: tune (Song Tuner)
+			ChorusPosition = 52.9,
+		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.
 	Albums = {
@@ -105,7 +113,7 @@ return {
 			Year = 2023,
 			Colour = "D9DCE8",
 			Cover = "rbxassetid://72754309749756",
-			Songs = { "Super" },
+			Songs = { "Super", "F*ck My Life" },
 			Members = { "S.COUPS", "JEONGHAN", "JOSHUA", "JUN", "HOSHI", "WONWOO", "WOOZI", "DK", "MINGYU", "THE8", "SEUNGKWAN", "VERNON", "DINO" },
 			Art = { -- assets/Photocards/SEVENTEEN/FML/<member>
 				["S.COUPS"] = "rbxassetid://100827133578735",

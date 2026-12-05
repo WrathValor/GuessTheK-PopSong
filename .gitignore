@@ -10,6 +10,7 @@
 
 # Card bot secrets (tools/cardbot/.env.example shows what goes in it)
 tools/cardbot/.env
+tools/cardbot/*cookies*.txt
 tools/cardbot/__pycache__/
 /Claude outputs
 /assets

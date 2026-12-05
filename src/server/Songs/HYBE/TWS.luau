@@ -17,8 +17,8 @@ return {
 			Year = 2024,
 			MusicId = "rbxassetid://74765781306381",
 			PlaybackSpeed = 0.53,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 0.6,-- TODO: tune (Song Tuner)
+			ChorusPosition = 34.8,
 		},
 	},
 	Albums = {

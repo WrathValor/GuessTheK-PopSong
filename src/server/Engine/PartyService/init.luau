@@ -1,6 +1,8 @@
 --| PartyService
--- Party Stages (Workspace.Map.PartyStages.PartyStage1–N): private stages, separate from duel
--- matchmaking. Whoever steps on an empty one hosts it; the setlist is everyone in join order
+-- Party Stages: private stages, separate from duel matchmaking. Any duel stage can be one: HOST
+-- A PARTY on the queue card (DuelService "HostParty") hands the model over (PartyService.Adopt)
+-- and it's a party stage until everyone's left, then it goes back (DuelService.FromParty). The
+-- old dedicated ones (Workspace.Map.PartyStages.PartyStage1–N) still work if a map has them. Whoever steps on an empty one hosts it; the setlist is everyone in join order
 -- and #1 is always the host (they leave → #2 takes over). The host picks:
 --   • Match     Normal Duel (exactly 2) or Free-for-all (3–6, everyone their own score)
 --   • Songs     every song, or a custom pool of groups (any mix of gens) minus single songs
@@ -73,6 +75,8 @@ local declined: { [string]: number } = {} -- "<host>:<asker>" → until
 local inviteDeclined: { [string]: number } = {} -- "<host>:<target>" → until (a declined invite)
 
 --| Helpers
+
+local release -- forward (Join / leave)
 
 local function key(p: Player): string
 	return tostring(p.UserId)
@@ -387,9 +391,36 @@ end
 
 local leave -- forward
 
+-- A duel stage lent as a party stage goes back once it's empty and nothing's running: its
+-- spots, prompts and the players' cosmetics go, and DuelService puts A/B back.
+release = function(party)
+	if not party.Adopted or #party.Members > 0 or party.Duel or party.Status ~= "Waiting" or PartyService.Stages[party.Name] ~= party then
+		return
+	end
+	PartyService.Stages[party.Name] = nil
+	for w in party.Watchers do
+		watching[w] = nil
+		PartyRemote:Fire(w, { Message = "WatchEnd" })
+	end
+	party.Watchers = {}
+	for i = 1, PartyConstants.MAX_SPOTS do
+		StageCosmetics.Apply(party, tostring(i), nil)
+	end
+	for _, prompt in party.Prompts do
+		prompt:Destroy()
+	end
+	party.Prompts = {}
+	party.Spots = {}
+	Sign.Release(party)
+	Layout.Clear(party.Model)
+	party.Model:SetAttribute("PartyTitle", nil)
+	party.Model:SetAttribute("Round", nil)
+	DuelService.FromParty(party.Name)
+end
+
 local function join(party, player: Player, how: string): boolean
-	if PartyService.PlayerParty[player] or DuelService.PlayerStage[player] then
-		return false
+	if PartyService.PlayerParty[player] or DuelService.PlayerStage[player] or player:GetAttribute("Rapid") then
+		return false -- (a Rapid Fire run has them)
 	end
 	if party.Status ~= "Waiting" or #party.Members >= spotCount(party) then
 		return false
@@ -488,6 +519,7 @@ function leave(player: Player, reason: string?)
 		arrange(party) -- everyone after them moves up a spot
 	end
 	broadcast(party)
+	release(party)
 end
 
 --| Walking up
@@ -969,6 +1001,7 @@ local function onEnded(party, result)
 	party.Model:SetAttribute("Round", 0)
 	arrange(party)
 	broadcast(party)
+	release(party) -- (everyone left mid-match)
 end
 
 function beginMatch(party)
@@ -1015,10 +1048,10 @@ end
 
 --| Setup
 
-local function createParty(model: Model, index: number)
+local function createParty(model: Model, index: number, title: string?)
 	local party = {
 		Name = model.Name,
-		Title = `Party Stage {model:GetAttribute("PartyId") or index}`,
+		Title = title or `Party Stage {model:GetAttribute("PartyId") or index}`,
 		Model = model,
 		Members = {} :: { Player },
 		Ready = {} :: { [Player]: boolean },
@@ -1044,14 +1077,24 @@ end
 function PartyService.Start()
 	local map = workspace:FindFirstChild("Map")
 	local folder = map and map:FindFirstChild("PartyStages")
-	if not folder then
-		return
-	end
-	for i, model in folder:GetChildren() do
+	for i, model in (if folder then folder:GetChildren() else {}) do
 		if model:IsA("Model") then
 			PartyService.Stages[model.Name] = createParty(model, i)
 		end
 	end
+	-- duel stages turned into party stages (HOST A PARTY)
+	DuelService.PartyHooks = {
+		Adopt = PartyService.Adopt,
+		Count = function(): number
+			local n = 0
+			for _, party in PartyService.Stages do
+				if party.Adopted then
+					n += 1
+				end
+			end
+			return n
+		end,
+	}
 
 	PartyRemote:Connect(function(player: Player, packet)
 		if type(packet) ~= "table" then
@@ -1115,6 +1158,24 @@ function PartyService.Start()
 		end
 		lastAction[player] = nil
 	end)
+end
+
+-- a duel stage's model (DuelService, HOST A PARTY, already parked as "Party") becomes a party
+-- stage with `player` as its host; false (and nothing kept) if they couldn't get on
+function PartyService.Adopt(model: Model, player: Player): boolean
+	if PartyService.Stages[model.Name] then
+		return false
+	end
+	local title = `Party Stage {model:GetAttribute("StageId") or ""}`
+	local party = createParty(model, 0, title)
+	party.Adopted = true
+	model:SetAttribute("PartyTitle", title) -- (the round screen's free-for-all board reads it)
+	PartyService.Stages[model.Name] = party
+	if join(party, player, "Host") then
+		return true
+	end
+	release(party)
+	return false
 end
 
 -- for Cmdr / tests

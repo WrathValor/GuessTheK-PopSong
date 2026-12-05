@@ -30,7 +30,9 @@ type Slot = "A" | "B"
 export type Stage = {
 	Name: string,
 	Model: Model,
-	State: "Waiting" | "InProgress",
+	-- "Party": a party stage for now (HOST A PARTY): PartyService has the model, this one waits
+	State: "Waiting" | "InProgress" | "Party",
+	Parked: Folder?, -- the A/B spot visuals while it's a party stage
 	Spots: { [Slot]: BasePart },
 	Prompts: { [Slot]: ProximityPrompt },
 	Players: { [Slot]: Player? },
@@ -75,6 +77,11 @@ local onResults: { [Player]: boolean } = {}
 -- players with the solo theme picker open on the queue card (QueueRemote "Picking"): they're
 -- choosing practice, so no ghost and no move to another stage while it's open (scheduleGhost)
 local picking: { [Player]: boolean } = {}
+
+-- players looking for a duel in the background (PLAY › FIND A RIVAL, QueueRemote "Search"):
+-- they keep doing anything else in the lobby until a rival or a ghost turns up (see the
+-- "Background search" section). Wait = seconds before a ghost steps in (SEARCH_GHOST_AFTER).
+local searching: { [Player]: { At: number, Wait: number } } = {}
 
 local function newSession(player: Player): string
 	local id = `{player.UserId}-{os.time()}-{math.random(1000, 9999)}`
@@ -389,6 +396,9 @@ function join(stage: Stage, slot: Slot, player: Player, how: string?)
 	if player:GetAttribute("PartyStage") then
 		return -- on a Party Stage (Engine/PartyService)
 	end
+	if player:GetAttribute("Rapid") then
+		return -- in a Rapid Fire run (Engine/RapidService)
+	end
 	if stage.Players[slot] then
 		return
 	end
@@ -413,6 +423,7 @@ function join(stage: Stage, slot: Slot, player: Player, how: string?)
 
 	stage.Players[slot] = player
 	DuelService.PlayerStage[player] = stage
+	searching[player] = nil -- (on a stage now, however they got there)
 	stage.GhostTimer = nil -- a real rival: no ghost needed
 	if stage.GhostGame then
 		setGhostRig(stage, false) -- (they stand where the ghost stood)
@@ -740,7 +751,7 @@ function requestRematch(player: Player)
 	onResults[player] = nil
 	stage.Rematch = stage.Rematch or {}
 	if not stage.Rematch[player] then
-		Analytics.Event(player, "RematchRequested", 1, if stage.Solo then "Solo" else "Duel")
+		Analytics.Event(player, "RematchRequested", 1, if stage.GhostGame then "Ghost" elseif stage.Solo then "Solo" else "Duel")
 	end
 	stage.Rematch[player] = true
 
@@ -763,8 +774,8 @@ function requestRematch(player: Player)
 		if stage.Solo or #present == 2 then
 			-- close the last run's funnel, then open a new one for the rematch
 			for _, p in present do
-				Analytics.Event(p, "RematchStarted", 1, if stage.Solo then "Solo" else "Duel")
-				if stage.Solo then
+				Analytics.Event(p, "RematchStarted", 1, if stage.GhostGame then "Ghost" elseif stage.Solo then "Solo" else "Duel")
+				if stage.Solo and not stage.GhostGame then
 					Analytics.Funnel(p, "Solo", Analytics.SoloSession(p), "PlayedAgain")
 					Analytics.SoloSession(p, true)
 				else
@@ -902,12 +913,13 @@ function tryStart(stage: Stage, soloStage: boolean?, rematch: boolean?, skipInte
 	duel.Tutorial = soloStage == true and stage.Tutorial == true
 	stage.Tutorial = nil -- a rematch after the tutorial is ordinary solo practice
 	for _, p in duel.Players do
-		if soloStage then
+		if soloStage and not ghost then
 			duel.Sessions[p] = Analytics.SoloSession(p)
 		else
+			-- (a ghost game is the queue's match: it goes on the Duel funnel, Matched like a rival)
 			duel.Sessions[p] = sessions[p] or newSession(p)
 			Analytics.Funnel(p, "Duel", duel.Sessions[p], "Matched")
-			if not rematch then
+			if not rematch and not ghost then
 				Analytics.Event(p, "MatchFound", os.clock() - (queuedAt[p] or os.clock()), stage.Name)
 			end
 		end
@@ -1006,6 +1018,113 @@ local function quickPlay(player: Player)
 	end
 end
 
+-- [[ Background search ]]
+-- PLAY › FIND A RIVAL doesn't put you on a stage any more: you're "searching" and stay free to
+-- open packs, sort your binder or browse the Market (HUD: the Search pill, with Cancel). Every
+-- GHOST_MATCH_EVERY seconds (and straight away on asking) a searcher is matched with, first,
+-- someone waiting alone on a stage (or open practice), then another searcher (the two go onto an
+-- empty stage together). Past SEARCH_GHOST_AFTER they go onto an empty stage with a ghost
+-- rival. Joining a stage any other way ends the search (join). Packets to the client:
+-- { Message = "Searching", Ghost = seconds }, "SearchFound" (just before the queue screen opens),
+-- { Message = "SearchStopped", Why = "Cancelled" | "Restart" | "Busy" }.
+
+local function canSearch(player: Player): boolean
+	return DuelService.PlayerStage[player] == nil and not player:GetAttribute("PartyStage") and not player:GetAttribute("Rapid")
+end
+
+local function stopSearch(player: Player, why: string?)
+	if searching[player] then
+		searching[player] = nil
+		QueueRemote:Fire(player, { Message = "SearchStopped", Why = why })
+	end
+end
+
+-- a stage with nobody on it, nothing running and nothing promised
+local function freeStage(): Stage?
+	for _, stage in DuelService.Stages do
+		if stage.State == "Waiting" and not stage.Solo and not stage.Duel and not stage.HandOver and stage.Players.A == nil and stage.Players.B == nil then
+			return stage
+		end
+	end
+	return nil
+end
+
+-- a searcher onto a stage; whether it took
+local function sendTo(player: Player, stage: Stage, slot: Slot, how: string): boolean
+	local entry = searching[player]
+	searching[player] = nil
+	QueueRemote:Fire(player, { Message = "SearchFound" })
+	join(stage, slot, player, how)
+	if DuelService.PlayerStage[player] == stage then
+		return true
+	end
+	searching[player] = entry -- (it didn't take: keep looking)
+	return false
+end
+
+local function trySearch(player: Player)
+	local entry = searching[player]
+	if not entry then
+		return
+	end
+	if not player.Parent then
+		searching[player] = nil
+		return
+	end
+	if not canSearch(player) then
+		-- (on a stage already says so itself; Rapid Fire or a Party Stage needs telling)
+		if DuelService.PlayerStage[player] then
+			searching[player] = nil
+		else
+			stopSearch(player, "Busy")
+		end
+		return
+	end
+	if Duels.NoNewDuels then
+		stopSearch(player, "Restart")
+		QueueRemote:Fire(player, { Message = "RestartSoon" })
+		return
+	end
+	-- someone already waiting on a stage
+	local other, slot = realRivalFor(nil :: any)
+	if other and slot then
+		sendTo(player, other, slot, "Search")
+		return
+	end
+	-- another searcher: both onto an empty stage
+	for them in searching do
+		if them ~= player and them.Parent and canSearch(them) then
+			local stage = freeStage()
+			if stage and sendTo(them, stage, "A", "Search") then
+				sendTo(player, stage, "B", "Search")
+			end
+			return
+		end
+	end
+	-- nobody came in time: a stage of their own and a ghost
+	if os.clock() - entry.At >= entry.Wait then
+		local stage = freeStage()
+		if stage and sendTo(player, stage, "A", "Search") then
+			startGhost(stage, player, "Search")
+		end
+	end
+end
+
+local function startSearch(player: Player)
+	if not canSearch(player) or searching[player] then
+		return
+	end
+	if Duels.NoNewDuels then
+		QueueRemote:Fire(player, { Message = "RestartSoon" })
+		return
+	end
+	local wait = DuelConstants.SEARCH_GHOST_AFTER
+	searching[player] = { At = os.clock(), Wait = wait }
+	Analytics.Event(player, "SearchStarted", 1)
+	QueueRemote:Fire(player, { Message = "Searching", Ghost = wait })
+	trySearch(player)
+end
+
 -- PRACTISE on Binder › Songs: put the player on a fully empty stage and start solo with one
 -- group's songs (stage.Practise, read by Duels; kept for rematches, cleared when they leave).
 local function practiseGroup(player: Player, packet)
@@ -1038,6 +1157,25 @@ local function practiseGroup(player: Player, packet)
 	QueueRemote:Fire(player, { Message = "NoStages" })
 end
 
+-- PLAY › Practice: put the player on a fully empty stage and open the solo theme picker on
+-- their queue card (QueueController.OpenSoloPicker). Already on a stage: just the picker.
+local function practiceStage(player: Player)
+	if DuelService.PlayerStage[player] then
+		QueueRemote:Fire(player, { Message = "OpenSolo" })
+		return
+	end
+	for _, stage in DuelService.Stages do
+		if stage.State == "Waiting" and not stage.Players.A and not stage.Players.B then
+			join(stage, "A", player, "Practice")
+			if DuelService.PlayerStage[player] == stage then
+				QueueRemote:Fire(player, { Message = "OpenSolo" })
+			end
+			return
+		end
+	end
+	QueueRemote:Fire(player, { Message = "NoStages" })
+end
+
 -- The first-join tutorial: put the player on a free stage and start a short practice game.
 local function startTutorial(player: Player)
 	if DuelService.PlayerStage[player] then
@@ -1059,6 +1197,87 @@ local function startTutorial(player: Player)
 		end
 	end
 	QueueRemote:Fire(player, { Message = "NoStages", Tutorial = true })
+end
+
+-- [[ Party stages ]]
+-- HOST A PARTY (QueueRemote "HostParty", the queue card): someone alone on a waiting stage turns
+-- it into a party stage. The A/B spot visuals (platforms, rings, mic stands) are parked in
+-- ServerStorage, the stage drops out of matchmaking (State "Party": every lookup here wants
+-- "Waiting") and PartyService lays out its own spots and hosts the lobby on the same model
+-- (DuelService.PartyHooks, set by PartyService: Adopt / Count). When the party empties,
+-- PartyService hands it back (DuelService.FromParty) and it's a duel stage again.
+-- At most DuelConstants.MAX_PARTY_STAGES at once.
+
+DuelService.PartyHooks = nil :: { Adopt: (Model, Player) -> boolean, Count: () -> number }?
+
+local PARKED = { "^Mic[AB]$", "^MicStand[AB]$", "^MicGrille[AB]$", "^SpotPlatform[AB]$", "^SpotPlatform[AB]_Ring$" }
+
+local function toParty(stage: Stage)
+	stage.State = "Party"
+	clearGhost(stage)
+	for _, slot in SLOTS do
+		StageCosmetics.Apply(stage, slot, nil)
+	end
+	local visual = stage.Model:FindFirstChild("Visual")
+	local folder = Instance.new("Folder")
+	folder.Name = "Parked_" .. stage.Name
+	if visual then
+		for _, part in visual:GetChildren() do
+			for _, pattern in PARKED do
+				if part.Name:match(pattern) then
+					part.Parent = folder
+					break
+				end
+			end
+		end
+	end
+	folder.Parent = ServerStorage
+	stage.Parked = folder
+	refreshPrompts(stage)
+end
+
+function DuelService.FromParty(stageName: string)
+	local stage = DuelService.Stages[stageName]
+	if not stage or stage.State ~= "Party" then
+		return
+	end
+	local visual = stage.Model:FindFirstChild("Visual")
+	if stage.Parked then
+		for _, part in stage.Parked:GetChildren() do
+			part.Parent = visual or stage.Model
+		end
+		stage.Parked:Destroy()
+		stage.Parked = nil
+	end
+	stage.State = "Waiting"
+	stage.Status = nil
+	stage.Model:SetAttribute("Status", nil)
+	refreshPrompts(stage)
+end
+
+local function hostParty(player: Player)
+	local stage = DuelService.PlayerStage[player]
+	local hooks = DuelService.PartyHooks
+	if not (stage and hooks) then
+		return
+	end
+	local a, b = stage.Players.A, stage.Players.B
+	if stage.State ~= "Waiting" or stage.Solo or stage.Duel or stage.HandOver or stage.Tutorial or (a and b) or onResults[player] or DuelService.InvitePending(player) then
+		QueueRemote:Fire(player, { Message = "HostPartyFailed", Why = "Busy" })
+		return
+	end
+	if hooks.Count() >= DuelConstants.MAX_PARTY_STAGES then
+		QueueRemote:Fire(player, { Message = "HostPartyFailed", Why = "Full" })
+		return
+	end
+	leave(player)
+	toParty(stage)
+	if not hooks.Adopt(stage.Model, player) then
+		DuelService.FromParty(stage.Name)
+		QueueRemote:Fire(player, { Message = "HostPartyFailed", Why = "Busy" })
+		return
+	end
+	Analytics.Event(player, "PartyFromDuelStage", 1, stage.Name)
 end
 
 -- [[ Public ]]
@@ -1106,6 +1325,20 @@ function DuelService.Start()
 	Players.PlayerRemoving:Connect(function(player)
 		onResults[player] = nil
 		picking[player] = nil
+		searching[player] = nil
+	end)
+	-- the background search's clock (trySearch)
+	task.spawn(function()
+		while true do
+			task.wait(DuelConstants.GHOST_MATCH_EVERY)
+			local list = {} -- (a copy: trySearch takes players out, and puts back one whose move didn't take)
+			for player in searching do
+				table.insert(list, player)
+			end
+			for _, player in list do
+				trySearch(player)
+			end
+		end
 	end)
 	-- Request is a string, or { Request = "Solo", Theme, Mix } from the solo theme picker
 	QueueRemote:Connect(function(Player: Player, Request: any)
@@ -1120,10 +1353,18 @@ function DuelService.Start()
 			trySolo(Player, packet)
 		elseif Request == "QuickPlay" then
 			quickPlay(Player)
+		elseif Request == "Search" then
+			startSearch(Player) -- PLAY › FIND A RIVAL: look for a duel in the background
+		elseif Request == "CancelSearch" then
+			stopSearch(Player, "Cancelled")
 		elseif Request == "Tutorial" then
 			startTutorial(Player)
 		elseif Request == "Practise" then
 			practiseGroup(Player, packet)
+		elseif Request == "PracticeStage" then
+			practiceStage(Player) -- PLAY › Practice
+		elseif Request == "HostParty" then
+			hostParty(Player) -- HOST A PARTY on the queue card: this stage becomes a party stage
 		elseif Request == "Picking" and packet then
 			-- the solo theme picker opened / closed (QueueController/SoloPicker)
 			picking[Player] = if packet.On == true and DuelService.PlayerStage[Player] then true else nil

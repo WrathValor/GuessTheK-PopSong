@@ -1093,15 +1093,18 @@ function Party:Initialize(interface)
 			prompt.Enabled = not (stage and stage.Name == LOCAL_PLAYER:GetAttribute("PartyStage"))
 		end
 	end
+	-- (party stages: the old dedicated ones, and duel stages turned into one by HOST A PARTY)
 	local map = workspace:FindFirstChild("Map")
-	local partyStages = map and map:FindFirstChild("PartyStages")
-	if partyStages then
-		j:Add(partyStages.DescendantAdded:Connect(hidePrompt))
-		j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("PartyStage"):Connect(function()
-			for _, d in partyStages:GetDescendants() do
-				hidePrompt(d)
-			end
-		end))
+	for _, name in { "PartyStages", "DuelStages" } do
+		local partyStages = map and map:FindFirstChild(name)
+		if partyStages then
+			j:Add(partyStages.DescendantAdded:Connect(hidePrompt))
+			j:Add(LOCAL_PLAYER:GetAttributeChangedSignal("PartyStage"):Connect(function()
+				for _, d in partyStages:GetDescendants() do
+					hidePrompt(d)
+				end
+			end))
+		end
 	end
 
 	local function on(button: GuiButton, fn: () -> ())

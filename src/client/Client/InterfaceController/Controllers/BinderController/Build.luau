@@ -7,7 +7,7 @@
 -- BinderController finds everything by name and fills lists by cloning the hidden templates.
 --
 -- One full-screen frame over the dark backdrop:
---   Header   title + totals, the Binder / Songs tabs, coins, COLLECT, close
+--   Header   title + totals, the Binder / Songs / Achievements tabs, coins, COLLECT, close
 --   (left)   the group list, shared by both tabs, with a By group / All cards (All songs) switch
 --            over it: Binder shows My pins above it, Songs shows My songs (lobby music)
 --   Binder   your pins (My pins: the cards that earn coins) over the group list on the left
@@ -19,6 +19,7 @@
 --   Songs    the Songs tab (design board "46 · Binder · Songs tab"): Group (a group's songs:
 --            % mastered, milestone bar, PRACTISE, a row per song with stars and lobby music)
 --            and AllSongs (every song, sorted)
+--   Achievements  the Achievements tab (Build.Achievements, boards 105 / 105b)
 --   Detail   one card: serials, copies and level, earnings, Sell, the member's other cards
 --            (Grade, Show on profile and Trade are shown as coming soon)
 
@@ -1142,6 +1143,81 @@ function Build.EventEarnBits(binder: Instance)
 	end
 end
 
+-- The card detail's earnings breakdown (design board "111 · Earnings breakdown"): an (i) button
+-- by "Earns when pinned" (Info, placed after the title's text by BinderController) and the card
+-- it opens under the row (Panel.EarnWhy: the base rate, a row per factor from Albums.EarnBreakdown
+-- cloned from Rows.Template, ticked when it boosts the card now and greyed when you could still
+-- add it, then the total). Catch, a clear button over the panel, closes it. Edit mode:
+--   Build.EarnWhy(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
+function Build.EarnWhy(binder: Instance)
+	local panel = binder.Detail.Window.Panel
+	local earns = panel.Info.Earns
+	for _, old in { earns:FindFirstChild("Info") or false, panel:FindFirstChild("EarnWhy") or false, panel:FindFirstChild("EarnCatch") or false } do
+		if old then
+			old:Destroy()
+		end
+	end
+	local z = earns.Title.ZIndex
+	local info = new("TextButton", { Name = "Info", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(140, 21), Size = UDim2.fromOffset(17, 17), BackgroundColor3 = C("9ED8F5"), FontFace = Font.new("rbxasset://fonts/families/Merriweather.json", Enum.FontWeight.Heavy, Enum.FontStyle.Italic), TextSize = 11, TextColor3 = INK, Text = "i", AutoButtonColor = false, ZIndex = z + 1 }, earns)
+	corner(info, 9)
+	stroke(info, 2)
+
+	-- tapping anywhere else closes it
+	local catch = new("TextButton", { Name = "EarnCatch", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4000, 4000), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 44 }, panel)
+	catch:SetAttribute("NoButtonScale", true)
+
+	-- EarnWhy (moved under the row by BinderController): Nub (points at the (i)) and Body
+	local holder = new("Frame", { Name = "EarnWhy", Position = UDim2.fromOffset(362, 290), Size = UDim2.fromOffset(370, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Visible = false, ZIndex = 45 }, panel)
+	local nub = new("Frame", { Name = "Nub", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(140, -9), Size = UDim2.fromOffset(18, 18), Rotation = 45, BackgroundColor3 = CREAM, BorderSizePixel = 0, ZIndex = 45 }, holder)
+	stroke(nub, 4)
+	local card = new("Frame", { Name = "Body", Size = UDim2.fromOffset(370, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundColor3 = CREAM, Active = true, ZIndex = 46 }, holder)
+	corner(card, 18)
+	stroke(card, 4)
+	pad(card, 16, 16, 10, 10)
+	list(card, false, 4)
+	local head = new("Frame", { Name = "Head", LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1 }, card)
+	text(head, "Title", { Size = UDim2.fromOffset(200, 22), FontFace = HEAD, TextSize = 16, Text = "What it earns" })
+	text(head, "Sub", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 3), Size = UDim2.fromOffset(160, 18), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "coins an hour, pinned", TextXAlignment = Enum.TextXAlignment.Right })
+	local base = new("Frame", { Name = "Base", LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = C("F3EEE3") }, card)
+	corner(base, 10)
+	text(base, "Label", { Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -100, 1, 0), TextSize = 14, Text = "Lucky Draw base" })
+	local bv = new("Frame", { Name = "Value", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, base)
+	list(bv, true, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center })
+	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, Image = COIN, ScaleType = Enum.ScaleType.Fit }, bv)
+	text(bv, "Amount", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), FontFace = HEAD, TextSize = 15, Text = "50" })
+
+	local rows = new("Frame", { Name = "Rows", LayoutOrder = 3, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, card)
+	list(rows, false, 0)
+	local row = new("Frame", { Name = "Template", Size = UDim2.new(1, 0, 0, 33), BackgroundTransparency = 1, Visible = false }, rows)
+	new("Frame", { Name = "Divider", Position = UDim2.new(0, 0, 1, -2), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = C("EDE6D8"), BorderSizePixel = 0 }, row)
+	local tick = new("Frame", { Name = "Tick", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 0, 0.5, 0), Size = UDim2.fromOffset(18, 18), BackgroundColor3 = MINT }, row)
+	corner(tick, 9)
+	stroke(tick, 2.5)
+	local dot = new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(6, 6), BackgroundColor3 = INK }, tick)
+	corner(dot, 3)
+	text(row, "Label", { Position = UDim2.fromOffset(28, 1), Size = UDim2.new(1, -100, 0, 17), TextSize = 14, Text = "Album complete", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(row, "Sub", { Position = UDim2.fromOffset(28, 17), Size = UDim2.new(1, -100, 0, 13), FontFace = BODY_BOLD, TextSize = 11.5, TextColor3 = MUTED, Text = "Every Arirang member owned", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(row, "Mult", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(70, 31), FontFace = HEAD, TextSize = 14, TextColor3 = C("2F9E5B"), Text = "×1.1", TextXAlignment = Enum.TextXAlignment.Right })
+
+	local total = new("Frame", { Name = "Total", LayoutOrder = 4, Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1 }, card)
+	text(total, "Label", { Size = UDim2.fromOffset(120, 30), FontFace = HEAD, TextSize = 16, Text = "Total" })
+	local tv = new("Frame", { Name = "Value", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, total)
+	list(tv, true, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center })
+	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, Image = COIN, ScaleType = Enum.ScaleType.Fit }, tv)
+	text(tv, "Amount", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), FontFace = HEAD, TextSize = 17, Text = "195 an hour" })
+	text(card, "Foot", { LayoutOrder = 5, Size = UDim2.new(1, 0, 0, 14), FontFace = BODY_BOLD, TextSize = 11.5, TextColor3 = MUTED, Text = "Greyed ones are what you could still add", TextXAlignment = Enum.TextXAlignment.Center })
+	for _, d in card:GetDescendants() do
+		if d:IsA("GuiObject") then
+			d.ZIndex = 47
+		end
+	end
+	for _, d in rows.Template:GetDescendants() do
+		if d:IsA("GuiObject") and d.Name == "Dot" then
+			d.ZIndex = 48
+		end
+	end
+end
+
 -- The pin on pinned cards in All cards (the grid's Template: Pin, top right of the card, like
 -- the group pages and My Pins). Edit mode:
 --   Build.AllPin(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
@@ -1222,6 +1298,183 @@ function Build.MemberHead(binder: Instance)
 	page.Parent = cols
 end
 
+-- [[ Achievements tab (design boards "105 · Binder · Achievements", "105b · Groups") ]]
+-- Binder.Achievements (hidden; BinderController/Achievements fills it), beside the header's new
+-- Achievements tab (Tabs.Achievements, with a red Dot when something's ready to claim):
+--   Side     the Milestones / Groups switch (Mode), then either
+--              Cats    Ready (yellow, Count chip), All and each category (Name, Count), and Points
+--              Groups  Search + List (a Template row per group: Icon (+ Initial), Label, Count, Bar)
+--   Page     Head (Groups: the group's Icon, Title, Sub and the All / Albums / Members filters),
+--            then List: a scroll of Label rows ("READY TO CLAIM") and Pair rows of two Cards
+--   a Card   Shadow + Face: Tile (pastel, Icon), Title, Pips (Pip1–5), Text, Bar (Fill), Count,
+--            Reward (coin Icon + Amount), Points, Claim (+ Pays under it) and the CLAIMED Stamp
+-- Run in Edit (again = replaced), then save:
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("BinderController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Achievements(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder); c:Destroy()
+local LILAC = C("B9A6FF")
+local BLUE = C("9ED8F5")
+local CARD_W, CARD_H = 441, 96
+
+local function achCard(parent: Instance, name: string, x: number): Frame
+	local root = new("Frame", { Name = name, Position = UDim2.fromOffset(x, 0), Size = UDim2.fromOffset(CARD_W, CARD_H), BackgroundTransparency = 1 }, parent)
+	local shadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(4, 4), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK }, root)
+	corner(shadow, 16)
+	local face = new("Frame", { Name = "Face", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM }, root)
+	corner(face, 16)
+	stroke(face, 3)
+	local tile = new("Frame", { Name = "Tile", Position = UDim2.fromOffset(14, 20), Size = UDim2.fromOffset(56, 56), BackgroundColor3 = BLUE }, face)
+	corner(tile, 14)
+	stroke(tile, 3)
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(42, 42), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit }, tile)
+	text(face, "Title", { Position = UDim2.fromOffset(84, 13), Size = UDim2.fromOffset(200, 20), FontFace = HEAD, TextSize = 15, Text = "Pack Opener III", TextTruncate = Enum.TextTruncate.AtEnd })
+	local pips = new("Frame", { Name = "Pips", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(342, 17), Size = UDim2.fromOffset(0, 12), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, face)
+	list(pips, true, 4)
+	for i = 1, 5 do
+		local pip = new("Frame", { Name = "Pip" .. i, LayoutOrder = i, Size = UDim2.fromOffset(11, 11), BackgroundColor3 = INK }, pips)
+		corner(pip, 6)
+		stroke(pip, 2.5, INK, 1)
+	end
+	text(face, "Text", { Position = UDim2.fromOffset(84, 35), Size = UDim2.fromOffset(258, 16), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, Text = "Open 1,000 packs · tier 3 of 5", TextTruncate = Enum.TextTruncate.AtEnd })
+	local b = bar(face, 84, 62, 196, 11, INK, 0.88, LILAC, true)
+	b.Fill.Size = UDim2.fromScale(0.6, 1)
+	text(face, "Count", { Position = UDim2.fromOffset(286, 58), Size = UDim2.fromOffset(60, 18), TextSize = 12, Text = "612 / 1,000", TextXAlignment = Enum.TextXAlignment.Left })
+	-- the reward (open), or CLAIM (ready), or the CLAIMED stamp (done)
+	local reward = new("Frame", { Name = "Reward", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(427, 24), Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, face)
+	list(reward, true, 5)
+	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(18, 18), BackgroundTransparency = 1, Image = COIN, ScaleType = Enum.ScaleType.Fit }, reward)
+	text(reward, "Amount", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), TextSize = 16, Text = "800" })
+	text(face, "Points", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(427, 48), Size = UDim2.fromOffset(80, 16), TextSize = 12.5, TextColor3 = C("7A5BE0"), Text = "+20 pts", TextXAlignment = Enum.TextXAlignment.Right })
+	local claim = new("TextButton", { Name = "Claim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(388, 38), Size = UDim2.fromOffset(84, 36), BackgroundColor3 = MINT, FontFace = HEAD, TextSize = 14, TextColor3 = INK, Text = "CLAIM", AutoButtonColor = false, Visible = false, ZIndex = 2 }, face)
+	corner(claim, 11)
+	stroke(claim, 3)
+	text(face, "Pays", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(388, 62), Size = UDim2.fromOffset(100, 16), TextSize = 11.5, Text = "800 · +20 pts", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+	local stamp = text(face, "Stamp", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(384, 40), Size = UDim2.fromOffset(92, 26), FontFace = HEAD, TextSize = 12, Text = "CLAIMED", Rotation = -6, TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+	corner(stamp, 8)
+	stroke(stamp, 3)
+	return root
+end
+
+function Build.Achievements(root: Instance): Frame
+	local old = root:FindFirstChild("Achievements")
+	if old then
+		old:Destroy()
+	end
+	-- the tab
+	local tabs = root.Tabs
+	local oldTab = tabs:FindFirstChild("Achievements")
+	if oldTab then
+		oldTab:Destroy()
+	end
+	local tab = new("TextButton", { Name = "Achievements", LayoutOrder = 3, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), BackgroundColor3 = CREAM, BackgroundTransparency = 1, FontFace = BODY, TextSize = 16, TextColor3 = CREAM, Text = "Achievements", AutoButtonColor = false }, tabs)
+	corner(tab, 9)
+	pad(tab, 20)
+	local dot = new("Frame", { Name = "Dot", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, 18, 0, 2), Size = UDim2.fromOffset(14, 14), BackgroundColor3 = RED, Visible = false, ZIndex = 3 }, tab)
+	corner(dot, 7)
+	stroke(dot, 2.5)
+
+	local holder = new("Frame", { Name = "Achievements", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+
+	-- [[ the left column ]]
+	local side = new("Frame", { Name = "Side", Position = UDim2.fromOffset(40, 124), Size = UDim2.fromOffset(270, 570), BackgroundTransparency = 1 }, holder)
+	local mode = new("Frame", { Name = "Mode", Size = UDim2.fromOffset(270, 34), BackgroundColor3 = CREAM, BackgroundTransparency = 0.94 }, side)
+	corner(mode, 11)
+	stroke(mode, 2, CREAM, 0.82)
+	pad(mode, 3, 3, 3, 3)
+	list(mode, true, 4)
+	for i, spec in { { "Milestones", "Milestones" }, { "Groups", "Groups" } } do
+		local b = new("TextButton", { Name = spec[1], LayoutOrder = i, Size = UDim2.new(0.5, -2, 1, 0), BackgroundColor3 = YELLOW, BackgroundTransparency = if i == 1 then 0 else 1, FontFace = BODY, TextSize = 14, TextColor3 = if i == 1 then INK else CREAM, Text = spec[2], AutoButtonColor = false }, mode)
+		corner(b, 8)
+		stroke(b, 2, INK, if i == 1 then 0 else 1)
+	end
+
+	-- Milestones: the categories
+	local cats = new("Frame", { Name = "Cats", Position = UDim2.fromOffset(0, 48), Size = UDim2.fromOffset(276, 522), BackgroundTransparency = 1 }, side)
+	list(cats, false, 8)
+	for i, name in { "Ready", "All", "Packs", "Cards", "Duels", "Songs", "Binder", "Market" } do
+		local ready = name == "Ready"
+		local b = new("TextButton", { Name = name, LayoutOrder = i, Size = UDim2.fromOffset(270, 38), BackgroundColor3 = if ready then YELLOW else CREAM, BackgroundTransparency = if ready then 0 else 0.95, Text = "", AutoButtonColor = false }, cats)
+		corner(b, 12)
+		stroke(b, if ready then 3 else 2, if ready then INK else CREAM, if ready then 0 else 0.9)
+		text(b, "Name", { Position = UDim2.fromOffset(14, 0), Size = UDim2.fromOffset(170, 38), TextSize = 15, TextColor3 = if ready then INK else CREAM, Text = if ready then "Ready to claim" else name })
+		if ready then
+			local count = text(b, "Count", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -12, 0.5, 0), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), BackgroundTransparency = 0, BackgroundColor3 = RED, TextColor3 = WHITE, TextSize = 13, Text = "2", TextXAlignment = Enum.TextXAlignment.Center })
+			corner(count, 9)
+			stroke(count, 2.5)
+			pad(count, 8)
+		else
+			text(b, "Count", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -14, 0, 0), Size = UDim2.fromOffset(90, 38), TextSize = 13, TextColor3 = CREAM, TextTransparency = 0.4, Text = "9 / 25", TextXAlignment = Enum.TextXAlignment.Right })
+		end
+	end
+	local pts = new("Frame", { Name = "Points", LayoutOrder = 20, Size = UDim2.fromOffset(270, 58), BackgroundTransparency = 1 }, cats)
+	corner(pts, 12)
+	stroke(pts, 2, CREAM, 0.7)
+	text(pts, "Amount", { Position = UDim2.fromOffset(14, 6), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), FontFace = HEAD, TextSize = 22, TextColor3 = LILAC, Text = "1,240" })
+	text(pts, "Line", { Position = UDim2.fromOffset(14, 34), Size = UDim2.fromOffset(246, 16), FontFace = BODY_BOLD, TextSize = 12.5, TextColor3 = CREAM, TextTransparency = 0.35, Text = "achievement points" })
+
+	-- Groups: search + a row per group
+	local groupsSide = new("Frame", { Name = "Groups", Position = UDim2.fromOffset(0, 48), Size = UDim2.fromOffset(276, 522), BackgroundTransparency = 1, Visible = false }, side)
+	local search = new("Frame", { Name = "Search", Size = UDim2.fromOffset(270, 38), BackgroundColor3 = CREAM, BackgroundTransparency = 0.92 }, groupsSide)
+	corner(search, 11)
+	stroke(search, 2, CREAM, 0.8)
+	local glass = new("Frame", { Name = "Glass", Position = UDim2.fromOffset(12, 11), Size = UDim2.fromOffset(11, 11), BackgroundTransparency = 1 }, search)
+	corner(glass, 6)
+	stroke(glass, 2, CREAM, 0.25)
+	new("Frame", { Name = "Handle", Position = UDim2.fromOffset(9, 11), Size = UDim2.fromOffset(6, 2), Rotation = 45, BackgroundColor3 = CREAM, BackgroundTransparency = 0.25, BorderSizePixel = 0 }, glass)
+	new("TextBox", { Name = "Box", Position = UDim2.fromOffset(32, 0), Size = UDim2.new(1, -40, 1, 0), BackgroundTransparency = 1, ClearTextOnFocus = false, FontFace = BODY_BOLD, TextSize = 15, TextColor3 = CREAM, PlaceholderText = "Find a group", PlaceholderColor3 = C("BDB6CF"), Text = "", TextXAlignment = Enum.TextXAlignment.Left }, search)
+	local scroll = new("ScrollingFrame", { Name = "List", Position = UDim2.fromOffset(0, 46), Size = UDim2.fromOffset(276, 476), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = CREAM, ScrollBarImageTransparency = 0.6, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, groupsSide)
+	list(scroll, false, 7)
+	pad(scroll, 0, 10, 2, 8)
+	local row = new("Frame", { Name = "Template", Size = UDim2.fromOffset(258, 52), BackgroundTransparency = 1, Visible = false }, scroll)
+	local rowShadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(4, 4), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, Visible = false }, row)
+	corner(rowShadow, 12)
+	local rb = new("TextButton", { Name = "Button", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, BackgroundTransparency = 0.95, Text = "", AutoButtonColor = false }, row)
+	corner(rb, 12)
+	stroke(rb, 2, CREAM, 0.9)
+	local icon = new("ImageLabel", { Name = "Icon", Position = UDim2.fromOffset(10, 9), Size = UDim2.fromOffset(34, 34), BackgroundColor3 = PINK, ScaleType = Enum.ScaleType.Crop, Image = "" }, rb)
+	corner(icon, 8)
+	stroke(icon, 2)
+	text(icon, "Initial", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 16, Text = "A", TextXAlignment = Enum.TextXAlignment.Center })
+	text(rb, "Label", { Position = UDim2.fromOffset(54, 7), Size = UDim2.fromOffset(130, 20), TextSize = 15, TextColor3 = CREAM, Text = "aespa", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(rb, "Count", { Position = UDim2.fromOffset(160, 7), Size = UDim2.fromOffset(86, 20), TextSize = 13, TextColor3 = CREAM, TextTransparency = 0.25, Text = "12 / 40", TextXAlignment = Enum.TextXAlignment.Right })
+	bar(rb, 54, 32, 190, 5, CREAM, 0.88, MINT)
+
+	-- [[ the page ]]
+	local pageF = new("Frame", { Name = "Page", Position = UDim2.fromOffset(340, 124), Size = UDim2.fromOffset(900, 576), BackgroundTransparency = 1 }, holder)
+	-- Groups: the group's head
+	local head = new("Frame", { Name = "Head", Size = UDim2.fromOffset(900, 62), BackgroundTransparency = 1, Visible = false }, pageF)
+	local gIcon = new("ImageLabel", { Name = "Icon", Position = UDim2.fromOffset(0, 2), Size = UDim2.fromOffset(56, 56), BackgroundColor3 = PINK, ScaleType = Enum.ScaleType.Crop, Image = "" }, head)
+	corner(gIcon, 12)
+	stroke(gIcon, 3)
+	text(gIcon, "Initial", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 22, Text = "A", TextXAlignment = Enum.TextXAlignment.Center })
+	text(head, "Title", { Position = UDim2.fromOffset(72, 4), Size = UDim2.fromOffset(400, 30), FontFace = HEAD, TextSize = 24, TextColor3 = CREAM, Text = "aespa" })
+	text(head, "Sub", { Position = UDim2.fromOffset(72, 34), Size = UDim2.fromOffset(460, 18), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = CREAM, TextTransparency = 0.35, Text = "12 of 40 achievements · 4 albums · 4 members" })
+	local filters = new("Frame", { Name = "Filters", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromOffset(900, 30), Size = UDim2.fromOffset(0, 30), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, head)
+	list(filters, true, 6, { HorizontalAlignment = Enum.HorizontalAlignment.Right })
+	for i, spec in { { "All", "All" }, { "Album", "Albums" }, { "Member", "Members" } } do
+		local b = new("TextButton", { Name = spec[1], LayoutOrder = i, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 28), BackgroundColor3 = CREAM, BackgroundTransparency = if i == 1 then 0 else 1, FontFace = BODY, TextSize = 13.5, TextColor3 = if i == 1 then INK else CREAM, Text = spec[2], AutoButtonColor = false }, filters)
+		corner(b, 9)
+		stroke(b, 2, if i == 1 then INK else CREAM, if i == 1 then 0 else 0.75)
+		pad(b, 12)
+	end
+
+	local listF = new("ScrollingFrame", { Name = "List", Size = UDim2.fromOffset(910, 576), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = CREAM, ScrollBarImageTransparency = 0.6, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollingDirection = Enum.ScrollingDirection.Y }, pageF)
+	list(listF, false, 14)
+	pad(listF, 0, 10, 2, 12)
+	-- a section label
+	local label = new("Frame", { Name = "Label", Size = UDim2.fromOffset(900, 20), BackgroundTransparency = 1, Visible = false }, listF)
+	list(label, true, 10, { VerticalAlignment = Enum.VerticalAlignment.Bottom })
+	text(label, "Title", { LayoutOrder = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), FontFace = HEAD, TextSize = 14, TextColor3 = CREAM, Text = "READY TO CLAIM" })
+	text(label, "Note", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 18), FontFace = BODY_BOLD, TextSize = 12.5, TextColor3 = CREAM, TextTransparency = 0.45, Text = "tap to collect" })
+	-- a row of two cards
+	local pair = new("Frame", { Name = "Pair", Size = UDim2.fromOffset(CARD_W * 2 + 18 + 6, CARD_H + 6), BackgroundTransparency = 1, Visible = false }, listF)
+	achCard(pair, "Card1", 0)
+	achCard(pair, "Card2", CARD_W + 18)
+	-- the line under the list (Groups: albums give points only)
+	text(listF, "Foot", { LayoutOrder = 99999, Size = UDim2.fromOffset(900, 18), FontFace = BODY_BOLD, TextSize = 12.5, TextColor3 = CREAM, TextTransparency = 0.45, Text = "Albums already pay their set bonus when you finish them, so here they give points only.", Visible = false })
+	text(listF, "Empty", { LayoutOrder = 99998, Size = UDim2.fromOffset(900, 60), FontFace = BODY_BOLD, TextSize = 15, TextColor3 = CREAM, TextTransparency = 0.35, Text = "Nothing to claim right now: open packs and play duels to unlock more!", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
+	return holder
+end
+
 function Build.Build(frames: Instance): Frame
 	local old = frames:FindFirstChild("Binder")
 	if old then
@@ -1244,6 +1497,7 @@ function Build.Build(frames: Instance): Frame
 	Build.AllPin(root)
 	Build.OneOfOneChip(root)
 	Build.MemberHead(root)
+	Build.Achievements(root)
 	return root
 end
 

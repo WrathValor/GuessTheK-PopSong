@@ -259,3 +259,45 @@ describe("ghost rival coins", function()
 		end
 	end)
 end)
+
+describe("Rapid Fire", function()
+	local RAPID = DuelConstants.RAPID
+
+	it("pays more as the streak grows, never nothing for a right answer", function()
+		local last = 0
+		for streak = 1, 40 do
+			local rate = Scoring.RapidRate(streak)
+			expect(rate >= 1).toBe(true)
+			expect(rate >= last).toBe(true)
+			last = rate
+		end
+		-- the first streak in each row pays that row's coins
+		for _, row in RAPID.COINS do
+			expect(Scoring.RapidRate(row[1])).toBe(row[2])
+		end
+	end)
+
+	it("puts more time on the clock for faster right answers, takes WRONG off for wrong ones", function()
+		expect(Scoring.RapidTime(false, 0.5)).toBe(-RAPID.WRONG)
+		expect(Scoring.RapidTime(false, 30)).toBe(-RAPID.WRONG)
+		local last = math.huge
+		for _, seconds in { 0.2, 1, 1.5, 2.5, 4, 6, 20 } do
+			local t = Scoring.RapidTime(true, seconds)
+			expect(t >= RAPID.SLOW).toBe(true)
+			expect(t <= last).toBe(true)
+			last = t
+		end
+		expect(Scoring.RapidTime(true, 60)).toBe(RAPID.SLOW)
+	end)
+
+	it("pays in full up to the daily cap, OVER_SCALE past it", function()
+		local paid, capped = Scoring.RapidPay(100, 0)
+		expect(paid).toBe(100)
+		expect(capped).toBe(false)
+		paid, capped = Scoring.RapidPay(100, RAPID.DAILY_FULL - 40)
+		expect(paid).toBe(40 + math.floor(60 * RAPID.OVER_SCALE + 0.5))
+		expect(capped).toBe(true)
+		paid = Scoring.RapidPay(100, RAPID.DAILY_FULL + 500)
+		expect(paid).toBe(math.floor(100 * RAPID.OVER_SCALE + 0.5))
+	end)
+end)

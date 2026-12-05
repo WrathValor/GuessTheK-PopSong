@@ -2,8 +2,10 @@
 -- The daily login pop-up (Interface.Frames.DailyLogin, built in Studio by ./Build from the
 -- "Daily login 1–3" boards): the week of the ladder you're on, days 1–6 in a grid and day 7
 -- as the big card, the streak at the top and CLAIM DAY n (then the countdown to the next one
--- and tomorrow's prize). The ladder is two weeks (Constants/RewardsCatalog.DAILY) that take
--- turns without the screen ever naming them; Engine/RewardsService pays the claim.
+-- and tomorrow's prize). The ladder is two weeks (Constants/RewardsCatalog.DAILY: packs, a Luck
+-- potion, Day 7 a Photobook Pack, Day 14 a Limited Edition): the cards count Days 1–14 and the
+-- WEEK 1 / WEEK 2 switch beside the streak shows the other week (design boards 106 / 106b).
+-- Engine/RewardsService pays the claim.
 --   • On join it pops up once a session, FIRST: after the loading screen and the tutorial,
 --     once the lobby is free, if today's reward is waiting (What's New waits longer).
 --   • The Rewards screen still has its own daily strip and claim; both read the same data.
@@ -17,6 +19,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local ExperienceNotificationService = game:GetService("ExperienceNotificationService")
+local MarketplaceService = game:GetService("MarketplaceService")
 
 -- --------------------------------- Imports -------------------------------- --
 local Janitor = require(ReplicatedStorage.Packages.janitor)
@@ -32,6 +35,7 @@ local Juice = require(ReplicatedStorage.Modules.UI.Animations.Juice)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local AnalyticsClient = require(ReplicatedStorage.Modules.AnalyticsClient)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
+local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 
 local Build = require(script.Build)
 
@@ -106,8 +110,36 @@ end
 local DailyLogin = {}
 DailyLogin.__index = DailyLogin
 
+-- what a daily double costs this player: Roblox's price for them (regional pricing can make it
+-- less than the product's default, Catalog.DAILY_DOUBLE Robux), looked up once in the background;
+-- the default until then
+function DailyLogin:_price(offer): number
+	self._prices = self._prices or {}
+	local known = self._prices[offer.ProductId]
+	if known then
+		return known
+	end
+	if known == nil then
+		self._prices[offer.ProductId] = false -- (asking)
+		task.spawn(function()
+			local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, offer.ProductId, Enum.InfoType.Product)
+			local price = ok and info and tonumber(info.PriceInRobux)
+			self._prices[offer.ProductId] = price or offer.Robux
+			if price and price ~= offer.Robux and self.State ~= "Inactive" and not self._animating then
+				self:_paint()
+			end
+		end)
+	end
+	return offer.Robux
+end
+
 function DailyLogin.Icons(reward): { string }
 	local out = {}
+	-- a premium pack (Day 7 / 14): its own art
+	if reward and reward.Premium then
+		local look = ShopCatalog.ContentLook({ Kind = "Premium", Id = reward.Premium, Amount = 1 })
+		table.insert(out, look and look.Image or "")
+	end
 	for _, r in Catalog.RewardList(reward) do
 		if r.Kind == "Coins" then
 			table.insert(out, pileFor(r.Amount))
@@ -167,6 +199,27 @@ function DailyLogin:_paintDay(day: number, reward, status: string)
 	for _, icon in { art.Icon1, art.Icon2 } do
 		icon.ImageTransparency = if status == "Done" then 0.55 else 0
 	end
+	-- a premium pack (Day 7 / 14): the Packs page's own pack art (Build.PackArt) in place of the icon
+	local packArt = nil
+	for key, name in Build.PACK_ART do
+		local p = art:FindFirstChild(name)
+		if p then
+			local on = reward.Premium == key
+			p.Visible = on
+			if on then
+				packArt = p
+				if p:IsA("CanvasGroup") then
+					p.GroupTransparency = if status == "Done" then 0.55 else 0
+				end
+			end
+		end
+	end
+	if packArt then
+		art.Icon1.Visible = false
+		art.Icon2.Visible = false
+	else
+		art.Icon1.Visible = true
+	end
 	local big, sub = Catalog.DailyLabel(reward)
 	face.Big.Text = big
 	face.Sub.Text = sub
@@ -199,15 +252,38 @@ function DailyLogin:_paint()
 	local f = self._frame
 	local canClaim, streakAfter, index = state()
 	local first, today = Catalog.DailyWeek(index)
+	-- the week on show (WEEK 1 / WEEK 2): the one you're on, unless you've switched to look
+	local weekOn = (first - 1) // DAYS + 1
+	local shown = self._viewWeek or weekOn
+	local shownFirst = (shown - 1) * DAYS + 1
 	for day = 1, DAYS do
-		local status = if day < today or (day == today and not canClaim) then "Done" elseif day == today then "Today" else "Next"
-		self:_paintDay(day, Catalog.DAILY[first + day - 1], status)
+		local status
+		if shown == weekOn then
+			status = if day < today or (day == today and not canClaim) then "Done" elseif day == today then "Today" else "Next"
+		else
+			status = if shown < weekOn then "Done" else "Next" -- (the other week: all claimed, or all to come)
+		end
+		self:_paintDay(day, Catalog.DAILY[shownFirst + day - 1], status)
+		-- the ladder's own day number: 1–7, then 8–14
+		local holder = self._frame.Days["Day" .. day]
+		holder.Face.DayLabel.Text = `DAY {shownFirst + day - 1}`
+	end
+	local weeks = self._frame:FindFirstChild("Weeks")
+	if weeks then
+		for i = 1, 2 do
+			local b = weeks:FindFirstChild("Week" .. i)
+			if b then
+				local on = i == shown
+				b.BackgroundTransparency = if on then 0 else 1
+				b.TextColor3 = if on then Color3.fromHex("FBF7F0") else Color3.fromHex("1E1B2E")
+			end
+		end
 	end
 	-- the streak as it stands (today's claim not counted until it's made)
 	local streak = if canClaim then streakAfter - 1 else streakAfter
 	f.Streak.Row.Days.Text = if streak > 0 then `{streak} DAY STREAK` else "START YOUR STREAK"
 	self:_fitStreak()
-	f.Claim.Text = `CLAIM DAY {today}`
+	f.Claim.Text = `CLAIM DAY {index}`
 	f.Claim.Visible = canClaim
 	f.ClaimShadow.Visible = canClaim
 	-- (the claim animation fades these; a later day shows them again)
@@ -223,6 +299,17 @@ function DailyLogin:_paint()
 		f.Next.Tomorrow.Prize.Text = `{big} {sub}`
 		self:_tick()
 	end
+	-- DOUBLE IT: today's reward again for Robux, once (Catalog.DAILY_DOUBLE), in Tomorrow's place
+	local double = f.Next:FindFirstChild("Double")
+	if double then
+		local offer = Catalog.DailyDoubleFor(Catalog.DAILY[index])
+		local claimedDay = Catalog.Day(get(PlayerData.Rewards.LastDailyClaim, 0))
+		local show = not canClaim and offer.ProductId > 0 and get(PlayerData.Rewards.DailyDoubleDay, 0) ~= claimedDay
+		double.Visible = show
+		double.Text = `DOUBLE IT · R${self:_price(offer)}`
+		double:SetAttribute("ProductId", offer.ProductId)
+		f.Next.Tomorrow.Visible = not show
+	end
 end
 
 -- the streak chip (and its shadow) fit their words: flame + gap + text + padding. TextBounds
@@ -236,6 +323,18 @@ function DailyLogin:_fitStreak()
 	local w = math.ceil(label.TextBounds.X / scale) + 18 + 6 + 30
 	f.Streak.Size = UDim2.fromOffset(w, 32)
 	f.StreakShadow.Size = UDim2.fromOffset(w + 6, 38) -- under the 3 px stroke
+	-- the streak chip and the WEEK 1 / WEEK 2 switch, centred as a pair
+	local weeks = f:FindFirstChild("Weeks")
+	if weeks then
+		local gap = 12
+		local left = 640 - (w + gap + weeks.Size.X.Offset) / 2
+		-- (x only: the streak chip's y bobs while its tick-up animation plays, so the row's
+		-- height comes from the build, Build.PANEL.Y + Build.STREAK_Y)
+		local y = Build.PANEL.Y + Build.STREAK_Y
+		f.Streak.Position = UDim2.fromOffset(left + w / 2, f.Streak.Position.Y.Offset)
+		f.StreakShadow.Position = UDim2.fromOffset(left + w / 2 + 3, f.StreakShadow.Position.Y.Offset)
+		weeks.Position = UDim2.fromOffset(left + w + gap, y)
+	end
 end
 
 function DailyLogin:_tick()
@@ -301,6 +400,12 @@ function DailyLogin:_claimed(packet)
 		end
 		for _, icon in { face.Art.Icon1, face.Art.Icon2 } do
 			TweenService:Create(icon, SETTLE, { ImageTransparency = 0.55 }):Play()
+		end
+		for _, name in Build.PACK_ART do
+			local p = face.Art:FindFirstChild(name)
+			if p and p.Visible and p:IsA("CanvasGroup") then
+				TweenService:Create(p, SETTLE, { GroupTransparency = 0.55 }):Play()
+			end
 		end
 		-- TODAY slips off as the stamp lands
 		local today = holder.Today
@@ -431,8 +536,57 @@ function DailyLogin:Initialize(interface)
 		self._interface:Close(self.Name)
 	end))
 	j:Add(f.Claim.Activated:Connect(function()
+		self._viewWeek = nil -- (claiming shows the week you're on)
 		self:_claim()
 	end))
+	-- DOUBLE IT (Modules/PlayerData's DailyDouble product pays it; Rewards.DailyDoubleDay repaints)
+	local double = f.Next:FindFirstChild("Double")
+	if double then
+		ButtonScale.Apply(double)
+		j:Add(double.Activated:Connect(function()
+			local id = double:GetAttribute("ProductId")
+			if type(id) == "number" and id > 0 then
+				Sounds.Play("Click")
+				AnalyticsClient.Event("DailyDoubleOpened", 1)
+				MarketplaceService:PromptProductPurchase(LOCAL_PLAYER, id)
+			end
+		end))
+		j:Add(PlayerData.Rewards.DailyDoubleDay.Observe(function(day)
+			if (day or 0) > 0 and day == Catalog.Day(get(PlayerData.Rewards.LastDailyClaim, 0)) and self._doubleSeen ~= day then
+				if self._doubleSeen ~= nil then
+					Sounds.Play("Coins")
+					local big, sub = Catalog.DailyLabel(Catalog.DAILY[Catalog.LastClaimedIndex(get(PlayerData.Rewards.DailyStreak, 0))])
+					Notify.Toast(`Doubled! Another {big} {sub}`, { Kind = "Notify" })
+				end
+			end
+			self._doubleSeen = day or 0
+			if self.State ~= "Inactive" and not self._animating then
+				self:_paint()
+			end
+		end))
+	end
+	-- WEEK 1 / WEEK 2: look at the other week of the ladder (just a look: CLAIM is still today's)
+	local weeks = f:FindFirstChild("Weeks")
+	if weeks then
+		for i = 1, 2 do
+			local b = weeks:FindFirstChild("Week" .. i)
+			if b then
+				j:Add(b.Activated:Connect(function()
+					if self._animating then
+						return
+					end
+					local _, _, index = state()
+					local weekOn = (index - 1) // DAYS + 1
+					local want = if i == weekOn then nil else i
+					if want ~= self._viewWeek then
+						Sounds.Play("Click")
+						self._viewWeek = want
+						self:_paint()
+					end
+				end))
+			end
+		end
+	end
 
 	j:Add(RewardsRemote:Connect(function(packet)
 		if type(packet) ~= "table" or packet.Message ~= "Result" or packet.Action ~= "ClaimDaily" then
@@ -465,6 +619,7 @@ end
 
 function DailyLogin:Activate()
 	self._shownThisSession = true -- opened by hand counts too
+	self._viewWeek = nil -- (opens on the week you're on)
 	self._frame.Visible = true
 	self:_paint()
 	if self.State == "Active" or self.State == "Activating" then

@@ -12,7 +12,8 @@
 --   Pins     only pinned cards earn binder coins (Inventory.Pins, Albums.PinSlots of them; design
 --            boards "32 · Binder · pin 3 cards to earn", "33 · Card detail · PIN"). My pins sits
 --            over the group list; pinned cards wear a yellow pin. Each album shows its one-time
---            set bonus (own every member).
+--            set bonus (own every member). Under the pins, the Auto-pin switch (Settings.AutoPin,
+--            the same one as in Settings: your best cards pin themselves; Engine/BinderService).
 --   Detail   tap a card (design board "29 · Card detail"): your serials, copies to the next
 --            level, what it earns when pinned, Sell, PIN / UNPIN (with every slot used, PIN
 --            opens the swap sheet: pick a pin to swap out), and the member's other rarities to
@@ -32,6 +33,7 @@
 --   opts.Album = album id the album on that page
 --   opts.Tab = "All"      start on All cards
 --   opts.Tab = "Songs"    start on the Songs tab (opts.Group: that group's songs)
+--   opts.Tab = "Achievements"  start on the Achievements tab (./Achievements, boards 105 / 105b)
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -128,10 +130,12 @@ local Juice = require(ReplicatedStorage.Modules.UI.Animations.Juice)
 local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 local SongsTab = require(script.Songs)
+local AchTab = require(script.Achievements)
 local Ladders = require(ReplicatedStorage.Modules.Library.Ladders)
 local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 
 local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
+local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
 
 local fmt = ShopCatalog.Format
 local C = Color3.fromHex
@@ -192,8 +196,8 @@ end
 
 -- "38", "6.5"
 local function rateText(n: number): string
-	if n % 1 == 0 then
-		return fmt(n)
+	if n % 1 == 0 or n >= 100 then -- (a decimal only on small rates: "1,491", not "1491.2")
+		return fmt(math.floor(n))
 	end
 	return string.format("%.1f", n)
 end
@@ -205,6 +209,13 @@ end
 local function serialOf(cardId: string): number?
 	local field = PlayerData.Inventory.Serials[cardId]
 	return Albums.Serials(field and field.Get())[1]
+end
+
+-- a card's upgrades (Inventory.CardUps; CardDecor.PaintUps shows them), nil if none
+local function upsOf(cardId: string): string?
+	local ok, map = pcall(PlayerData.Inventory.CardUps.Get)
+	local v = ok and type(map) == "table" and map[cardId] or nil
+	return if type(v) == "string" and v ~= "" then v else nil
 end
 
 -- when the player first rolled a card (os.time), for the Polaroid date stamp
@@ -452,7 +463,7 @@ local function fillSlot(card: Frame, cardId: string, copies: number, pinned: boo
 		designBox(card.Copies) -- (design size on phones too)
 	end
 	card.Pin.Visible = pinned == true
-	CardDecor.Paint(card, face, cardId, copies, { Serial = serialOf(cardId), Date = dateOf(cardId) })
+	CardDecor.Paint(card, face, cardId, copies, { Serial = serialOf(cardId), Date = dateOf(cardId), Ups = upsOf(cardId) })
 	card.Visible = true
 end
 
@@ -503,7 +514,7 @@ local function fillFace(face: Instance, cardId: string, copies: number)
 	face.Glow.Visible = level ~= "Normal"
 	face.Glow.BackgroundColor3 = if level == "Gold" then GOLD else WHITE
 	face.Glow.Rainbow.Enabled = level == "Rainbow"
-	CardDecor.Paint(face, card, cardId, copies, { Serial = serialOf(cardId), Date = dateOf(cardId) })
+	CardDecor.Paint(face, card, cardId, copies, { Serial = serialOf(cardId), Date = dateOf(cardId), Ups = upsOf(cardId) })
 	return info
 end
 
@@ -530,7 +541,7 @@ function BinderController.new()
 	self.State = "Inactive" :: UITypes.ControllerState
 	self._frame = nil :: any
 	self._janitor = Janitor.new()
-	self._tab = "Binder" -- "Binder" | "Songs"
+	self._tab = "Binder" -- "Binder" | "Songs" | "Achievements"
 	self._mode = "Group" -- the group column's switch: "Group" (one group) | "All" (All cards / All songs)
 	self._songSort = "Stars" -- All songs: "Stars" | "Near" | "Name"
 	self._songRows = { Group = {}, All = {} } -- pooled song rows (./Songs)
@@ -633,9 +644,12 @@ function BinderController:_fillHeader()
 	self:_fillPins()
 	f.Coins.Amount.Text = fmt(PlayerData.Currencies.Won.Get() or 0)
 	self:_fillCollect()
-	for _, name in { "Binder", "Songs" } do
-		setPill(f.Tabs[name], self._tab == name)
-		f.Tabs[name].BackgroundTransparency = if self._tab == name then 0 else 1
+	for _, name in { "Binder", "Songs", "Achievements" } do
+		local b = f.Tabs:FindFirstChild(name)
+		if b then
+			setPill(b, self._tab == name)
+			b.BackgroundTransparency = if self._tab == name then 0 else 1
+		end
 	end
 	local mode = f.Binder.Groups.Mode
 	mode.All.Text = if self._tab == "Songs" then "All songs" else "All cards"
@@ -728,7 +742,7 @@ function BinderController:_fillPins()
 			used += 1
 			fillSlot(holder.Card, id, copies, true)
 			holder.Empty.Visible = false
-			slot.Earn.Text = `+{rateText(Albums.EarnPerHour(id, copies, b) * boost())}/hr`
+			slot.Earn.Text = `+{rateText(Albums.EarnPerHour(id, copies, b, owned) * boost())}/hr`
 			slot.Tap:SetAttribute("Card", id)
 		else
 			holder.Card.Visible = false
@@ -1535,6 +1549,19 @@ end
 
 function BinderController:_show()
 	local f = self._frame
+	-- the Achievements tab has its own page and left column (./Achievements)
+	local ach = self._tab == "Achievements"
+	f.Binder.Visible = not ach
+	if f:FindFirstChild("Achievements") then
+		f.Achievements.Visible = ach
+	end
+	if ach then
+		f.All.Visible = false
+		f.Songs.Visible = false
+		self:_fillHeader()
+		AchTab.Fill(self)
+		return
+	end
 	local songs, group = self._tab == "Songs", self._mode == "Group"
 	f.Binder.Page.Visible = not songs and group
 	f.Binder.PageShadow.Visible = not songs and group
@@ -1623,6 +1650,92 @@ function BinderController:_hidePreview()
 	self._pinning = false
 	self._frame.Detail.Window.Panel.Swap.Visible = false
 	self._frame.Detail.Visible = false
+	self:_earnWhy(false)
+end
+
+-- the card detail's earnings breakdown (Build.EarnWhy; design board "111"): the (i) by "Earns
+-- when pinned" opens it under the row, tapping anywhere closes it
+function BinderController:_earnWhy(open: boolean)
+	local panel = self._frame.Detail.Window.Panel
+	local card, catch = panel:FindFirstChild("EarnWhy"), panel:FindFirstChild("EarnCatch")
+	if not card then
+		return
+	end
+	card.Visible = open
+	catch.Visible = open
+	if open then
+		self:_fillEarnWhy()
+		Juice.Pop(card)
+	end
+end
+
+-- (i) after the title's text, and the breakdown's place under the row (in the panel's own px:
+-- the window is scaled)
+function BinderController:_placeEarnWhy()
+	local panel = self._frame.Detail.Window.Panel
+	local earns = panel.Info.Earns
+	local info = earns:FindFirstChild("Info")
+	if not info then
+		return
+	end
+	local k = earns.Title.AbsoluteSize.X / earns.Title.Size.X.Offset
+	if k <= 0 then
+		return
+	end
+	local x = earns.Title.TextBounds.X / k + 12
+	info.Position = UDim2.fromOffset(x, 21)
+	local card = panel:FindFirstChild("EarnWhy")
+	if card then
+		local pk = panel.AbsoluteSize.X / panel.Size.X.Offset
+		local y = (earns.AbsolutePosition.Y - panel.AbsolutePosition.Y) / pk + earns.Size.Y.Offset + 8
+		card.Position = UDim2.fromOffset(362, y)
+		card.Nub.Position = UDim2.fromOffset(x, -9)
+	end
+end
+
+function BinderController:_fillEarnWhy()
+	local id = self._preview
+	local card = self._frame.Detail.Window.Panel:FindFirstChild("EarnWhy")
+	if not id or not card then
+		return
+	end
+	self:_placeEarnWhy()
+	local owned = cards()
+	local why = Albums.EarnBreakdown(id, owned[id] or 0, bias(), owned, PlayerData.GamePasses, lv())
+	if not why then
+		return
+	end
+	local body = card.Body
+	body.Base.Label.Text = why.Base.Name
+	body.Base.Value.Amount.Text = rateText(why.Base.Value)
+	local rows = body.Rows
+	for _, r in rows:GetChildren() do
+		if r:GetAttribute("Row") then
+			r:Destroy()
+		end
+	end
+	local anyOff = false
+	for i, f in why.Rows do
+		local r = rows.Template:Clone()
+		r.Name = f.Key
+		r:SetAttribute("Row", true)
+		r.LayoutOrder = i
+		r.Label.Text = f.Name
+		r.Sub.Text = f.Sub
+		r.Mult.Text = f.Mult
+		r.Tick.BackgroundColor3 = if f.On then C("A7E9B8") else C("EDE6D8")
+		r.Tick.Dot.Visible = f.On
+		r.Mult.TextColor3 = if f.On then C("2F9E5B") else C("1E1B2E")
+		for _, t in { r.Label, r.Sub, r.Mult } do
+			t.TextTransparency = if f.On then 0 else 0.45
+		end
+		r.Tick.UIStroke.Transparency = if f.On then 0 else 0.6
+		anyOff = anyOff or not f.On
+		r.Visible = true
+		r.Parent = rows
+	end
+	body.Total.Value.Amount.Text = `{rateText(why.Total)} an hour`
+	body.Foot.Visible = anyOff
 end
 
 function BinderController:_fillPreview()
@@ -1761,9 +1874,18 @@ function BinderController:_fillPreview()
 	-- earnings: the rarity's rate × level (× bias) × your boosts (the pin pass, Payout upgrades),
 	-- the same as the pins row and the header count it
 	local boosts = boost()
-	local earn = Albums.EarnPerHour(id, copies, b) * boosts
+	local earn = Albums.EarnPerHour(id, copies, b, cards(), (lv() :: any).CardUps) * boosts
 	col.Earns.Value.Amount.Text = `{rateText(earn)} an hour`
 	col.Earns.Title.Text = if table.find(pins(), id) then "Earning (pinned)" else "Earns when pinned"
+	-- (the (i) follows the title's text, measured once it's drawn; an open breakdown follows the card)
+	task.defer(function()
+		local why = d.Window.Panel:FindFirstChild("EarnWhy")
+		if why and why.Visible then
+			self:_fillEarnWhy()
+		else
+			self:_placeEarnWhy()
+		end
+	end)
 	local why = {}
 	if level ~= "Normal" then
 		table.insert(why, `{level} {AlbumConstants.LEVEL_EARN[level]}`)
@@ -1776,7 +1898,7 @@ function BinderController:_fillPreview()
 		local text = if boosts % 1 == 0 then tostring(boosts) else (string.format("%.2f", boosts):gsub("0$", ""))
 		table.insert(why, `boosts {text}`)
 	end
-	col.Earns.Value.Why.Visible = #why > 0
+	col.Earns.Value.Why.Visible = #why > 0 and col.Earns:FindFirstChild("Info") == nil
 	col.Earns.Value.Why.Text = `({rateText(rarity.Earn)} × {table.concat(why, " × ")})`
 	-- a card from the live event's set also earns its currency (LiveEvents Binder)
 	local live = earningEvent()
@@ -1958,7 +2080,7 @@ function BinderController:_showSwap()
 	local owned = cards()
 	local b = bias()
 	local boosts = boost() -- (the same boosted rates as the pins row)
-	local mine = Albums.EarnPerHour(id, owned[id] or 1, b) * boosts
+	local mine = Albums.EarnPerHour(id, owned[id] or 1, b, owned) * boosts
 	sheet.Gain.Text = `{info.Member.Name} earns +{rateText(mine)}/hr`
 	local list = pins()
 	local slots = Albums.PinSlots(lv())
@@ -1966,7 +2088,7 @@ function BinderController:_showSwap()
 	for i = 1, slots do
 		local pinId = list[i]
 		if pinId then
-			local r = Albums.EarnPerHour(pinId, owned[pinId] or 0, b) * boosts
+			local r = Albums.EarnPerHour(pinId, owned[pinId] or 0, b, owned) * boosts
 			if r < weakestRate then
 				weakest, weakestRate = i, r
 			end
@@ -1982,7 +2104,7 @@ function BinderController:_showSwap()
 		local pinInfo = pinId and Albums.Card(pinId)
 		if i <= slots and pinInfo then
 			local copies = owned[pinId] or 0
-			local r = Albums.EarnPerHour(pinId, copies, b) * boosts
+			local r = Albums.EarnPerHour(pinId, copies, b, owned) * boosts
 			fillSlot(holder.Card, pinId, math.max(copies, 1), false)
 			holder.Empty.Visible = false
 			item.Member.Text = string.upper(pinInfo.Member.Name)
@@ -2052,6 +2174,10 @@ function BinderController:_fillHistory(packet)
 end
 
 function BinderController:_onBinder(packet)
+	if packet.Action == "Claim" then
+		AchTab.OnClaim(self, packet)
+		return
+	end
 	if packet.Action == "History" then
 		self:_fillHistory(packet)
 		return
@@ -2086,7 +2212,7 @@ function BinderController:_onBinder(packet)
 		if packet.Action == "Pin" then
 			Sounds.Play("Pin")
 			local info = Albums.Card(packet.Card)
-			local earn = Albums.EarnPerHour(packet.Card, cards()[packet.Card] or 0, bias()) * boost()
+			local earn = Albums.EarnPerHour(packet.Card, cards()[packet.Card] or 0, bias(), cards()) * boost()
 			self:_toast(`Pinned {info and info.Member.Name or "it"}: +{rateText(earn)} coins an hour`)
 		else
 			Sounds.Play("Unpin")
@@ -2119,7 +2245,12 @@ function BinderController:_onBinder(packet)
 			if flakes > 0 and live then
 				table.insert(parts, `+{fmt(flakes)} {if flakes == 1 then live.Currency.Name else live.Currency.Plural}`)
 			end
-			self:_toast(`{table.concat(parts, " and ")} collected`)
+			local text = `{table.concat(parts, " and ")} collected`
+			-- (Fan buzz upgrades on pinned cards pay XP too: CardUps.Buzz)
+			if (packet.XP or 0) > 0 then
+				text ..= ` · +{fmt(packet.XP)} XP from Fan buzz`
+			end
+			self:_toast(text)
 			Juice.Pop(self._frame.Collect)
 		else
 			Sounds.Play("Wrong")
@@ -2207,7 +2338,10 @@ function BinderController:Initialize(interface)
 			self._interface:Open("Albums", { Page = "Bias" })
 		end))
 	end
-	for _, name in { "Binder", "Songs" } do
+	for _, name in { "Binder", "Songs", "Achievements" } do
+		if not f.Tabs:FindFirstChild(name) then
+			continue
+		end
 		j:Add(f.Tabs[name].Activated:Connect(function()
 			if self._tab ~= name then
 				Sounds.Play("Click")
@@ -2324,6 +2458,30 @@ function BinderController:Initialize(interface)
 			end))
 		end
 	end
+	-- My pins: the Auto-pin switch (Settings.AutoPin, on by default)
+	local autoPin = f.Binder.Groups.Pins:FindFirstChild("AutoPin")
+	if autoPin then
+		local function on(): boolean
+			local ok, v = pcall(PlayerData.Settings.AutoPin.Get)
+			return not ok or v ~= false
+		end
+		local function paint(value: boolean)
+			autoPin.BackgroundColor3 = if value then Color3.fromHex("A7E9B8") else Color3.fromHex("EDE4D4")
+			autoPin.Knob.Position = if value then UDim2.new(1, -11, 0.5, 0) else UDim2.new(0, 11, 0.5, 0)
+		end
+		ButtonScale.Apply(autoPin)
+		j:Add(autoPin.Activated:Connect(function()
+			local value = not on()
+			paint(value) -- the server confirms through PlayerData
+			SettingsRemote:Fire({ Action = "SetAutoPin", Value = value })
+			Sounds.Play("Click")
+			self:_toast(if value then "Auto-pin on: your best cards pin themselves" else "Auto-pin off: pin cards yourself")
+		end))
+		j:Add(PlayerData.Settings.AutoPin.Observe(function()
+			paint(on())
+		end))
+		paint(on())
+	end
 	-- My pins: tap a pinned card to see it
 	for _, slot in f.Binder.Groups.Pins.Slots:GetChildren() do
 		if slot:IsA("Frame") then
@@ -2344,6 +2502,18 @@ function BinderController:Initialize(interface)
 		j:Add(b.Activated:Connect(function()
 			Sounds.Play("Click")
 			self:_hidePreview()
+		end))
+	end
+	-- the earnings breakdown (Build.EarnWhy)
+	local earnInfo = info.Earns:FindFirstChild("Info")
+	if earnInfo then
+		ButtonScale.Apply(earnInfo)
+		j:Add(earnInfo.Activated:Connect(function()
+			Sounds.Play("Click")
+			self:_earnWhy(not d.Window.Panel.EarnWhy.Visible)
+		end))
+		j:Add(d.Window.Panel.EarnCatch.Activated:Connect(function()
+			self:_earnWhy(false)
 		end))
 	end
 	for _, item in d.Window.Panel.Strip.Items:GetChildren() do
@@ -2371,13 +2541,36 @@ function BinderController:Initialize(interface)
 			self:_onBinder(packet)
 		end
 	end), "Disconnect")
-	for _, field in { PlayerData.Inventory.Cards, PlayerData.Inventory.Bias, PlayerData.Inventory.Pins } do
+	for _, field in { PlayerData.Inventory.Cards, PlayerData.Inventory.Bias, PlayerData.Inventory.Pins, PlayerData.Inventory.CardUps } do
 		j:Add(field.Observe(function()
 			self._stats = nil
 			self._allDirty = true
 			self._cleanKey = nil -- (the next open repaints)
 			self:_refresh()
 		end))
+	end
+	-- achievements: the tab's red dot, and the tab itself when it's open (a burst of changes,
+	-- a 10-pack or a claim, repaints once)
+	if f:FindFirstChild("Achievements") then
+		AchTab.Connect(self)
+		local queued = false
+		local function achChanged()
+			if queued then
+				return
+			end
+			queued = true
+			task.delay(0.3, function()
+				queued = false
+				if self.State == "Active" and self._tab == "Achievements" then
+					AchTab.Fill(self)
+				else
+					AchTab.Dot(self)
+				end
+			end)
+		end
+		for _, field in { PlayerData.Inventory.Cards, PlayerData.Inventory.Mastery, PlayerData.Inventory.AchieveTiers, PlayerData.Inventory.Achieved, PlayerData.Statistics.AchievePoints, PlayerData.Statistics.Wins, PlayerData.Statistics.PacksOpened, PlayerData.Player.XP } do
+			j:Add(field.Observe(achChanged))
+		end
 	end
 	j:Add(PlayerData.Currencies.Won.Observe(function()
 		if self.State == "Active" then
@@ -2390,7 +2583,7 @@ function BinderController:Initialize(interface)
 		j:Add(player:GetAttributeChangedSignal("BinderTest"):Connect(function()
 			local v = player:GetAttribute("BinderTest")
 			if type(v) == "string" and v ~= "" then
-				self._interface:Open(self.Name, { Tab = if v == "All" or v == "Songs" then v else nil })
+				self._interface:Open(self.Name, { Tab = if v == "All" or v == "Songs" or v == "Achievements" then v else nil })
 			end
 		end))
 	end
@@ -2415,7 +2608,7 @@ function BinderController:Activate(opts: any?)
 	end
 	-- reopening on the same page with nothing changed since it closed: keep what's painted
 	-- (a full repaint is a whole page of cards + every group row, a hitch on open)
-	local wantTab = if opts.Tab == "Songs" then "Songs" else "Binder"
+	local wantTab = if opts.Tab == "Songs" then "Songs" elseif opts.Tab == "Achievements" then "Achievements" else "Binder"
 	local wantMode = if opts.Tab == "All" then "All" else "Group"
 	local same = self._cleanKey ~= nil and self._cleanKey == self:_pageKey(wantTab, wantMode)
 	if not same then
@@ -2424,9 +2617,15 @@ function BinderController:Activate(opts: any?)
 	self._frame.Visible = true
 	self.State = if self.State == "Active" then "Active" else "Activating"
 	if same then
-		self:_fillHeader()
+		if wantTab == "Achievements" then
+			self:_show() -- (progress may have moved while it was closed)
+		else
+			self:_fillHeader()
+		end
 	elseif opts.Tab == "Songs" then
 		self:_showTab("Songs", "Group")
+	elseif opts.Tab == "Achievements" then
+		self:_showTab("Achievements", self._mode)
 	elseif opts.Tab == "All" then
 		self:_showTab("Binder", "All")
 	else

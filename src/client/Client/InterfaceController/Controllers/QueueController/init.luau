@@ -50,6 +50,9 @@ local CHIP_OFF = Color3.fromHex("FFFFFF")
 -- and "Pick a theme instead" under it; the panel grows for those two
 local NUDGE_AFTER = 15
 local PANEL_HEIGHT_NUDGE, LEAVE_Y_NUDGE = PANEL_HEIGHT + 76, LEAVE_Y + 76
+-- HOST A PARTY (design board "103") gets its own full-width row above Leave while you're alone
+-- (_paintHost): Leave moves down HOST_ROW and the card grows by the same
+local HOST_ROW = 72
 -- the chip stays white; only its switch shows on (mint, knob right) / off, like Settings
 local CHIP_TRACK_ON, CHIP_TRACK_OFF = Color3.fromHex("A7E9B8"), Color3.fromHex("E6DCCB")
 local TOGGLE_TWEEN = TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
@@ -217,6 +220,18 @@ function QueueController.Initialize(self: typeof(QueueController.new({} :: UITyp
 		QueueRemote:Fire("Leave")
 		--self._interface:Close(self.Name)
 	end))
+	-- HOST A PARTY (design board "103"): turns this stage into a party stage (DuelService
+	-- "HostParty"); the server closes this card and the party lobby opens
+	local hostBtn = panelFrame:FindFirstChild("HostParty")
+	if hostBtn then
+		self._janitor:Add(hostBtn.Activated:Connect(function()
+			if self._invite.IsOpen or self._solo.IsOpen then
+				return
+			end
+			Sounds.Play("Click")
+			QueueRemote:Fire({ Request = "HostParty" })
+		end))
+	end
 
 	-- Cancel (intermission only): leaves the stage; the server calls the match off with no
 	-- forfeit and sends the rival back to waiting
@@ -235,6 +250,13 @@ function QueueController.Initialize(self: typeof(QueueController.new({} :: UITyp
 end
 
 -- Shows or hides the intermission Cancel button (+ shadow) and fits the panel around it.
+-- PLAY › Practice: open the solo theme picker (DuelController, QueueRemote "OpenSolo")
+function QueueController:OpenSoloPicker()
+	if self._solo then
+		self._solo:Open()
+	end
+end
+
 function QueueController:_setCancel(visible: boolean)
 	local panel = self._frame:FindFirstChild("Panel")
 	if not panel then
@@ -335,6 +357,7 @@ function QueueController:_soloLayout(on: boolean)
 		end
 	end
 	self._soloLayoutOn = on
+	self:_paintHost()
 end
 
 function QueueController:_compact(on: boolean)
@@ -442,6 +465,49 @@ function QueueController:_setButtons(visible: boolean)
 			end
 		end
 	end
+	self:_paintHost()
+end
+
+-- HOST A PARTY sits in its own row where Leave was, Leave moves down under it and the card
+-- grows, while you're alone on the stage with nothing started; otherwise it hides and the
+-- row goes (Leave back up, the card back to the size the other states want).
+function QueueController:_paintHost()
+	local panel = self._frame and self._frame:FindFirstChild("Panel")
+	local host, leave = panel and panel:FindFirstChild("HostParty"), panel and panel:FindFirstChild("Leave")
+	if not (host and leave) then
+		return
+	end
+	local on = leave.Visible and self._opponent == nil and not self._soloLayoutOn and not self._rematch and not self._isFinishing and not self._countdown
+	local was = self._hostOn
+	self._hostOn = on
+	host.Visible = on
+	local shadow = panel:FindFirstChild("HostPartyShadow")
+	if shadow then
+		shadow.Visible = on
+	end
+	local baseY = if self._nudged then LEAVE_Y_NUDGE else LEAVE_Y
+	local baseHeight = if self._nudged then PANEL_HEIGHT_NUDGE else PANEL_HEIGHT
+	local function resize(height: number)
+		for _, frame in { panel, self._frame:FindFirstChild("PanelShadow") } do
+			if frame and frame.Size.Y.Offset ~= height then
+				TweenService:Create(frame, PANEL_TWEEN, { Size = UDim2.fromOffset(frame.Size.X.Offset, height) }):Play()
+			end
+		end
+	end
+	if on then
+		host.Position = UDim2.new(host.Position.X, UDim.new(0, baseY + 7))
+		if shadow then
+			shadow.Position = host.Position + UDim2.fromOffset(4, 4)
+		end
+		leave.Position = UDim2.new(leave.Position.X, UDim.new(0, baseY + HOST_ROW))
+		resize(baseHeight + HOST_ROW)
+	elseif was and not self._soloLayoutOn then
+		leave.Position = UDim2.new(leave.Position.X, UDim.new(0, baseY))
+		local cancel = panel:FindFirstChild("Cancel")
+		if not (self._countdown or (cancel and cancel.Visible)) then
+			resize(baseHeight)
+		end
+	end
 end
 
 -- --------------------------- No rival yet (nudge) -------------------------- --
@@ -537,6 +603,7 @@ function QueueController:_nudge(on: boolean)
 			end
 		end
 	end
+	self:_paintHost() -- (Host follows Leave down and back up)
 	self:_pulse(on)
 	if on then
 		Sounds.Play("Notify")
@@ -799,6 +866,7 @@ function QueueController:UpdateOpponent(opponent: Player?)
 		end
 	end
 	self._opponent = opponent
+	self:_paintHost()
 end
 
 -- A rematch is asked for (Results' Rematch, or stepping back on while the rival is still on
@@ -828,6 +896,7 @@ function QueueController:ShowRematch()
 	panel.Title.Text = "Rematch requested"
 	panel.Subtitle.Text = `Waiting for {rival.DisplayName} to accept…`
 	self._rematch = true
+	self:_paintHost()
 end
 
 function QueueController:StartIntermission()

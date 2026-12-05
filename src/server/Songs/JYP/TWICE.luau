@@ -240,8 +240,8 @@ return {
 			Year = 2025,
 			MusicId = "rbxassetid://73500931189217",
 			PlaybackSpeed = 0.51,
-			TimePosition = 0, -- TODO: tune (Song Tuner)
-			ChorusPosition = 0,
+			TimePosition = 0.2,-- TODO: tune (Song Tuner)
+			ChorusPosition = 20,
 		},
 	},
 	-- K-POPPED! photocard albums (see Songs/init.luau). Art ids are placeholders until the art batch.

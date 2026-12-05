@@ -50,6 +50,10 @@
 --                        Currencies.EventPacks: PACK_SIZE - 1 cards from every group, then one
 --                        from the event's set, Pack.CardMin or rarer: Christmas '26 for the
 --                        Christmas '26. Engine/EventService, Constants/LiveEvents)
+--                      { Action = "Trade", Group = artist, From = rarity key, Cards = { [card id] = copies } }
+--                        (a trade-in, Modules/Library/TradeIns: those spare copies go, one card of
+--                        the next rarity from the group comes back, played like a 1-card pack;
+--                        How = "Trade", and the reply carries From / To)
 --                      { Action = "Star", Group } → { Message = "Starred", Ok, Text?, Favourites }
 --                      { Action = "First", Group = artist }
 -- Reply:               { Message = "Opened", Ok, Text?, Kind, Group?, Gen?, How, Packs, Size, Short?,
@@ -61,7 +65,9 @@
 --                        GroupXP? = { artists whose every card is now owned } }
 --   Each pull also carries XP? (a copy paying XP_NEW / XP_DUPE, with the star bonus), Star? (2 or
 --   3: the copy earned the card's second / third star) and Completes? (the album id whose page
---   this card filled, when that paid XP_ALBUM).
+--   this card filled, when that paid XP_ALBUM), and Page = { Have, Of } (its album's binder page
+--   as of this card, counting the pack card by card: the reveal's tag and "1 TO GO!") plus
+--   Bonus (that album's set bonus, for the "1 TO GO!" line).
 --   How = "Coins" | "Free" | "Ticket" | "Owned" | "First". Pulls run pack after pack, Size cards each.
 --   Short = { Kind = "Coins" | "Tickets", Need, Name } when you can't pay (ShortOfferController).
 
@@ -84,6 +90,8 @@ local RewardsService = require(script.Parent.RewardsService)
 local StreetScreens = require(script.Parent.StreetScreens)
 local PullFeed = require(script.Parent.PullFeed)
 local EventService = require(script.Parent.EventService)
+local TradeIns = require(ReplicatedStorage.Modules.Library.TradeIns)
+local CardUps = require(ReplicatedStorage.Modules.Library.CardUps)
 
 local AlbumRemote = Bridgenet.ReferenceBridge("AlbumRemote")
 
@@ -209,8 +217,9 @@ local function validGen(gen: any): boolean
 	return false
 end
 
-local function open(player: Player, kind: string, packet, how: "Coins" | "Free" | "Ticket" | "Owned" | "OwnedPremium" | "First" | "Event")
-	local artist = if kind == "Group" then packet.Group else nil
+local function open(player: Player, kind: string, packet, how: "Coins" | "Free" | "Ticket" | "Owned" | "OwnedPremium" | "First" | "Event" | "Trade")
+	local artist = if kind == "Group" or kind == "Trade" then packet.Group else nil
+	local rule = if kind == "Trade" then TradeIns.Rule(packet.From) else nil
 	local gen = if (kind == "Gen" or kind == "Free") and validGen(packet.Gen) then packet.Gen else nil
 	-- the live event's pack: every group, its last card from the event's set
 	local event = nil
@@ -227,12 +236,14 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 	if premium and packet.Owned == true then
 		how = "OwnedPremium" -- a premium pack bought with Robux (Inventory.PremiumOwned)
 	end
-	local extra: { [string]: any } = { Kind = kind, Group = artist, Gen = gen, Pack = premium and premium.Key, How = how }
+	local extra: { [string]: any } = { Kind = kind, Group = artist, Gen = gen, Pack = premium and premium.Key, How = how, From = rule and rule.From, To = rule and rule.To }
 	if kind == "Event" and not event then
 		return reply(player, false, "The event is over", extra)
 	elseif kind == "Premium" and not premium then
 		return reply(player, false, "That pack isn't out yet", extra)
-	elseif kind == "Group" and (type(artist) ~= "string" or not Albums.Pullable(artist)) then
+	elseif kind == "Trade" and not rule then
+		return reply(player, false, "Those cards can't be traded in", extra)
+	elseif (kind == "Group" or kind == "Trade") and (type(artist) ~= "string" or not Albums.Pullable(artist)) then
 		return reply(player, false, "That group isn't out yet", extra)
 	elseif kind == "Gen" and not gen then
 		return reply(player, false, "Pick a generation", extra)
@@ -248,16 +259,15 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 	end
 	local bias = data.Inventory.Bias.Get()
 	local now = os.time()
-	local size = if kind == "Free" then 1 else AlbumConstants.PACK_SIZE
+	local size = if kind == "Free" or kind == "Trade" then 1 else AlbumConstants.PACK_SIZE
 	local packs = 1
 	local price = 0
 	if how == "First" then
 		if data.Rewards.Claimed.Has(AlbumConstants.FIRST_ALBUM_KEY) then
 			return reply(player, false, "Your free pack is already used", extra)
 		end
-		if bias == "" then
-			return reply(player, false, "Pick your bias first", extra)
-		end
+		-- (2 Dec 2026, board 98b: a new player picks just a group, opens this pack of it, then
+		-- picks their bias from the cards they pulled; the group was checked above)
 	elseif kind == "Free" then
 		local banked = 0
 		PlayerData.Batch(player, function()
@@ -285,6 +295,11 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 		if Currencies.Data(data, "EventPacks").Get() < 1 then
 			return reply(player, false, "You don't have one of these packs", extra)
 		end
+	elseif how == "Trade" then
+		local ok, why = TradeIns.Check(data.Inventory.Cards.Get() or {}, data.Inventory.Pins.Get(), artist, packet.From, packet.Cards)
+		if not ok then
+			return reply(player, false, why, extra)
+		end
 	else
 		-- (every group with card art is on sale; Today's picks are TODAY_DISCOUNT off)
 		if kind == "Group" and not Albums.Pullable(artist) then
@@ -307,10 +322,22 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 	local hit = {}
 	local changed = {}
 	local pulls, sold = {}, 0
+	-- a trade-in: its copies go first (never a card's last one: TradeIns.Check)
+	local traded = 0
+	if how == "Trade" then
+		for id, n in packet.Cards do
+			cards[id] -= n
+			changed[id] = true
+			traded += n
+		end
+	end
 	local premiumPity = data.Inventory.PremiumPity.Get()
 	local guaranteeRank = Albums.RarityRank(AlbumConstants.GUARANTEE_RARITY)
 	-- the Luck upgrade, plus a running Luck potion's +50% (not on One of One: Albums.RarityOdds)
-	local luck = Albums.Luck(Upgrades.Luck(Upgrades.Levels(data)), BoostService.Active(data, "Luck"))
+	-- (+ pinned cards' Lucky charm upgrades in their own group's packs: Modules/Library/CardUps)
+	local lvNow = Upgrades.Levels(data)
+	local charm = if kind == "Group" then CardUps.GroupLuck((lvNow :: any).CardUps, data.Inventory.Pins.Get(), Albums.PinSlots(lvNow), artist) else 0
+	local luck = Albums.Luck(Upgrades.Luck(lvNow) + charm, BoostService.Active(data, "Luck"))
 	for _ = 1, packs do
 		local pack = {}
 		local guaranteed = premium ~= nil and premiumPity >= AlbumConstants.PREMIUM_GUARANTEE - 1
@@ -326,6 +353,8 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 			end
 			if album then
 				-- (the event's set card)
+			elseif kind == "Trade" then
+				album, memberKey, rarityKey = Albums.RollGroupAt(artist, bias, rng, rule.To)
 			elseif kind == "Group" then
 				album, memberKey, rarityKey = Albums.RollGroup(artist, bias, rng, nil, nil, nil, luck)
 			else
@@ -490,7 +519,34 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 		Analytics.Economy(player, "Sink", "Tickets", 1, Currencies.Data(data, "Tickets").Get(), AnalyticsEvents.Transactions.Album, "Ticket")
 	elseif how == "Owned" then
 		Analytics.Economy(player, "Sink", "GenPacks", 1, Currencies.Data(data, "GenPacks").Get(), AnalyticsEvents.Transactions.Album, "GenPack")
+	elseif how == "Event" then
+		Analytics.Economy(player, "Sink", "EventPacks", 1, Currencies.Data(data, "EventPacks").Get(), AnalyticsEvents.Transactions.EventPack, event and event.Id or "Event")
 	end -- (an OwnedPremium pack shows in AlbumOpened below, How = "OwnedPremium")
+	if how == "Trade" then
+		Analytics.Event(player, "TradeIn", traded, artist, rule.From)
+	else
+		-- the Packs funnel (this visit to the Packs screen), and the event's
+		Analytics.Step(player, "Packs", "OpenedPack")
+	end
+	if price > 0 then
+		Analytics.Step(player, "Packs", "BoughtWithCoins")
+		Analytics.Onboarding(player, "BoughtPackWithCoins")
+	end
+	-- the first session (AnalyticsEvents.Onboarding) and the detailed onboarding funnel
+	if how ~= "Trade" then
+		Analytics.Onboarding(player, "OpenedFirstPack")
+	end
+	if how == "First" then
+		Analytics.OnboardStep(player, "FirstPackOpened", data)
+	elseif how == "Free" then
+		Analytics.OnboardStep(player, "FreePackOpened", data)
+	end
+	if kind == "Premium" then
+		Analytics.Step(player, "Packs", "BoughtPremium")
+	end
+	if how == "Event" and event then
+		Analytics.EventStep(player, event.Id, "OpenedEventPack")
+	end
 	if sold > 0 then
 		Analytics.Economy(player, "Source", "Coins", sold, balance, AnalyticsEvents.Transactions.CardSell, "PastRainbow")
 	end
@@ -521,7 +577,7 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 			gold += 1
 		end
 	end
-	RewardsService.RecordStats(player, { Packs = packs, NewSongs = fresh, Lucky = lucky, Gold = gold, Albums = #complete })
+	RewardsService.RecordStats(player, { Packs = if how == "Trade" then 0 else packs, NewSongs = fresh, Lucky = lucky, Gold = gold, Albums = #complete })
 	if event then
 		local setCards = 0
 		for _, pull in pulls do
@@ -532,6 +588,23 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 			end
 		end
 		EventService.Record(player, { SetCards = setCards })
+	end
+
+	-- each card's binder page, card by card (the reveal's tag; cards ahead in the pack don't count yet)
+	local paging = table.clone(before)
+	for _, pull in pulls do
+		paging[pull.Card] = math.max(paging[pull.Card] or 0, 1)
+		local album = Albums.Get(pull.Album)
+		if album then
+			local have = 0
+			for _, member in album.Members do
+				if Albums.Best(paging, album, member.Key) then
+					have += 1
+				end
+			end
+			pull.Page = { Have = have, Of = #album.Members }
+			pull.Bonus = Albums.SetBonus(album)
+		end
 	end
 
 	extra.Packs = packs
@@ -756,6 +829,8 @@ function AlbumService.Start()
 			return
 		elseif packet.Action == "First" then
 			kind, how = "Group", "First"
+		elseif packet.Action == "Trade" then
+			kind, how = "Trade", "Trade"
 		elseif packet.Action == "Open" and packet.Kind == "Event" then
 			kind, how = "Event", "Event"
 		elseif packet.Action == "Open" and (packet.Kind == "Free" or packet.Kind == "Gen" or packet.Kind == "Group" or packet.Kind == "Premium") then

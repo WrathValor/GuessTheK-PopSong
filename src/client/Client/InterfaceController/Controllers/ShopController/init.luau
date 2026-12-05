@@ -77,7 +77,7 @@ local SCROLL_TWEEN = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirec
 
 local ITEM_OWNED = { Stage = "Stages", Mic = "Mics" }
 local ITEM_EQUIPPED = { Stage = "EquippedStage", Mic = "EquippedMic" }
-local PASS_CARDS = { VIP = "VIP", DoubleCoins = "DoubleCoins" } -- card name → ShopCatalog pass id
+local PASS_CARDS = { VIP = "VIP", DoubleCoins = "DoubleCoins", FlexCards = "FlexCards", SkipReveal = "SkipReveal" } -- card name → ShopCatalog pass id (SkipReveal: Build.SkipPassCard)
 -- The Rolls section's card (instance name) → the currency its bundles sell. Card upgrades went
 -- with the song Index. The "Tickets" card sells gen packs since 26 Nov 2026 (a whole gen pack
 -- each, ShopCatalog.RollBundles); the section is still hidden in Studio (Visible = false).

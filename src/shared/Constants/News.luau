@@ -57,7 +57,7 @@ return table.freeze({
 				{ Tag = "EVENT", Text = "Winter rounds in duels: a Christmas song for double points + Snowflakes" },
 				{ Tag = "EVENT", Text = "Advent calendar at the Daily Song booth: a winter song a day, 1 to 25 Dec" },
 				{ Tag = "EVENT", Text = "Winter Songs theme in solo practice and Party Stages" },
-				{ Tag = "NEW", Text = "Join our Discord from the button top right" },
+				{ Tag = "NEW", Text = "Codes drop first on our social links: find them on the game page" }, -- (Roblox ended in-game social links in Feb 2026: point to the game page, never name the site)
 			},
 			-- (RewardsCatalog.CODES has these, same rewards and expiry)
 			Codes = {

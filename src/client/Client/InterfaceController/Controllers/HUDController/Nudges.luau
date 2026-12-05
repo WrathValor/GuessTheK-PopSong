@@ -8,6 +8,11 @@
 --   Rewards  – the first time a level reward or a quest is ready to claim (not the daily login
 --              or the group reward, so it can't fire the moment you join): points at Rewards
 --   Tickets  – the first time you hold a roll ticket: points at Packs (a ticket opens one)
+--   FreePacks – the first time 2+ free packs are waiting: says they refill on a clock (players
+--              thought packs only came from duels): points at Packs
+--   PacksFull – the free packs are full, so the refill clock has stopped: points at Packs. Not
+--              saved: at most once a session (Session = true), and never in the same session
+--              as FreePacks.
 -- Each shows once per player (Settings.Hints, saved through SettingsService "HintSeen"): it
 -- goes on Got it (A on a controller) or when the button it points at is opened. One at a
 -- time; the other waits. The bubble sits in the HUD, so it slides away with it.
@@ -16,6 +21,7 @@
 --   local nudges = Nudges.new(hud, janitor, interface)
 --   nudges:RewardsEarned(n)   -- RewardsController (via HUD:SetRewardsBadge): quests + levels ready
 --   nudges:Opened(name)       -- HUD: the player opened "Albums" / "Rewards"
+--   nudges:FreePacks(n, cap)  -- HUD (its badge ticker): free packs ready now, and how many fit
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -25,6 +31,7 @@ local RunService = game:GetService("RunService")
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
+local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local Juice = require(ReplicatedStorage.Modules.UI.Animations.Juice)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local PadBinds = require(ReplicatedStorage.Modules.UI.PadBinds)
@@ -37,8 +44,23 @@ local SPOT_PAD = 8 -- design px of lit space around the button
 local FAR = 4000 -- the dim panels reach this far past the canvas (wide screens)
 local QUIET = 3 -- seconds with no screen open before a nudge shows
 
+-- "every 2 hours" / "every 1 h 45 min" (the Refill upgrade takes minutes off)
+local function every(seconds: number): string
+	local h, m = seconds // 3600, (seconds % 3600) // 60
+	if m == 0 then
+		return if h == 1 then "every hour" else `every {h} hours`
+	end
+	return if h == 0 then `every {m} min` else `every {h} h {m} min`
+end
+
+local function refillText(): string
+	local lv = Upgrades.Levels(PlayerData)
+	return every(Upgrades.RefillSeconds(lv))
+end
+
 -- what each nudge says and where it points: Side "Below" (bubble under the button, tail up),
--- "Above" (bubble over it, tail down) or "Right" (bubble beside it, tail left)
+-- "Above" (bubble over it, tail down) or "Right" (bubble beside it, tail left). Title / Body
+-- can be functions of the nudge's state (self._packs: { Ready, Cap }), read as it shows.
 local NUDGES = {
 	Money = {
 		Title = "You can open a pack!",
@@ -67,6 +89,31 @@ local NUDGES = {
 		Side = "Right", -- (v3: the tile is on the left edge)
 		Opens = "Albums",
 	},
+	FreePacks = {
+		Title = function(packs)
+			return `{packs.Ready} free packs ready!`
+		end,
+		Body = function(packs)
+			return `You get a free pack {refillText()}, saved up to {packs.Cap}. No duels needed: tap <b>Packs</b> to open them.`
+		end,
+		Target = function(hud)
+			return hud.TopLeft.Packs
+		end,
+		Side = "Right",
+		Opens = "Albums",
+	},
+	PacksFull = {
+		Title = "Your free packs are full!",
+		Body = function(packs)
+			return `{packs.Ready} free packs are waiting, and no more come until you open one. Tap <b>Packs</b>.`
+		end,
+		Target = function(hud)
+			return hud.TopLeft.Packs
+		end,
+		Side = "Right",
+		Opens = "Albums",
+		Session = true,
+	},
 }
 
 -- ---------------------------------- Class --------------------------------- --
@@ -94,6 +141,7 @@ function Nudges.new(hud, janitor, interface)
 	self._queue = {} :: { string }
 	self._showing = nil :: string?
 	self._done = {} :: { [string]: boolean } -- marked this session (the save catches up a moment later)
+	self._packs = { Ready = 0, Cap = AlbumConstants.FREE_PACK_CAP }
 
 	local bubble = self._frame.Bubble
 	janitor:Add(bubble.GotIt.Activated:Connect(function()
@@ -127,6 +175,18 @@ function Nudges:RewardsEarned(n: number)
 	end
 end
 
+-- free packs ready now (Albums.FreePacks) and the stash's size (Upgrades.StashCap)
+function Nudges:FreePacks(ready: number, cap: number)
+	self._packs.Ready, self._packs.Cap = ready, cap
+	if ready >= 2 then
+		self:_want("FreePacks")
+	end
+	-- (the first explainer covers a full stash too, so not both in one session)
+	if ready >= cap and not (self._showing == "FreePacks" or table.find(self._queue, "FreePacks") or self._done.FreePacks) then
+		self:_want("PacksFull")
+	end
+end
+
 -- the player opened a screen: a nudge pointing at it has done its job
 function Nudges:Opened(name: string)
 	if self._showing and NUDGES[self._showing].Opens == name then
@@ -135,7 +195,7 @@ function Nudges:Opened(name: string)
 end
 
 function Nudges:_want(id: string)
-	if self._done[id] or seen(id) or self._showing == id or table.find(self._queue, id) then
+	if self._done[id] or (not NUDGES[id].Session and seen(id)) or self._showing == id or table.find(self._queue, id) then
 		return
 	end
 	table.insert(self._queue, id)
@@ -177,7 +237,7 @@ end
 
 function Nudges:_take()
 	local id = table.remove(self._queue, 1)
-	if self._done[id] or seen(id) then
+	if self._done[id] or (not NUDGES[id].Session and seen(id)) then
 		if #self._queue > 0 then
 			return self:_take()
 		end
@@ -192,8 +252,8 @@ function Nudges:_show(id: string)
 	local nudge = NUDGES[id]
 	local frame, bubble = self._frame, self._frame.Bubble
 	self._showing = id
-	bubble.Title.Text = nudge.Title
-	bubble.Body.Text = nudge.Body
+	bubble.Title.Text = if type(nudge.Title) == "function" then nudge.Title(self._packs) else nudge.Title
+	bubble.Body.Text = if type(nudge.Body) == "function" then nudge.Body(self._packs) else nudge.Body
 	self:_place()
 	frame.Visible = true
 	self._spot.Visible = true
@@ -279,7 +339,9 @@ function Nudges:_dismiss(quiet: boolean?)
 	end
 	self._showing = nil
 	self._done[id] = true
-	SettingsRemote:Fire({ Action = "HintSeen", Id = id })
+	if not NUDGES[id].Session then
+		SettingsRemote:Fire({ Action = "HintSeen", Id = id })
+	end
 	if self._follow then
 		self._follow:Disconnect()
 		self._follow = nil

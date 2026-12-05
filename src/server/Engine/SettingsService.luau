@@ -6,12 +6,13 @@
 --                          { Action = "SetInvites", Value = bool }
 --                          { Action = "SetSoloOpen", Value = bool } ("Rivals can join my practice")
 --                          { Action = "SetLowEffects", Value = bool } (card tiles keep still)
+--                          { Action = "SetAutoPin", Value = bool } (best cards fill your pins)
 --                          { Action = "Reset" }                 (volumes back to 1, invites on, open practice on, low effects off)
 --                          { Action = "SeenNews", Id = newsId } (clears the News button dot)
 --                          { Action = "FavoritePrompted" }       (the one-time favourite prompt was shown)
---                          { Action = "HintSeen", Id = "Money" | "Rewards" | "Tickets" | "Upgrades" | "Guide…" } (a nudge or a screen guide: HINTS)
+--                          { Action = "HintSeen", Id = "Money" | "Rewards" | "Tickets" | "FreePacks" | "Upgrades" | "Guide…" } (a nudge or a screen guide: HINTS)
 --                          { Action = "Onboard", Step = step }  (the onboarding reached a step: saved + funnel)
---                          { Action = "OnboardGift" }  (500 coins for the first Payout upgrade, once, only at level 0)
+--                          { Action = "OnboardGift" }  (the first Payout level's price, once, only at level 0)
 --                          { Action = "OnboardDone", Skipped? }  (finished: +ONBOARD_REWARD once; skipped: nothing)
 --                          { Action = "Blocked", Ids = { userId } } (the player's Roblox block list,
 --                            sent by Client/SettingsController; kept in memory, never saved)
@@ -31,6 +32,7 @@ local HINTS = {
 	Money = true,
 	Rewards = true,
 	Tickets = true, -- first roll ticket held
+	FreePacks = true, -- 2+ free packs waiting: they refill on a clock (HUDController/Nudges)
 	Favourite2 = true, -- the second favourite ask (FavouriteAskController)
 	LikeLine = true, -- the like line on your first duel win (ResultsController)
 	Starter = true, -- the starter offer card opened by itself (StarterOfferController)
@@ -54,7 +56,22 @@ local ONBOARD_STEPS = {}
 for _, step in require(ReplicatedStorage.Constants.AnalyticsEvents).Funnels.Onboard do
 	ONBOARD_STEPS[step] = true
 end
-local ONBOARD_GIFT = 500 -- for the first Payout level (Upgrades.Cost("Payout", 1))
+-- each onboarding screen's step in the detailed funnel (AnalyticsEvents.Funnels.OnboardSteps).
+-- The client says FirstPack once the bias is picked; the rest of the "done" steps are logged
+-- where they happen (BinderService, ShopService, AlbumService, DuelService/Rewards).
+local ONBOARD_DETAIL = {
+	Welcome = "Welcome",
+	Bias = "BiasShown",
+	FirstPack = "GroupPicked", -- (board 98b: a group, then its free pack; the bias comes after it)
+	Pin = "PinShown",
+	Upgrade = "UpgradeShown",
+	Practice = "PracticeStarted",
+	FreePacks = "FreePacksShown",
+	Collect = "CollectShown",
+}
+local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
+-- exactly the first Payout level, so the tutorial's free upgrade keeps working when prices change
+local ONBOARD_GIFT = Upgrades.Cost("Payout", 0) or 1500
 local ONBOARD_REWARD = { Coins = 250, Tickets = 1, XP = 50 } -- the All set card
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local AnalyticsTransactions = require(ReplicatedStorage.Constants.AnalyticsEvents).Transactions
@@ -126,6 +143,11 @@ local function handle(player: Player, packet)
 			settings.LowEffects.Set(packet.Value)
 			logSetting(player, "LowEffects", if packet.Value then "On" else "Off")
 		end
+	elseif action == "SetAutoPin" then
+		if type(packet.Value) == "boolean" then
+			settings.AutoPin.Set(packet.Value)
+			logSetting(player, "AutoPin", if packet.Value then "On" else "Off")
+		end
 	elseif action == "Reset" then
 		PlayerData.Batch(player, function()
 			for key in VOLUMES do
@@ -134,6 +156,7 @@ local function handle(player: Player, packet)
 			settings.DuelInvites.Set(true)
 			settings.SoloOpen.Set(true)
 			settings.LowEffects.Set(false)
+			settings.AutoPin.Set(true)
 		end)
 		logSetting(player, "Reset", "Reset")
 	elseif action == "TutorialDone" then
@@ -146,6 +169,14 @@ local function handle(player: Player, packet)
 		if ONBOARD_STEPS[packet.Step] and settings.Onboard.Get() ~= "Done" then
 			settings.Onboard.Set(packet.Step)
 			Analytics.Funnel(player, "Onboard", tostring(player.UserId), packet.Step)
+			-- the detailed funnel (OnboardSteps): which screen came up, or (FirstPack) the bias picked
+			if packet.Step ~= "Welcome" then
+				Analytics.OnboardStep(player, "Started") -- (past the Welcome card, whichever screen is next)
+			end
+			local detail = ONBOARD_DETAIL[packet.Step]
+			if detail then
+				Analytics.OnboardStep(player, detail)
+			end
 		end
 	elseif action == "OnboardGift" then
 		local data = PlayerData.Get(player)
@@ -176,7 +207,10 @@ local function handle(player: Player, packet)
 			end)
 			if skipped then
 				logSetting(player, "Onboard", "Skipped")
+				local screen = settings.Onboard.Get()
+				Analytics.OnboardSkipped(player, if screen == "" then "Welcome" else screen)
 			else
+				Analytics.OnboardStep(player, "Done")
 				Analytics.Funnel(player, "Onboard", tostring(player.UserId), "Done")
 			end
 			if pay then

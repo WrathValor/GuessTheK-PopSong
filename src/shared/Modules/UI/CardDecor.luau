@@ -5,6 +5,11 @@
 --   CardDecor.Build(root, face, photo)            -- in Studio, from a screen's Build module
 --   CardDecor.Paint(root, face, cardId, copies, { Serial = n?, Date = os.time? })  -- at runtime
 --   CardDecor.Clear(root, face)                   -- a face showing no card
+--   CardDecor.BuildUps(root, face, photo)         -- in Studio: the card-upgrade pieces
+--   CardDecor.PaintUps(root, face, value)         -- at runtime (Paint calls it with options.Ups)
+-- Card upgrades (Modules/Library/CardUps; design boards "110f", "110g"): the two rolled upgrades
+-- as small round badges on the photo's bottom-right (each with its level), in their own folder
+-- (photo.UpBadges) apart from the rarity pieces. They only show on your own cards (options.Ups).
 -- root is the card holder (Glow, Shadow, Face), face the framed card and photo its picture.
 -- Build adds three Decor folders (root, face, photo) whose pieces start hidden and records the
 -- face's own geometry (Base* attributes) so Paint can turn a face into a Polaroid and back.
@@ -36,6 +41,7 @@ local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
+local CardUps = require(ReplicatedStorage.Modules.Library.CardUps)
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -672,7 +678,7 @@ local function tintSerial(chip: Instance?, key: string)
 	chip.FontFace = if stamp then MONO else HEAD
 end
 
-type Options = { Serial: number?, Date: number? }
+type Options = { Serial: number?, Date: number?, Ups: string? }
 
 -- turns the face into the polaroid shape (square corners, thick bottom) or back
 local function shape(face: Instance, photo: Instance, polaroid: boolean)
@@ -868,6 +874,7 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 	end
 	show(mid, "Glitter", key == "luckydraw")
 	show(mid, "Glint", key == "fansign")
+	CardDecor.PaintUps(root, face, options.Ups)
 	show(mid, "Sky", isOne)
 	show(mid, "Washi", isPolaroid)
 	if mid:FindFirstChild("Ribbon") then
@@ -1211,6 +1218,61 @@ function CardDecor.Clear(root: Instance, face: Instance)
 			if piece then
 				piece.Visible = false
 			end
+		end
+	end
+end
+
+-- [[ Card upgrades ]]
+
+-- the pieces (Studio; safe to run again). Sizes follow the card: scale, with a 150-wide card's
+-- px as the base.
+function CardDecor.BuildUps(root: Instance, face: Instance, photo: Instance)
+	-- (root.Ups: the old frame, glow, Lv chip and RARE PAIR sticker, taken off)
+	for _, old in { root:FindFirstChild("Ups") or false, photo:FindFirstChild("UpBadges") or false } do
+		if old then
+			old:Destroy()
+		end
+	end
+	local w = widthOf(face)
+	local k = w / 150
+	local function n(v: number): number
+		return math.max(1, math.floor(v * k + 0.5))
+	end
+	-- above the photo's own pieces: some screens raise a card's ZIndex (the binder's close-up is 26+)
+	local zp = 0
+	for _, d in photo:GetDescendants() do
+		if d:IsA("GuiObject") and not d:FindFirstAncestor("UpBadges") then
+			zp = math.max(zp, d.ZIndex - 10)
+		end
+	end
+	-- the two badges: small, side by side on the photo's bottom-right corner (clear of the face)
+	local badges = new("Frame", { Name = "UpBadges", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -n(5), 1, -n(5)), Size = UDim2.fromOffset(n(46), n(21)), BackgroundTransparency = 1, ZIndex = 11 + zp, Visible = false }, photo)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, n(4)), SortOrder = Enum.SortOrder.LayoutOrder }, badges)
+	for i = 1, 2 do
+		local b = new("ImageLabel", { Name = `B{i}`, LayoutOrder = i, Size = UDim2.fromOffset(n(20), n(20)), BackgroundTransparency = 1, Image = "", ScaleType = Enum.ScaleType.Fit, ZIndex = 11 + zp }, badges)
+		local level = new("TextLabel", { Name = "Level", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, n(3), 1, n(3)), Size = UDim2.fromOffset(n(10), n(10)), BackgroundColor3 = INK, FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold), TextSize = math.max(6, n(8)), TextColor3 = WHITE, Text = "1", ZIndex = 12 + zp }, b)
+		corner(level, n(3))
+	end
+end
+
+-- shows `value` (Inventory.CardUps[card id]; nil hides the badges). Cards built before the
+-- badges existed just skip it.
+function CardDecor.PaintUps(_root: Instance, face: Instance, value: string?)
+	local photo = face:FindFirstChild("Photo")
+	local badges = photo and photo:FindFirstChild("UpBadges")
+	if not badges then
+		return
+	end
+	local slots = CardUps.Parse(value)
+	badges.Visible = slots ~= nil
+	for i = 1, 2 do
+		local b = badges:FindFirstChild(`B{i}`)
+		local s = slots and slots[i]
+		if b and s then
+			local kind = CardUps.Kind(s.Kind)
+			b.Image = kind and kind.Icon or ""
+			b.Level.Text = tostring(s.Level)
+			b.Level.Visible = s.Level > 0
 		end
 	end
 end
