@@ -211,7 +211,7 @@ local function handle(player: Player, packet)
 					Currencies.Data(data, "GenPacks").Increment(ONBOARD_REWARD.GenPacks)
 				elseif ticket then
 					data.Rewards.Claimed.Add("OnboardSkipTicket")
-					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
+					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.SkipTickets)
 				end
 			end)
 			if skipped then

@@ -14,8 +14,9 @@
 --              (HUD.TopCenter.Passport: stamps, next stop, distance, GO hops there)
 --   then one stop per stamp. Places get a glowing trail of dots (Assets.TrailDot) and their street
 --   waypoint alone, with a NEXT chip (Client/Waypoints); Jae's reason sits at the top:
---     Packs   142f: walk to the machine, tour the Packs screen (free / today / premium), open the
---             free first pack (Albums { First = true }: group, pack, bias)
+--     Packs   142f: walk to the machine; a new player opens the free first pack with Jae beside
+--             each step (Albums { First = true }: pick a group, open its pack, pick a bias), then
+--             moves on; a replay tours the Packs screen (free / today / premium) instead
 --     Binder  142g: the Binder button pops in; tour (pins / sets / groups), pin the new card
 --     Stages  142h: walk to a duel stage; four "how a duel works" cards; keep going or wait there
 --     Play    142i: the PLAY button pops in; tour (tabs / a mode card / matchmaking)
@@ -49,6 +50,7 @@ local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
+local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
 local Constants = require(ReplicatedStorage.Constants.PassportConstants)
 local WaypointConstants = require(ReplicatedStorage.Constants.WaypointConstants)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -1056,8 +1058,12 @@ function Flow:_passport(complete: boolean): string?
 		slot.Icon.Image = s.Icon
 		right["Name" .. i].Text = s.Word
 	end
-	left.Prize.Visible = not complete
-	left.Rewards.Visible = complete
+	-- the prize as its icons from the start (the finale pops them in)
+	left.Rewards.Visible = true
+	left.Rewards.Ticket.Amount.Text = `×{Constants.REWARD.Tickets}`
+	left.Rewards.GenPack.Amount.Text = `×{Constants.REWARD.GenPacks}`
+	left.Rewards.Coins.Amount.Text = tostring(Constants.REWARD.Coins)
+	left.Rewards.Head.Text = if complete then "YOU EARNED" else `ALL {#Constants.STAMPS} STAMPS`
 	for _, n in { "FindRival", "Explore" } do
 		frame[n].Visible, frame[n .. "Shadow"].Visible = complete, complete
 	end
@@ -1108,7 +1114,7 @@ function Flow:_tap(button: GuiObject, screen: any, title: string, body: string, 
 	self:_hide()
 end
 
--- 142f: the pack machine, a tour of the Packs screen, the free first pack
+-- 142f: the pack machine: the free first pack (group, pack, bias), or on a replay a shop tour
 function Flow:_packs()
 	send("Packs")
 	local albums = self._interface:GetController("Albums")
@@ -1120,48 +1126,67 @@ function Flow:_packs()
 	if not self._running then
 		return
 	end
-	if albums.State ~= "Active" then
-		self._interface:Open("Albums", { Page = "Shop" })
-	end
-	self:_opened("Albums")
-	local shop = albums._frame.Shop
-	self:_tour(albums, {
-		{ Target = shop.Main.Free, Title = "Free packs, every day", Body = "They refill over time. Each one gives you a card.", Side = "Below" },
-		{ Target = shop.Main.TodayBand, Title = "Today's picks", Body = "Six groups a day at 20% off. A new set every day.", Side = "Above" },
-		{ Target = shop.Side.Premium, Title = "Premium packs", Body = "Better odds and five cards each, for a big pull.", Side = "Left", Button = "NEXT" },
-	})
-	if not self._running then
-		return
-	end
 	if not claimed(AlbumConstants.FIRST_ALBUM_KEY) then
-		if albums.State ~= "Active" then
-			return -- closed: the passport keeps Packs as the next stop
+		-- a new player: their free first pack, Jae beside each step (Albums' Quick page: pick a
+		-- group, OPEN MY FREE PACK, the pull, then the Offer page: pick a bias), then on to Binder
+		if albums.State == "Active" then
+			self._interface:Close("Albums")
+			task.wait(0.45)
 		end
-		self:_say(shop.Main.Free, { Title = "Open your free pack", Body = "Pick a group you love first. Your pack comes from them.", Button = "OPEN IT", Dim = true, Block = true, Side = "Below", Skip = "Tutorial" })
-		if self:_press(function()
-			return albums.State ~= "Active"
-		end) ~= "Next" then
-			self:_hide()
-			return
-		end
-		self:_hide()
-		-- the free first pack (Albums: group, pack, then the bias from what you pulled)
 		local closed = false
-		self._interface:Close("Albums")
-		task.wait(0.45)
 		self._interface:Open("Albums", { First = true, OnDone = function()
 			closed = true
 		end })
 		self:_opened("Albums")
 		local sent = false
+		local shown = nil
 		self:_wait(function()
 			if not sent and claimed(AlbumConstants.FIRST_ALBUM_KEY) then
 				sent = true
 				send("FirstPack")
 			end
-			return closed or albums.State ~= "Active"
+			if closed or albums.State ~= "Active" then
+				return true
+			end
+			local f, page = albums._frame, albums._page
+			local step = if page == "Quick" and not albums._quick then "Group"
+				elseif page == "Quick" then "Open"
+				elseif page == "Offer" and not albums._offerPick then "Bias"
+				elseif page == "Offer" then "Make"
+				else nil
+			if step ~= shown then
+				shown = step
+				if step == "Group" then
+					self:_say(f.Quick.Groups, { Title = "Pick a group you love", Body = "Your free pack comes from them.", Dim = true, Side = "Right", Skip = "Tutorial" })
+				elseif step == "Open" then
+					self:_say(f.Quick.Open, { Title = "Great pick!", Body = "Now open your free pack.", Dim = true, Side = "Above", Skip = "Tutorial" })
+				elseif step == "Bias" then
+					self:_say(f.Offer.Cards, { Title = "Who's your bias?", Body = "Tap the member you love most. They'll turn up more in that group's packs.", Dim = true, Side = "Above", Skip = "Tutorial" })
+				elseif step == "Make" then
+					self:_say(f.Offer.Make, { Title = "Lock it in", Body = "You can change your bias later.", Dim = true, Side = "Above", Skip = "Tutorial" })
+				else
+					self:_hide() -- (the pull plays out on its own)
+				end
+			end
+			return false
 		end)
+		self:_hide()
 		if not claimed(AlbumConstants.FIRST_ALBUM_KEY) then
+			return -- closed early: the passport keeps Packs as the next stop
+		end
+	else
+		-- been here before (a replay): a tour of the shop instead
+		if albums.State ~= "Active" then
+			self._interface:Open("Albums", { Page = "Shop" })
+		end
+		self:_opened("Albums")
+		local shop = albums._frame.Shop
+		self:_tour(albums, {
+			{ Target = shop.Main.Free, Title = "Free packs, every day", Body = "They refill over time. Each one gives you a card.", Side = "Below" },
+			{ Target = shop.Main.TodayBand, Title = "Today's picks", Body = "Six groups a day at 20% off. A new set every day.", Side = "Above" },
+			{ Target = shop.Side.Premium, Title = "Premium packs", Body = "Better odds and five cards each, for a big pull.", Side = "Left", Button = "NEXT" },
+		})
+		if not self._running then
 			return
 		end
 	end
@@ -1240,10 +1265,11 @@ function Flow:_stages()
 	self:_card("Duel")
 	local lines = {
 		{ "How a duel works", "Four quick things before your first duel." },
-		{ "Then you both vote", "Song or Choreography: the mode for this duel." },
-		{ "Seven rounds of songs", "Stuck? Unlock a longer clip, but it scores less." },
+		{ "Guess from a tiny clip", "Stuck? Unlock a longer clip, but it scores less." },
+		{ "Seven rounds of songs", "Be the first right answer for a bonus point." },
 		{ "The winner takes it all", "Win in a row and your prizes grow." },
 	}
+	duel.Card4.Line.Text = `The winner takes the stake. The loser still gets {DuelConstants.LOSER_COINS}.`
 	for i = 1, 4 do
 		local c = duel["Card" .. i]
 		c.Visible, duel["Card" .. i .. "Shadow"].Visible = true, true

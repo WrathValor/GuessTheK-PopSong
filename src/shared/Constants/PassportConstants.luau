@@ -15,8 +15,8 @@
 --   CLIP        seconds the cold open's clip plays (they can answer any time; the reveal plays
 --               the chorus)
 --   COINS       per stamp (and for the guess), once each, ever
---   REWARD      the finale (once, ever): coins, a pack ticket, a gen pack (Currencies.GenPacks)
---               and XP
+--   REWARD      the finale (once, ever): coins, pack tickets, a gen pack (Currencies.GenPacks)
+--               and XP; SkipTickets: what "I've played before" / Skip still gets, once
 
 local DuelConstants = require(script.Parent.DuelConstants)
 
@@ -43,7 +43,7 @@ return table.freeze({
 	}),
 	CLIP = 8,
 	COINS = 25,
-	REWARD = table.freeze({ Coins = 500, Tickets = 1, GenPacks = 1, XP = 50 }),
+	REWARD = table.freeze({ Coins = 500, Tickets = 3, GenPacks = 1, XP = 50, SkipTickets = 1 }),
 	STAGE_RADIUS = 16, -- studs from a duel stage's middle that count as standing on it
 	NEAR = 14, -- studs from a place that count as arrived
 })

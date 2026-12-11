@@ -339,7 +339,7 @@ end
 --   • Tutorial.Guess     – 142c: Sticker, Result, Disc (Bar1–4), Timer.Fill, Coins (Amount),
 --                          Option1–4 (+Shadow: Art, Title, Artist)
 --   • Tutorial.Passport  – 142d / 142l: the booklet (Cover, Left: Title, Sub, Photo.Avatar, PlayerName,
---                          Prize, Rewards (Coins / Ticket / GenPack: Icon + Amount); Right: Slot1–6 (Icon, Word "?"), Name1–6);
+--                          Rewards (Head; Coins / Ticket / GenPack: Icon + Amount); Right: Slot1–6 (Icon, Word "?"), Name1–6);
 --                          FindRival + Explore under it (the finale)
 --   • Tutorial.Duel      – 142h: Card1–4 (+Shadow: Art.Num, Title, Line)
 --   • Frames.TutorialStamp – a stamp landing: Disc (Ring, Icon, Word), Coins (Amount)
@@ -554,17 +554,19 @@ local function passport(root: Frame)
 		text(left, spec[1], { Position = UDim2.fromOffset(158, spec[3]), Size = UDim2.fromOffset(176, 24), FontFace = spec[4], TextSize = spec[5], TextColor3 = spec[6], TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Text = spec[2] })
 	end
 	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(22, 262), Size = UDim2.fromOffset(306, 4), BackgroundColor3 = INK, BackgroundTransparency = 0.78, BorderSizePixel = 0 }, left)
-	text(left, "Prize", { Position = UDim2.fromOffset(22, 280), Size = UDim2.fromOffset(306, 130), FontFace = BODY, TextSize = 18, TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "All 6 stamps:\n<font size=\"21\"><b>500 coins + a pack ticket + a gen pack</b></font>" })
-	local rewards = new("Frame", { Name = "Rewards", Position = UDim2.fromOffset(16, 284), Size = UDim2.fromOffset(318, 140), BackgroundTransparency = 1, Visible = false }, left)
-	for i, spec in { { "Coins", "500", "COINS", YELLOW, COIN }, { "Ticket", "×1", "PACK TICKET", PINK, Currencies.Tickets.Icon }, { "GenPack", "×1", "GEN PACK", LILAC, Currencies.GenPacks.Icon } } do
+	-- the prize, as its icons (Flow fills the amounts from PassportConstants.REWARD; Head says
+	-- "ALL 6 STAMPS" at the start, "YOU EARNED" at the finale)
+	local rewards = new("Frame", { Name = "Rewards", Position = UDim2.fromOffset(16, 276), Size = UDim2.fromOffset(318, 148), BackgroundTransparency = 1 }, left)
+	text(rewards, "Head", { Position = UDim2.fromOffset(6, 0), Size = UDim2.fromOffset(306, 18), FontFace = HEAD, TextSize = 14, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "ALL 6 STAMPS" })
+	for i, spec in { { "Coins", "500", "COINS", YELLOW, COIN }, { "Ticket", "×3", "PACK TICKETS", PINK, Currencies.Tickets.Icon }, { "GenPack", "×1", "GEN PACK", LILAC, Currencies.GenPacks.Icon } } do
 		local x = 6 + (i - 1) * 106
-		local t = slab(rewards, spec[1], x, 0, 88, 88, spec[4], 16, 4, 4)
+		local t = slab(rewards, spec[1], x, 26, 88, 88, spec[4], 16, 4, 4)
 		new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 40), Size = UDim2.fromOffset(58, 58), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Image = spec[5] }, t)
 		-- the amount on an ink pill over the tile's bottom edge
 		local pill = new("TextLabel", { Name = "Amount", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 84), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 26), BackgroundColor3 = INK, FontFace = HEAD, TextSize = 17, TextColor3 = CREAM, Text = spec[2], ZIndex = 3 }, t)
 		corner(pill, 13)
 		new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, pill)
-		text(rewards, spec[1] .. "Label", { Position = UDim2.fromOffset(x - 10, 100), Size = UDim2.fromOffset(108, 20), FontFace = HEAD, TextSize = 13, Text = spec[3] })
+		text(rewards, spec[1] .. "Label", { Position = UDim2.fromOffset(x - 10, 126), Size = UDim2.fromOffset(108, 20), FontFace = HEAD, TextSize = 13, Text = spec[3] })
 	end
 	for i = 1, 6 do
 		local col, row = (i - 1) % 3, (i - 1) // 3
@@ -588,7 +590,7 @@ end
 local function duel(root: Frame)
 	clearOld(root, { "Duel" })
 	local d = new("Frame", { Name = "Duel", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
-	for i, spec in { { "The stake", "A reel rolls the coins you both put in.", YELLOW }, { "The vote", "Both pick Song or Choreography.", LILAC }, { "7 rounds", "Name it first for +1. Longer clips are worth less.", BLUE }, { "Win it all", "The winner takes the stake. The loser still gets 10.", MINT } } do
+	for i, spec in { { "The stake", "A reel rolls the coins you both put in.", YELLOW }, { "A tiny clip", "Guess from a split second. Unlock more, score less.", LILAC }, { "7 rounds", "Pick from four. The first right answer gets +1.", BLUE }, { "Win it all", "The winner takes the stake. The loser still gets coins.", MINT } } do
 		local x = math.floor(640 + (i - 2.5) * 290 - 127)
 		local c = slab(d, "Card" .. i, x, 360, 254, 236, CREAM, 22, 8, 5)
 		local art = new("Frame", { Name = "Art", Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(226, 112), BackgroundColor3 = spec[3] }, c)
