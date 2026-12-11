@@ -117,13 +117,6 @@ function Passport.Stamp(player: Player, data, key: any)
 end
 
 -- the finale's title (SettingsService OnboardDone, inside its batch)
-function Passport.GiveTitle(data)
-	local title = Constants.REWARD.Title
-	if not data.Inventory.Titles.Has(title) then
-		data.Inventory.Titles.Add(title)
-	end
-end
-
 function Passport.Left(player: Player)
 	guesses[player] = nil
 end

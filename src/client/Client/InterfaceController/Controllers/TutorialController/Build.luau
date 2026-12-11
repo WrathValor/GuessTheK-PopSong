@@ -339,10 +339,10 @@ end
 --   • Tutorial.Guess     – 142c: Sticker, Result, Disc (Bar1–4), Timer.Fill, Coins (Amount),
 --                          Option1–4 (+Shadow: Art, Title, Artist)
 --   • Tutorial.Passport  – 142d / 142l: the booklet (Cover, Left: Title, Sub, Photo.Avatar, PlayerName,
---                          Prize, Rewards (Coins / Ticket / Title); Right: Slot1–6 (Word), Name1–6);
+--                          Prize, Rewards (Coins / Ticket / GenPack: Icon + Amount); Right: Slot1–6 (Icon, Word "?"), Name1–6);
 --                          FindRival + Explore under it (the finale)
 --   • Tutorial.Duel      – 142h: Card1–4 (+Shadow: Art.Num, Title, Line)
---   • Frames.TutorialStamp – a stamp landing: Disc (Ring, Seoul, Word, Star), Coins (Amount)
+--   • Frames.TutorialStamp – a stamp landing: Disc (Ring, Icon, Word), Coins (Amount)
 --   • HUD.TopCenter.Passport – the passport bar: Label, Dot1–6, Next, Go
 --   • Assets.TrailDot    – one dot of the trail on the ground (./Flow lays them)
 --   • Assets.Waypoint.Pin.NextTag – the NEXT chip on the waypoint the trail leads to
@@ -554,12 +554,16 @@ local function passport(root: Frame)
 		text(left, spec[1], { Position = UDim2.fromOffset(158, spec[3]), Size = UDim2.fromOffset(176, 24), FontFace = spec[4], TextSize = spec[5], TextColor3 = spec[6], TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Text = spec[2] })
 	end
 	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(22, 262), Size = UDim2.fromOffset(306, 4), BackgroundColor3 = INK, BackgroundTransparency = 0.78, BorderSizePixel = 0 }, left)
-	text(left, "Prize", { Position = UDim2.fromOffset(22, 280), Size = UDim2.fromOffset(306, 130), FontFace = BODY, TextSize = 18, TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "All 6 stamps:\n<font size=\"21\"><b>500 coins + a pack ticket + the Seoul Rookie title</b></font>" })
+	text(left, "Prize", { Position = UDim2.fromOffset(22, 280), Size = UDim2.fromOffset(306, 130), FontFace = BODY, TextSize = 18, TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "All 6 stamps:\n<font size=\"21\"><b>500 coins + a pack ticket + a gen pack</b></font>" })
 	local rewards = new("Frame", { Name = "Rewards", Position = UDim2.fromOffset(16, 284), Size = UDim2.fromOffset(318, 140), BackgroundTransparency = 1, Visible = false }, left)
-	for i, spec in { { "Coins", "500", "COINS", YELLOW }, { "Ticket", "×1", "PACK TICKET", PINK }, { "Title", "★", "TITLE", LILAC } } do
+	for i, spec in { { "Coins", "500", "COINS", YELLOW, COIN }, { "Ticket", "×1", "PACK TICKET", PINK, Currencies.Tickets.Icon }, { "GenPack", "×1", "GEN PACK", LILAC, Currencies.GenPacks.Icon } } do
 		local x = 6 + (i - 1) * 106
 		local t = slab(rewards, spec[1], x, 0, 88, 88, spec[4], 16, 4, 4)
-		text(t, "Amount", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 24, Text = spec[2] })
+		new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 40), Size = UDim2.fromOffset(58, 58), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Image = spec[5] }, t)
+		-- the amount on an ink pill over the tile's bottom edge
+		local pill = new("TextLabel", { Name = "Amount", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(44, 84), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 26), BackgroundColor3 = INK, FontFace = HEAD, TextSize = 17, TextColor3 = CREAM, Text = spec[2], ZIndex = 3 }, t)
+		corner(pill, 13)
+		new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, pill)
 		text(rewards, spec[1] .. "Label", { Position = UDim2.fromOffset(x - 10, 100), Size = UDim2.fromOffset(108, 20), FontFace = HEAD, TextSize = 13, Text = spec[3] })
 	end
 	for i = 1, 6 do
@@ -568,7 +572,8 @@ local function passport(root: Frame)
 		local s = new("Frame", { Name = "Slot" .. i, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(92, 92), BackgroundColor3 = SLOT }, right)
 		corner(s, 46)
 		new("UIStroke", { Color = INK, Thickness = 4, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, s)
-		text(s, "Word", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 13, Text = "?" })
+		text(s, "Word", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 30, TextColor3 = MUTED, Text = "?" })
+		new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(62, 62), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Visible = false }, s)
 		text(right, "Name" .. i, { Position = UDim2.fromOffset(x - 8, y + 100), Size = UDim2.fromOffset(108, 22), FontFace = BODY, TextSize = 15, TextColor3 = MUTED, Text = "PACKS" })
 	end
 	local fr = button(root, "FindRival", 748, 636, 300, 66, RED, "FIND A RIVAL", 24, HEAD, 6)
@@ -606,10 +611,8 @@ local function stampPop(frames: Instance)
 	local ring = new("Frame", { Name = "Ring", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -22, 1, -22), BackgroundTransparency = 1, ZIndex = PASSPORT_Z + 2 }, disc)
 	corner(ring, 80)
 	new("UIStroke", { Color = INK, Thickness = 3, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ring)
-	text(disc, "Seoul", { Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 0, 16), FontFace = BODY, TextSize = 14, Text = "SEOUL", ZIndex = PASSPORT_Z + 2 })
-	text(disc, "Word", { Position = UDim2.fromOffset(10, 62), Size = UDim2.new(1, -20, 0, 34), FontFace = HEAD, TextSize = 26, Text = "PACKS", ZIndex = PASSPORT_Z + 2 })
-	local star = text(disc, "Star", { Position = UDim2.fromOffset(0, 100), Size = UDim2.new(1, 0, 0, 34), FontFace = HEAD, TextSize = 30, TextColor3 = CREAM, Text = "★", ZIndex = PASSPORT_Z + 2 })
-	new("UIStroke", { Color = INK, Thickness = 2 }, star)
+	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.42), Size = UDim2.fromScale(0.44, 0.44), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ZIndex = PASSPORT_Z + 2 }, disc)
+	text(disc, "Word", { Position = UDim2.fromScale(0.1, 0.66), Size = UDim2.fromScale(0.8, 0.15), FontFace = HEAD, TextScaled = true, Text = "PACKS", ZIndex = PASSPORT_Z + 2 })
 	local coins = chip(root, "Coins", 640, 450, 24)
 	coins.ZIndex = PASSPORT_Z + 1
 	for _, d in coins:GetDescendants() do

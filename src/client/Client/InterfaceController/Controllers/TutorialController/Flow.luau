@@ -23,7 +23,7 @@
 --     Events  142k: the Events button pops in; tour (what's on / missions / the shop)
 --   Each stamp lands the same way (Frames.TutorialStamp: thump, +25, a dot fills).
 --   Done     – 142l: the booklet in gold, the rewards (SettingsService "OnboardDone": 500 coins, a
---              pack ticket, XP, the "Seoul Rookie" title), FIND A RIVAL (a background duel search)
+--              pack ticket, a gen pack, XP), FIND A RIVAL (a background duel search)
 --              or EXPLORE SEOUL. The whole HUD comes back.
 -- A calm HUD (142a rule 5): while it runs, only the HUD buttons Jae has shown are on screen; the
 -- rest is held hidden (whatever HUDController sets is remembered and put back at the end).
@@ -804,6 +804,7 @@ function Flow:_stamp(key: string)
 		local disc = pop.Disc
 		disc.BackgroundColor3 = C(spec.Colour)
 		disc.Word.Text = spec.Word
+		disc.Icon.Image = spec.Icon
 		local coins = reply and reply.Coins or 0
 		pop.Coins.Visible = coins > 0
 		pop.Coins.Amount.Text = `+{coins}`
@@ -1050,7 +1051,9 @@ function Flow:_passport(complete: boolean): string?
 		slot.BackgroundColor3 = if done then C(s.Colour) else SLOT
 		slot.Rotation = if done then Build.STAMP_TILT[i] else 0
 		slot.UIStroke.Transparency = if done then 0 else 0.55
-		slot.Word.Text = if done then s.Word else "?"
+		slot.Word.Visible = not done
+		slot.Icon.Visible = done
+		slot.Icon.Image = s.Icon
 		right["Name" .. i].Text = s.Word
 	end
 	left.Prize.Visible = not complete
@@ -1062,7 +1065,7 @@ function Flow:_passport(complete: boolean): string?
 	self:_card("Passport")
 	if complete then
 		Sounds.Play("Win")
-		Juice.Stagger({ left.Rewards.Coins, left.Rewards.Ticket, left.Rewards.Title }, 0.2)
+		Juice.Stagger({ left.Rewards.Coins, left.Rewards.Ticket, left.Rewards.GenPack }, 0.2)
 		self:_say(book, { Title = "You're a natural!", Body = if all then "Everything's unlocked now. Ready for a real duel?" else "Everything's unlocked now. Try an Encore Run from PLAY any time!", Side = "Left", Ring = false })
 		self:_wait(function()
 			return self._choice ~= nil

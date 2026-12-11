@@ -208,7 +208,7 @@ local function handle(player: Player, packet)
 					Currencies.Data(data, "Coins").Increment(ONBOARD_REWARD.Coins)
 					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
 					data.Player.XP.Increment(ONBOARD_REWARD.XP)
-					Passport.GiveTitle(data)
+					Currencies.Data(data, "GenPacks").Increment(ONBOARD_REWARD.GenPacks)
 				elseif ticket then
 					data.Rewards.Claimed.Add("OnboardSkipTicket")
 					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
@@ -224,6 +224,7 @@ local function handle(player: Player, packet)
 			end
 			if pay then
 				Analytics.Economy(player, "Source", "Coins", ONBOARD_REWARD.Coins, Currencies.Data(data, "Coins").Get(), AnalyticsTransactions.Onboard, "AllSet")
+				Analytics.Economy(player, "Source", "GenPacks", ONBOARD_REWARD.GenPacks, Currencies.Data(data, "GenPacks").Get(), AnalyticsTransactions.Onboard, "AllSet")
 			end
 		end
 	elseif action == "OnboardGuess" then
