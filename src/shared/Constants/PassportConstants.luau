@@ -25,7 +25,7 @@ return table.freeze({
 		table.freeze({ Key = "Packs", Word = "PACKS", Colour = "FF9EC4", Icon = "rbxassetid://91499562174663", Waypoint = "Packs" }),
 		table.freeze({ Key = "Binder", Word = "BINDER", Colour = "FFE07A", Icon = "rbxassetid://117698097103164" }),
 		table.freeze({ Key = "Stages", Word = "STAGES", Colour = "B9A6FF", Icon = "rbxassetid://84493641789521", Waypoint = "Stages" }),
-		table.freeze({ Key = "Play", Word = "PLAY", Colour = "FF5A4E", Icon = "rbxassetid://106248978351445" }),
+		table.freeze({ Key = "Play", Word = "PLAY", Colour = "FF5A4E", Icon = "rbxassetid://125692258884563" }),
 		table.freeze({ Key = "Encore", Word = "ENCORE", Colour = "9ED8F5", Icon = "rbxassetid://108220848803565" }),
 		table.freeze({ Key = "Events", Word = "EVENTS", Colour = "A7E9B8", Icon = "rbxassetid://100605564771296" }),
 	}),
