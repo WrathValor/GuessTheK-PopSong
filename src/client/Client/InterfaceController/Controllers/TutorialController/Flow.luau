@@ -396,9 +396,10 @@ function Flow:_place()
 	-- the dim: four strips round the lit part (all of it with no part)
 	dim.Visible = spec ~= nil and spec.Dim == true
 	dim.Top.Position = UDim2.fromOffset(-EDGE, -EDGE)
-	dim.Top.Size = UDim2.fromOffset(W + EDGE * 2, math.max(0, hy + EDGE))
-	dim.Bottom.Position = UDim2.fromOffset(-EDGE, hy + hh)
-	dim.Bottom.Size = UDim2.fromOffset(W + EDGE * 2, math.max(0, H + EDGE - hy - hh))
+	-- (the top and bottom strips overlap the side ones by a pixel, so no seam shows when scaled)
+	dim.Top.Size = UDim2.fromOffset(W + EDGE * 2, math.max(0, hy + EDGE + 1))
+	dim.Bottom.Position = UDim2.fromOffset(-EDGE, hy + hh - 1)
+	dim.Bottom.Size = UDim2.fromOffset(W + EDGE * 2, math.max(0, H + EDGE - hy - hh + 1))
 	dim.Left.Position = UDim2.fromOffset(-EDGE, hy)
 	dim.Left.Size = UDim2.fromOffset(math.max(0, hx + EDGE), hh)
 	dim.Right.Position = UDim2.fromOffset(hx + hw, hy)
@@ -426,9 +427,20 @@ function Flow:_place()
 	bubble.Size = UDim2.fromOffset(BW, bh)
 	local bw, bv = BW * fit, bh * fit
 
-	local x, y = (W - bw) / 2, if spec.At == "Top" then TOP else (H - bv) / 2
+	local top = TOP
+	if self._bar and self._bar.Visible then
+		-- (under the passport bar, wherever AutoScale put it)
+		local p, z = self:_box(self._bar)
+		top = math.max(top, p.Y + z.Y + 18)
+	end
+	local x, y = (W - bw) / 2, if spec.At == "Top" then top else (H - bv) / 2
 	local side = nil
 	if lit then
+		if spec.Near then
+			-- (lit one part, sit next to another: the guess keeps its disc and timer in view)
+			local p, z = self:_box(spec.Near)
+			hx, hy, hw, hh = p.X, p.Y, z.X, z.Y
+		end
 		local cx, cy = hx + hw / 2, hy + hh / 2
 		local function clampX(v: number): number
 			return math.clamp(v, MARGIN, W - MARGIN - bw)
@@ -471,7 +483,8 @@ end
 
 -- Jae says something, pinned to `target` (nil = no part: the bubble in the middle, or at the top)
 --   spec = { Title, Body?, Button? (nil = no button), Step? { n, of }, Dim?, Block?, Ring?, Side?,
---            At? ("Top"), Skip? ("Tour" | "Tutorial"), Alt? (a second choice in Skip's place), Hidden? }
+--            At? ("Top"), Near? (a part to sit beside instead of the lit one), Skip? ("Tour" | "Tutorial"),
+--            Alt? (a second choice in Skip's place), Hidden? }
 function Flow:_say(target: any, spec: any)
 	local bubble = self._coach.Bubble
 	local changed = self._spec == nil or self._spec.Title ~= spec.Title or self._spec.Body ~= spec.Body
@@ -951,7 +964,7 @@ function Flow:_guess()
 	end)
 	-- step 2: the cards
 	self._picking = true
-	self:_say(options, { Title = "Tap the song you hear", Body = "Not sure? Guess anyway. There's no wrong answer here.", Step = { 2, 2 }, Dim = true, Side = "Above" })
+	self:_say(options, { Title = "Tap the song you hear", Body = "Not sure? Guess anyway. There's no wrong answer here.", Step = { 2, 2 }, Dim = true, Near = card.Disc, Side = "Right" })
 	self:_wait(function()
 		return self._pick ~= nil
 	end, 60)
@@ -1002,7 +1015,7 @@ function Flow:_guess()
 	snippet:PlayFull()
 	task.wait(1.6)
 	-- then Jae says what that was
-	self:_say(nil, { Title = "That's the whole game!", Body = "In a duel, the first right answer wins the round.", Button = "NEXT", At = "Top" })
+	self:_say({ card.Result, card.Coins }, { Title = "That's the whole game!", Body = "In a duel, the first right answer wins the round.", Button = "NEXT", Side = "Below", Ring = false })
 	self:_press()
 	self:_hide()
 	snippet:FadeAndDestroy(1.2)
@@ -1017,9 +1030,14 @@ function Flow:_passport(complete: boolean): string?
 	local cover = book.Cover
 	local left, right = cover.Left, cover.Right
 	cover.BackgroundColor3 = if complete then YELLOW else LILAC
-	left.Title.Text = if complete then "PASSPORT COMPLETE!" else "SEOUL PASSPORT"
+	local all = true
+	for _, s in Constants.STAMPS do
+		all = all and self:_has(s.Key)
+	end
+	-- (a stop put off with Maybe later leaves its slot open: the finale is a welcome, not "complete")
+	left.Title.Text = if complete and all then "PASSPORT COMPLETE!" elseif complete then "WELCOME TO SEOUL!" else "SEOUL PASSPORT"
 	left.Sub.Text = if complete then "SEOUL ROOKIE · DAY 1" else "서울 여권 · ROOKIE"
-	left.Name.Text = LOCAL_PLAYER.DisplayName
+	left.PlayerName.Text = LOCAL_PLAYER.DisplayName
 	task.spawn(function()
 		local ok, image = pcall(Players.GetUserThumbnailAsync, Players, LOCAL_PLAYER.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size180x180)
 		if ok then
@@ -1045,16 +1063,16 @@ function Flow:_passport(complete: boolean): string?
 	if complete then
 		Sounds.Play("Win")
 		Juice.Stagger({ left.Rewards.Coins, left.Rewards.Ticket, left.Rewards.Title }, 0.2)
-		self:_say(book, { Title = "You're a natural!", Body = "Everything's unlocked now. Ready for a real duel?", Side = "Left" })
+		self:_say(book, { Title = "You're a natural!", Body = if all then "Everything's unlocked now. Ready for a real duel?" else "Everything's unlocked now. Try an Encore Run from PLAY any time!", Side = "Left", Ring = false })
 		self:_wait(function()
 			return self._choice ~= nil
 		end)
 		self:_hide()
 		return self._choice
 	end
-	self:_say(book, { Title = "Your Seoul Passport", Body = "Six places to see. Each one gets a stamp, and a full passport gets a prize.", Button = "NEXT", Step = { 1, 2 }, Side = "Left", Skip = "Tutorial" })
+	self:_say(book, { Title = "Your Seoul Passport", Body = "Six places to see. Each one gets a stamp, and a full passport gets a prize.", Button = "NEXT", Step = { 1, 2 }, Side = "Left", Skip = "Tutorial", Ring = false })
 	self:_press()
-	self:_say(book, { Title = "I'll walk you to each one", Body = "Follow the glowing trail on the ground. Ready?", Button = "LET'S GO", Step = { 2, 2 }, Side = "Left", Skip = "Tutorial" })
+	self:_say(book, { Title = "I'll walk you to each one", Body = "Follow the glowing trail on the ground. Ready?", Button = "LET'S GO", Step = { 2, 2 }, Side = "Left", Skip = "Tutorial", Ring = false })
 	self:_press()
 	self:_hide()
 	return "Go"

@@ -338,7 +338,7 @@ end
 --   • Tutorial.Arrival   – 142b: Top / Bottom letterbox bars, Panel (Tag, Line, Dots: Dot1–3, Played, Next)
 --   • Tutorial.Guess     – 142c: Sticker, Result, Disc (Bar1–4), Timer.Fill, Coins (Amount),
 --                          Option1–4 (+Shadow: Art, Title, Artist)
---   • Tutorial.Passport  – 142d / 142l: the booklet (Cover, Left: Title, Sub, Photo.Avatar, Name,
+--   • Tutorial.Passport  – 142d / 142l: the booklet (Cover, Left: Title, Sub, Photo.Avatar, PlayerName,
 --                          Prize, Rewards (Coins / Ticket / Title); Right: Slot1–6 (Word), Name1–6);
 --                          FindRival + Explore under it (the finale)
 --   • Tutorial.Duel      – 142h: Card1–4 (+Shadow: Art.Num, Title, Line)
@@ -514,7 +514,7 @@ local function guess(root: Frame)
 	stroke(track, 4)
 	local fill = new("Frame", { Name = "Fill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = PINK }, track)
 	corner(fill, 9)
-	chip(g, "Coins", 640, 338, 26)
+	chip(g, "Coins", 640, 148, 22)
 	for i = 1, 4 do
 		local cx = 640 + (i - 2.5) * 276
 		local sh = new("Frame", { Name = "Option" .. i .. "Shadow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx + 7, 540 + 7), Size = UDim2.fromOffset(252, 272), BackgroundColor3 = INK }, g)
@@ -534,7 +534,7 @@ end
 Build.STAMP_TILT = { -10, 6, -4, 8, -8, 4 }
 local function passport(root: Frame)
 	clearOld(root, { "Passport", "PassportShadow", "FindRival", "FindRivalShadow", "Explore", "ExploreShadow" })
-	local book = new("Frame", { Name = "Passport", Position = UDim2.fromOffset(514, 96), Size = UDim2.fromOffset(740, 470), BackgroundTransparency = 1, Visible = false }, root)
+	local book = new("Frame", { Name = "Passport", Position = UDim2.fromOffset(526, 96), Size = UDim2.fromOffset(740, 470), BackgroundTransparency = 1, Visible = false }, root)
 	local cover = slab(book, "Cover", 0, 0, 740, 470, LILAC, 26, 10, 6)
 	local left = new("Frame", { Name = "Left", Position = UDim2.fromOffset(16, 16), Size = UDim2.fromOffset(350, 438), BackgroundColor3 = CREAM }, cover)
 	corner(left, 16)
@@ -550,7 +550,7 @@ local function passport(root: Frame)
 	local av = new("ImageLabel", { Name = "Avatar", Position = UDim2.fromOffset(7, 7), Size = UDim2.new(1, -14, 1, -32), BackgroundColor3 = BLUE, ScaleType = Enum.ScaleType.Crop, Image = "" }, photo)
 	corner(av, 5)
 	new("UIStroke", { Color = INK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, av)
-	for _, spec in { { "NameKey", "NAME", 100, BODY, 14, MUTED }, { "Name", "Player", 120, HEAD, 19, INK }, { "AgencyKey", "AGENCY", 160, BODY, 14, MUTED }, { "Agency", "Starlight Ent.", 180, HEAD, 17, INK } } do
+	for _, spec in { { "NameKey", "NAME", 100, BODY, 14, MUTED }, { "PlayerName", "Player", 120, HEAD, 19, INK }, { "AgencyKey", "AGENCY", 160, BODY, 14, MUTED }, { "Agency", "Starlight Ent.", 180, HEAD, 17, INK } } do
 		text(left, spec[1], { Position = UDim2.fromOffset(158, spec[3]), Size = UDim2.fromOffset(176, 24), FontFace = spec[4], TextSize = spec[5], TextColor3 = spec[6], TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Text = spec[2] })
 	end
 	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(22, 262), Size = UDim2.fromOffset(306, 4), BackgroundColor3 = INK, BackgroundTransparency = 0.78, BorderSizePixel = 0 }, left)
@@ -571,9 +571,9 @@ local function passport(root: Frame)
 		text(s, "Word", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 13, Text = "?" })
 		text(right, "Name" .. i, { Position = UDim2.fromOffset(x - 8, y + 100), Size = UDim2.fromOffset(108, 22), FontFace = BODY, TextSize = 15, TextColor3 = MUTED, Text = "PACKS" })
 	end
-	local fr = button(root, "FindRival", 736, 636, 300, 66, RED, "FIND A RIVAL", 24, HEAD, 6)
+	local fr = button(root, "FindRival", 748, 636, 300, 66, RED, "FIND A RIVAL", 24, HEAD, 6)
 	fr.TextColor3 = WHITE
-	button(root, "Explore", 1062, 636, 280, 66, CREAM, "EXPLORE SEOUL", 20, HEAD, 6)
+	button(root, "Explore", 1074, 636, 280, 66, CREAM, "EXPLORE SEOUL", 20, HEAD, 6)
 	for _, n in { "FindRival", "FindRivalShadow", "Explore", "ExploreShadow" } do
 		root[n].Visible = false
 	end
@@ -585,13 +585,13 @@ local function duel(root: Frame)
 	local d = new("Frame", { Name = "Duel", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
 	for i, spec in { { "The stake", "A reel rolls the coins you both put in.", YELLOW }, { "The vote", "Both pick Song or Choreography.", LILAC }, { "7 rounds", "Name it first for +1. Longer clips are worth less.", BLUE }, { "Win it all", "The winner takes the stake. The loser still gets 10.", MINT } } do
 		local x = math.floor(640 + (i - 2.5) * 290 - 127)
-		local c = slab(d, "Card" .. i, x, 330, 254, 300, CREAM, 22, 8, 5)
+		local c = slab(d, "Card" .. i, x, 360, 254, 236, CREAM, 22, 8, 5)
 		local art = new("Frame", { Name = "Art", Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(226, 112), BackgroundColor3 = spec[3] }, c)
 		corner(art, 14)
 		stroke(art, 4)
 		text(art, "Num", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 56, Text = tostring(i) })
 		text(c, "Title", { Position = UDim2.fromOffset(18, 138), Size = UDim2.fromOffset(218, 30), FontFace = HEAD, TextSize = 23, TextXAlignment = Enum.TextXAlignment.Left, Text = spec[1] })
-		text(c, "Line", { Position = UDim2.fromOffset(18, 174), Size = UDim2.fromOffset(218, 110), FontFace = BODY, TextSize = 18, TextColor3 = C("4A4458"), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = spec[2] })
+		text(c, "Line", { Position = UDim2.fromOffset(18, 174), Size = UDim2.fromOffset(218, 52), FontFace = BODY, TextSize = 18, TextColor3 = C("4A4458"), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = spec[2] })
 	end
 end
 
