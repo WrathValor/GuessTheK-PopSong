@@ -21,6 +21,7 @@ return table.freeze({
 		table.freeze({ Key = "luck", Name = "Lucky charm", Odds = 0.10, Colour = "A7E9B8", Icon = "rbxassetid://137883406622284" }), -- assets/UI/Upgrades/UpLuck.png
 	}),
 	RARE_PAIR = table.freeze({ earn = true, luck = true }), -- both of these: the RARE PAIR sticker
+	POINTS_ICON = "rbxassetid://92786805692405", -- card points: two photocards and a sparkle (assets/ui/HUD/CardPoints.png)
 	MAX_LEVEL = 5,
 	EARN_STEP = 0.06,
 	STAMINA_HOURS = 1,

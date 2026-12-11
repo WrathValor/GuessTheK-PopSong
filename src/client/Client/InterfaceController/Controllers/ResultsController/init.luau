@@ -1,7 +1,8 @@
 -- Match results ("Match results · before seasons" board; Build.luau makes the frame): the
 -- per-round table, the total bar and your all-time record against this rival on the left;
 -- the winner's banner + photocard, what you earned (coins, XP, streak), your level and
--- CONTINUE / REMATCH on the right.
+-- CONTINUE / REMATCH on the right (a Ranked Duel adds SEARCH AGAIN between them: another
+-- ranked search, like Encore's Again).
 -- After a 1v1 or ghost loss the right side is about you instead (design canvas, board 84):
 -- your card under a GOOD TRY! ribbon, who beat you and your best round (LossNote), right
 -- answers in the third tile, how many wins the next level reward is, a streak row with SAVE
@@ -33,6 +34,7 @@ local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local GhostArt = require(ReplicatedStorage.Modules.UI.GhostArt) -- the ghost rival's face
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
+local RankResult = require(ReplicatedStorage.Modules.UI.RankResult)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
 local Levels = require(ReplicatedStorage.Modules.Levels)
@@ -143,6 +145,30 @@ local function headline(reward): (string, string)
 		end
 	end
 	return "", ""
+end
+
+-- The PACK DROP row: lilac pips for the answers you had, pink for this game's; mint with
+-- "+1 PACK TICKET!" when it tipped over (the pips then show the new count). Capped: today's
+-- tickets have all dropped.
+local function fillDropRow(row, drop)
+	local C = Color3.fromHex
+	local every = drop.Every or 10
+	local got = (drop.Tickets or 0) > 0
+	row.BackgroundColor3 = if got then C("A7E9B8") else C("FFFFFF")
+	row.Icon.Visible = got
+	row.Label.Position = UDim2.new(0, if got then 48 else 12, 0.5, 0)
+	row.Label.Text = if got then (if drop.Tickets == 1 then "+1 PACK TICKET!" else `+{drop.Tickets} PACK TICKETS!`) else "PACK DROP"
+	row.Label.Size = UDim2.fromOffset(if got then 200 else 104, 20)
+	row.Pips.Visible = not got
+	for i = 1, every do
+		local pip = row.Pips:FindFirstChild(`Pip{i}`)
+		if pip then
+			pip.BackgroundColor3 = if i <= drop.Before then C("B9A6FF") elseif i <= drop.After then C("FF9EC4") else C("E6E1F0")
+		end
+	end
+	row.Count.Text = if got then `next: {drop.After}/{every}`
+		elseif drop.Capped then "today's drops done"
+		else `+{drop.Right} · {drop.After}/{every}`
 end
 
 local function fillLikeLine(line, likes: number, goal)
@@ -387,6 +413,16 @@ function Results:Initialize(interface)
 			w.Double.Visible = false
 		end
 	end))
+	-- Ranked Duel: step off and start another ranked search (PLAY › Ranked › Ranked Duel's search)
+	local again = w:FindFirstChild("SearchAgain")
+	if again then
+		self._janitor:Add(again.Activated:Connect(function()
+			self:_stopAuto()
+			QueueRemote:Fire("Leave")
+			QueueRemote:Fire({ Request = "Search", Ranked = true })
+			self._interface:Close(self.Name)
+		end))
+	end
 	-- solo: step off and go find a real duel (the nearest stage with someone waiting)
 	self._janitor:Add(w.FindRival.Activated:Connect(function()
 		QueueRemote:Fire("Leave")
@@ -406,7 +442,7 @@ function Results:Show(packet, info)
 	self._answered = false
 	for _, round in packet.Rounds or {} do
 		local pick = round.Picks and round.Picks[ME]
-		if pick and pick.Picked ~= nil then
+		if pick and pick.Picked == true then -- (the packet's Picked is a boolean: false on a round with no answer)
 			self._answered = true
 			break
 		end
@@ -436,7 +472,7 @@ function Results:Show(packet, info)
 	end
 
 	local solo = packet.Solo == true
-	self:_layout(solo, packet.Tutorial == true)
+	self:_layout(solo, packet.Tutorial == true, packet.Ranked == true)
 	if packet.Ghost then
 		-- against a ghost, "rematch" is a new ghost: the button reads PLAY AGAIN
 		w.Rematch.Label.Visible = false
@@ -713,8 +749,20 @@ function Results:Show(packet, info)
 			streakRow.Save.Visible = true
 		end
 	end
+	-- the PACK DROP row (design board 101 B, ./BuildDropRow): this game's right answers towards
+	-- a free pack ticket (Engine/GuessDrops, Earned.Drop). After Double and the streak row,
+	-- before the like line
+	local dropRow = w:FindFirstChild("DropRow")
+	local drop = mine.Drop
+	local dropped = dropRow ~= nil and drop ~= nil and not doubled and not streakLost
+	if dropRow then
+		dropRow.Visible = dropped
+		if dropped then
+			fillDropRow(dropRow, drop)
+		end
+	end
 	local played = not packet.Party and not packet.Tutorial and not (solo and mine.LevelUp ~= nil)
-	local liked = played and not doubled and not streakLost and goal ~= nil and likes >= 0
+	local liked = played and not doubled and not streakLost and not dropped and goal ~= nil and likes >= 0
 	w.LikeLine.Visible = liked
 	if liked and goal then
 		fillLikeLine(w.LikeLine, likes, goal)
@@ -792,10 +840,40 @@ function Results:_season(packet)
 	if promoted then
 		Juice.Pop(bar.Promoted, 0.25)
 	end
+
+	-- a rated Ranked Duel (boards 135f / 135g): the rank card takes the Level card's spot instead
+	-- of the Season bar; _reveal plays it once the right column is in
+	local card = w:FindFirstChild("RankCard")
+	local ranked = card ~= nil and rated and not unrated
+	if card then
+		card.Visible = ranked
+		w.RankCardShadow.Visible = ranked
+		-- the Season bar sits on the panel, outside the right column, so it showed before the
+		-- column animated in, and on casual / ghost / solo games too. With the rank card built it
+		-- never shows: ranked games get the rank card, everything else the Level card (both in
+		-- the column, so they come in with it).
+		bar.Visible = false
+		if barShadow then
+			barShadow.Visible = false
+		end
+		w.Level.Visible = not ranked
+		w.LevelShadow.Visible = not ranked
+	end
+	self._rank = nil
+	if ranked then
+		local outcome = if packet.Draw then "Draw" elseif packet.Winner == LOCAL_PLAYER.UserId then "Win" else "Loss"
+		local base = if outcome == "Win" then SeasonConstants.SP.WIN elseif outcome == "Loss" then -SeasonConstants.SP.LOSS else 0
+		self._rank = {
+			Before = before,
+			After = after,
+			Opts = { Mode = "DUEL RANK", Breakdown = RankResult.Breakdown(outcome, base, delta, season.Gap) },
+		}
+		RankResult.Paint(card, before, after, self._rank.Opts)
+	end
 end
 
 -- Solo and duels share the frame; this moves the columns / buttons between the two layouts.
-function Results:_layout(solo: boolean, tutorial: boolean)
+function Results:_layout(solo: boolean, tutorial: boolean, ranked: boolean)
 	local panel = self._frame.Panel
 	local header = panel.Table.Header
 	panel.TitleTag.BackgroundColor3 = if solo then TITLE_TAG.Solo else TITLE_TAG.Duel
@@ -835,13 +913,22 @@ function Results:_layout(solo: boolean, tutorial: boolean)
 	w.Best.Visible = false -- Show() turns it on once it knows the best
 	w.Rematch.Label.Visible = not solo
 	w.Rematch.SoloLabel.Visible = solo
-	-- the button row (centre-anchored, Build.button): duel CONTINUE · REMATCH; solo CONTINUE ·
-	-- FIND RIVAL · PLAY AGAIN
+	-- the button row (centre-anchored, Build.button): duel CONTINUE · REMATCH; Ranked Duel
+	-- CONTINUE · SEARCH AGAIN · REMATCH; solo CONTINUE · FIND RIVAL · PLAY AGAIN
+	ranked = ranked and not solo
 	local row = if solo
 		then { Leave = { 20, 140 }, FindRival = { 170, 141 }, Rematch = { 321, 150 } }
+		elseif ranked then { Leave = { 20, 140 }, SearchAgain = { 170, 141 }, Rematch = { 321, 150 } }
 		else { Leave = { 20, 220 }, Rematch = { 251, 220 } }
 	w.FindRival.Visible = solo
 	w.FindRivalShadow.Visible = solo
+	local again = w:FindFirstChild("SearchAgain")
+	if again then
+		again.Visible = ranked
+		w.SearchAgainShadow.Visible = ranked
+	elseif ranked then
+		row.SearchAgain = nil
+	end
 	for name, spot in row do
 		local b, sh = w[name], w[name .. "Shadow"]
 		local x, width = spot[1], spot[2]
@@ -932,6 +1019,23 @@ function Results:_reveal(packet, rivalKey: string?, mine)
 
 		-- winner card
 		TweenService:Create(scaleOf(w), TweenInfo.new(0.45, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
+		-- Ranked Duel: the rank card's beats (SP count, bar, division change; board 135e)
+		local rank = self._rank
+		if rank and w:FindFirstChild("RankCard") then
+			local token = {}
+			self._rankToken = token
+			task.delay(0.5, function()
+				if self._rankToken == token and self.State ~= "Inactive" then
+					RankResult.Play(w.RankCard, rank.Before, rank.After, {
+						Mode = rank.Opts.Mode,
+						Breakdown = rank.Opts.Breakdown,
+						Alive = function()
+							return self._rankToken == token and self.State ~= "Inactive"
+						end,
+					})
+				end
+			end)
+		end
 		if packet.Solo or packet.Winner == LOCAL_PLAYER.UserId then
 			Sounds.Play("Win")
 		elseif packet.Draw then

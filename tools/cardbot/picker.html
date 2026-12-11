@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<!--
+  K-POPPED! card bot: the /pinterest picker. Served by bot.py on this PC only
+  (http://127.0.0.1:PICKER_PORT/pick/<token>). Every pin for every member at once: click a card
+  slot, then a pin. Send to Discord brings the preview (crops, swaps, Upload) back to Discord.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>K-POPPED! pin picker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --ink: #1E1B2E; --cream: #FBF7F0; --paper: #F3ECDF;
+    --yellow: #FFE07A; --lilac: #B9A6FF; --blue: #9ED8F5; --mint: #A7E9B8; --pink: #FF9EC4; --red: #FF5A4E;
+    --tile: 190px; --line: 3px; --shadow: 4px 4px 0 var(--ink);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1, .display { font-family: "Dela Gothic One", system-ui, sans-serif; font-weight: 400; letter-spacing: .01em; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .btn { border: var(--line) solid var(--ink); border-radius: 12px; background: var(--cream); padding: 8px 14px;
+         box-shadow: var(--shadow); font-weight: 700; transition: transform .06s, box-shadow .06s; }
+  .btn:hover { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 var(--ink); }
+  .btn:active { transform: translate(3px, 3px); box-shadow: 1px 1px 0 var(--ink); }
+  .btn.primary { background: var(--yellow); }
+  .btn.danger { background: var(--cream); color: var(--red); border-color: var(--red); box-shadow: 4px 4px 0 var(--red); }
+  .btn:disabled { opacity: .45; pointer-events: none; }
+
+  header { position: sticky; top: 0; z-index: 20; background: var(--paper); border-bottom: var(--line) solid var(--ink); }
+  .bar { display: flex; align-items: center; gap: 14px; padding: 12px 20px; flex-wrap: wrap; }
+  .bar h1 { margin: 0; font-size: 22px; }
+  .bar .spacer { flex: 1; }
+  .size { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; }
+  .tabs { display: flex; gap: 10px; padding: 0 20px 12px; overflow-x: auto; }
+  .tab { border: var(--line) solid var(--ink); border-radius: 999px; background: var(--cream); padding: 6px 14px;
+         white-space: nowrap; font-weight: 700; display: flex; gap: 8px; align-items: center; }
+  .tab.on { background: var(--lilac); box-shadow: var(--shadow); }
+  .tab .chip { font-size: 12px; background: var(--ink); color: var(--cream); border-radius: 999px; padding: 1px 8px; }
+  .tab .chip.done { background: #2E7D4F; }
+  .tab .chip.wait { background: #8A84A0; }
+
+  main { padding: 18px 20px 60px; }
+  .panel { background: var(--cream); border: var(--line) solid var(--ink); border-radius: 18px; box-shadow: 6px 6px 0 var(--ink); padding: 16px; }
+  .slots { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+  .slot { width: 128px; border: var(--line) solid var(--ink); border-radius: 14px; background: var(--paper); padding: 6px;
+          cursor: pointer; position: relative; }
+  .slot.on { background: var(--lilac); box-shadow: var(--shadow); transform: translate(-2px, -2px); }
+  .slot .pic { aspect-ratio: 4/5; border-radius: 9px; border: 2px dashed #8A84A0; display: grid; place-items: center;
+               overflow: hidden; background: #E9E1D2; color: #8A84A0; font-weight: 700; font-size: 12px; text-align: center; }
+  .slot .pic img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+  .slot.filled .pic { border: 2px solid var(--ink); }
+  .slot.has .pic { border: 2px solid var(--ink); position: relative; }
+  .slot.has .pic img { opacity: .55; }
+  .slot .pic .ribbon { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); background: var(--blue);
+                       border: 2px solid var(--ink); border-radius: 8px; padding: 0 8px; font-size: 11px; color: var(--ink); }
+  .slot:not(.has):not(.filled) .pic { background: #FFF3C4; border-color: #C9A227; color: #8A6D00; }
+  .slot .sub { font-size: 11px; color: #5B5670; font-weight: 700; }
+  .slot .name { font-weight: 800; font-size: 12px; margin-top: 6px; line-height: 1.2; }
+  .slot .key { position: absolute; top: -10px; left: -10px; width: 26px; height: 26px; border-radius: 50%; background: var(--yellow);
+               border: var(--line) solid var(--ink); display: grid; place-items: center; font-weight: 900; font-size: 13px; }
+  .slot .clear { position: absolute; top: -10px; right: -10px; width: 26px; height: 26px; border-radius: 50%; background: var(--red);
+                 color: white; border: var(--line) solid var(--ink); font-weight: 900; line-height: 1; padding: 0; display: none; }
+  .slot.filled .clear { display: block; }
+  .side { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
+  .hint { font-size: 14px; }
+  .note { font-size: 13px; background: var(--blue); border: 2px solid var(--ink); border-radius: 10px; padding: 6px 10px; }
+  .note.bad { background: var(--pink); }
+  .research { display: flex; gap: 8px; }
+  .research input { flex: 1; border: var(--line) solid var(--ink); border-radius: 10px; padding: 7px 10px; font: inherit; background: white; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-size: 13px; font-weight: 700; }
+  .filters button { border: 2px solid var(--ink); border-radius: 999px; background: var(--cream); padding: 3px 10px; font-weight: 700; font-size: 13px; }
+  .filters button.on { background: var(--mint); }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile), 1fr)); gap: 14px; margin-top: 18px; }
+  .pin { position: relative; border: var(--line) solid var(--ink); border-radius: 14px; overflow: hidden; background: #E9E1D2;
+         cursor: pointer; aspect-ratio: 4/5; transition: transform .06s, box-shadow .06s; }
+  .pin:hover { transform: translate(-2px, -2px); box-shadow: var(--shadow); }
+  .pin img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+  .whole .pin img { object-fit: contain; background: #2A2640; }
+  .pin .num { position: absolute; top: 6px; left: 6px; background: var(--yellow); border: 2px solid var(--ink); border-radius: 8px;
+              padding: 0 6px; font-weight: 900; font-size: 13px; }
+  .pin .match { position: absolute; bottom: 6px; left: 6px; background: var(--mint); border: 2px solid var(--ink); border-radius: 8px;
+                padding: 0 6px; font-weight: 800; font-size: 11px; }
+  .pin .zoom { position: absolute; top: 6px; right: 6px; width: 30px; height: 30px; border-radius: 9px; border: 2px solid var(--ink);
+               background: var(--cream); font-size: 16px; line-height: 1; padding: 0; opacity: 0; }
+  .pin:hover .zoom { opacity: 1; }
+  .pin.picked { outline: 5px solid var(--lilac); outline-offset: -5px; }
+  .pin .tag { position: absolute; inset: auto 0 0 0; background: var(--lilac); border-top: var(--line) solid var(--ink);
+              font-family: "Dela Gothic One", sans-serif; font-size: 13px; text-align: center; padding: 5px 4px; }
+  .empty-state { padding: 60px 0; text-align: center; font-weight: 700; color: #5B5670; }
+  .spinner { width: 34px; height: 34px; border: 4px solid var(--ink); border-top-color: var(--yellow); border-radius: 50%;
+             margin: 0 auto 12px; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .lightbox { position: fixed; inset: 0; background: rgba(30, 27, 46, .88); z-index: 50; display: none; padding: 24px; gap: 24px; }
+  .lightbox.on { display: flex; }
+  .lightbox .big { flex: 1; display: grid; place-items: center; min-width: 0; }
+  .lightbox .big img { max-width: 100%; max-height: calc(100vh - 48px); border: var(--line) solid var(--cream); border-radius: 14px; }
+  .lightbox .info { width: 300px; color: var(--ink); align-self: center; }
+  .lightbox .info .panel { display: flex; flex-direction: column; gap: 10px; }
+  .lightbox .info .title { font-size: 14px; max-height: 120px; overflow: auto; }
+  .lightbox .info a { color: var(--ink); font-weight: 700; }
+  .lightbox .keys { font-size: 12px; color: #5B5670; }
+
+  .overlay { position: fixed; inset: 0; background: rgba(243, 236, 223, .96); z-index: 60; display: none; place-items: center; }
+  .overlay.on { display: grid; }
+  .overlay .panel { max-width: 460px; text-align: center; }
+  .overlay h1 { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1 id="title">Loading…</h1>
+    <div class="spacer"></div>
+    <label class="size">Size <input id="size" type="range" min="120" max="340" step="10" value="190"></label>
+    <label class="size"><input id="whole" type="checkbox"> Whole image</label>
+    <button class="btn danger" id="cancel">Cancel</button>
+    <button class="btn primary" id="finish">Send to Discord</button>
+  </div>
+  <div class="tabs" id="tabs"></div>
+</header>
+
+<main>
+  <div class="panel">
+    <div class="slots">
+      <div class="slots" id="slots"></div>
+      <div class="side">
+        <div class="hint"><b>Click a card, then a pin.</b> Cards that need a photo are yellow; ones with art show it, and a pick replaces it. Click a picked pin again to take it off.
+          Keys: <b>1</b>–<b>5</b> pick a card · <b>←</b> <b>→</b> member.</div>
+        <div id="note"></div>
+        <form class="research" id="research">
+          <input id="query" placeholder="Search other words (her Korean name, the album's other title…)">
+          <button class="btn" type="submit">Search</button>
+        </form>
+        <div class="filters" id="filters">Show:
+          <button data-f="0" class="on">All pins</button>
+          <button data-f="2">Naming her</button>
+          <button data-f="3">Naming her + the album</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="grid" id="grid"></div>
+</main>
+
+<div class="lightbox" id="lightbox">
+  <div class="big"><img id="lbImg" referrerpolicy="no-referrer" alt=""></div>
+  <div class="info"><div class="panel">
+    <div class="display" id="lbNum"></div>
+    <div class="title" id="lbTitle"></div>
+    <div id="lbButtons" style="display:flex;flex-direction:column;gap:8px"></div>
+    <a id="lbLink" target="_blank" rel="noreferrer">Open on Pinterest ↗</a>
+    <div class="keys">← → next pin · 1–5 use it for that card · Esc closes</div>
+  </div></div>
+</div>
+
+<div class="overlay" id="overlay"><div class="panel"><h1 id="ovTitle"></h1><div id="ovText"></div></div></div>
+
+<script>
+const token = location.pathname.split("/").filter(Boolean).pop();
+const api = (p = "") => `/api/${token}${p}`;
+const $ = id => document.getElementById(id);
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+                set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+
+let data = null;          // the run, from the bot
+let picks = {};           // member -> { slot key: pin index }  (the page's own copy)
+let loaded = {};          // member -> the status we last drew its pins for
+let current = null;       // the member on screen
+let activeSlot = {};      // member -> slot key that the next click fills
+let filter = 0, lbIndex = null, done = false;
+
+async function post(path, body) {
+  const r = await fetch(api(path), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.text());
+}
+
+function member() { return data.members.find(m => m.name === current); }
+function shown(m) { return m.pins.map((p, i) => [p, i]).filter(([p]) => p.score >= filter); }
+
+function firstEmpty(m) {  // (a card with no art and no pick first, then any card with no pick)
+  const mine = picks[m.name] || {};
+  return (m.slots.find(s => mine[s.key] === undefined && !s.current)
+          || m.slots.find(s => mine[s.key] === undefined) || m.slots[0] || {}).key;
+}
+function needed(m) { const n = m.slots.filter(s => !s.current).length; return n || m.slots.length; }
+
+// [[ Loading from the bot ]]
+async function poll() {
+  if (done) return;
+  try {
+    const r = await fetch(api());
+    if (!r.ok) { return finished("This picker has finished", await r.text()); }
+    const next = await r.json();
+    const first = !data;
+    data = next;
+    for (const m of data.members) {
+      if (first) picks[m.name] = { ...m.picks };  // (a refresh keeps what was picked)
+      else if (m.status === "waiting" && loaded[m.name] && loaded[m.name] !== "waiting") picks[m.name] = {};  // (searched again)
+      picks[m.name] = picks[m.name] || {};
+    }
+    if (first) {
+      $("title").textContent = `${data.group} · ${data.album}`;
+      document.title = `${data.group} · ${data.album} · pin picker`;
+      current = data.members[0].name;
+    }
+    if (data.closed) return finished("Sent", "The preview is in Discord.");
+    const changed = data.members.some(m => loaded[m.name] !== m.status);
+    data.members.forEach(m => loaded[m.name] = m.status);
+    drawTabs();
+    if (first || changed) draw();
+  } catch (e) { console.warn(e); }
+  const busy = data && data.members.some(m => m.status === "waiting" || m.status === "searching");
+  setTimeout(poll, busy ? 2000 : 6000);
+}
+
+let saveTimer = {};
+function save(name) {
+  clearTimeout(saveTimer[name]);
+  saveTimer[name] = setTimeout(() => post("/picks", { member: name, picks: picks[name] }).catch(console.warn), 300);
+}
+
+// [[ Drawing ]]
+function drawTabs() {
+  $("tabs").innerHTML = "";
+  for (const m of data.members) {
+    const n = Object.keys(picks[m.name] || {}).length;
+    const b = document.createElement("button");
+    b.className = "tab" + (m.name === current ? " on" : "");
+    const chip = m.status === "ready" ? `<span class="chip ${n >= needed(m) ? "done" : ""}">${n}/${needed(m)}</span>`
+      : m.status === "searching" ? `<span class="chip wait">searching…</span>`
+      : m.status === "waiting" ? `<span class="chip wait">waiting</span>`
+      : `<span class="chip" style="background:var(--red)">no pins</span>`;
+    b.innerHTML = `${esc(m.name)} ${chip}`;
+    b.onclick = () => { current = m.name; drawTabs(); draw(); scrollTo({ top: 0 }); };
+    $("tabs").appendChild(b);
+  }
+  const total = Object.values(picks).reduce((a, p) => a + Object.keys(p).length, 0);
+  $("finish").textContent = `Send to Discord (${total})`;
+  $("finish").disabled = total === 0;
+}
+
+function draw() {
+  const m = member();
+  if (!m) return;
+  if (!activeSlot[m.name] || !m.slots.some(s => s.key === activeSlot[m.name])) activeSlot[m.name] = firstEmpty(m);
+  drawSlots(m);
+  const bad = m.status === "empty" || m.status === "failed";
+  $("note").innerHTML = m.note ? `<div class="note ${bad ? "bad" : ""}">${esc(m.note)}</div>` : "";
+  if (document.activeElement !== $("query")) $("query").value = "";
+  $("query").placeholder = m.query ? `Searched: ${m.query}. Other words…` : "Search other words (her Korean name, the album's other title…)";
+  drawGrid(m);
+}
+
+function drawSlots(m) {
+  const mine = picks[m.name] || {};
+  $("slots").innerHTML = "";
+  m.slots.forEach((s, n) => {
+    const i = mine[s.key];
+    const pin = i !== undefined ? m.pins[i] : null;
+    const el = document.createElement("div");
+    el.className = "slot" + (activeSlot[m.name] === s.key ? " on" : "") + (pin ? " filled" : "") + (!pin && s.current ? " has" : "");
+    const pic = pin ? `<img referrerpolicy="no-referrer" src="${attr(pin.thumb)}" alt="">`
+      : s.current ? `<img src="${attr(s.current)}" alt=""><span class="ribbon">Current</span>` : "Needs a photo";
+    const sub = pin ? (s.current ? `#${i + 1} · replaces` : `#${i + 1}`) : s.current ? "has art · pick to replace" : "";
+    el.innerHTML = `<div class="key">${n + 1}</div><button class="clear" title="Take it off">×</button>
+      <div class="pic">${pic}</div>
+      <div class="name">${esc(s.label)}</div>${sub ? `<div class="sub">${sub}</div>` : ""}`;
+    el.onclick = () => { activeSlot[m.name] = s.key; drawSlots(m); };
+    el.querySelector(".clear").onclick = ev => { ev.stopPropagation(); delete mine[s.key]; changed(m); };
+    if (pin) fallback(el.querySelector("img"), pin);
+    $("slots").appendChild(el);
+  });
+}
+
+function drawGrid(m) {
+  const grid = $("grid");
+  grid.innerHTML = "";
+  if (m.status === "waiting" || m.status === "searching") {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="spinner"></div>${m.status === "searching" ? "Searching Pinterest…" : "Waiting for the other searches (one at a time)…"}</div>`;
+    return;
+  }
+  const list = shown(m);
+  if (!list.length) {
+    grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1">${m.pins.length ? "No pins match that. Show all pins." : "No pins. Try other words above."}</div>`;
+    return;
+  }
+  const slotOf = slotByPin(m);
+  for (const [p, i] of list) {
+    const el = document.createElement("div");
+    const s = slotOf[i];
+    el.className = "pin" + (s ? " picked" : "");
+    el.title = p.title || "";
+    el.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${attr(p.thumb)}" alt="">
+      <div class="num">#${i + 1}</div>${p.score >= 3 ? `<div class="match">her + album</div>` : p.score >= 2 ? `<div class="match">names her</div>` : ""}
+      <button class="zoom" title="Look closer">⤢</button>${s ? `<div class="tag">${esc(s.label)}</div>` : ""}`;
+    fallback(el.querySelector("img"), p);
+    el.onclick = () => pick(m, i, activeSlot[m.name]);
+    el.querySelector(".zoom").onclick = ev => { ev.stopPropagation(); openLightbox(i); };
+    grid.appendChild(el);
+  }
+}
+
+function slotByPin(m) {
+  const out = {}, mine = picks[m.name] || {};
+  for (const s of m.slots) if (mine[s.key] !== undefined) out[mine[s.key]] = s;
+  return out;
+}
+
+// [[ Picking ]]
+function pick(m, i, key) {
+  if (!key) return;
+  const mine = picks[m.name] = picks[m.name] || {};
+  if (mine[key] === i) { delete mine[key]; return changed(m); }          // click it again: off
+  for (const k of Object.keys(mine)) if (mine[k] === i) delete mine[k];   // one pin, one card
+  mine[key] = i;
+  activeSlot[m.name] = firstEmpty(m);
+  changed(m);
+}
+
+function changed(m) {
+  save(m.name);
+  drawTabs(); drawSlots(m); drawGrid(m);
+  if (lbIndex !== null) openLightbox(lbIndex);
+}
+
+// [[ Looking closer ]]
+function openLightbox(i) {
+  const m = member();
+  const list = shown(m).map(([, j]) => j);
+  lbIndex = i;
+  const p = m.pins[i];
+  $("lbImg").src = p.url;
+  $("lbImg").onerror = () => { $("lbImg").onerror = null; $("lbImg").src = api(`/img?u=${encodeURIComponent(p.url)}`); };
+  $("lbNum").textContent = `#${i + 1} of ${m.pins.length}`;
+  $("lbTitle").textContent = p.title || "(no title)";
+  $("lbLink").href = p.link || p.url;
+  const mine = picks[m.name] || {};
+  $("lbButtons").innerHTML = "";
+  m.slots.forEach((s, n) => {
+    const b = document.createElement("button");
+    b.className = "btn" + (mine[s.key] === i ? " primary" : "");
+    b.textContent = `${n + 1} · ${mine[s.key] === i ? "✓ " : ""}${s.label}`;
+    b.onclick = () => pick(m, i, s.key);
+    $("lbButtons").appendChild(b);
+  });
+  $("lightbox").classList.add("on");
+  $("lightbox").dataset.list = JSON.stringify(list);
+}
+function closeLightbox() { $("lightbox").classList.remove("on"); lbIndex = null; }
+$("lightbox").onclick = e => { if (e.target === $("lightbox") || e.target.classList.contains("big")) closeLightbox(); };
+
+document.addEventListener("keydown", e => {
+  if (!data || e.target.tagName === "INPUT") return;
+  const m = member();
+  if (e.key === "Escape") return closeLightbox();
+  if (/^[1-5]$/.test(e.key)) {
+    const s = m.slots[+e.key - 1];
+    if (!s) return;
+    if (lbIndex !== null) pick(m, lbIndex, s.key); else { activeSlot[m.name] = s.key; drawSlots(m); }
+    return;
+  }
+  if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+    const d = e.key === "ArrowRight" ? 1 : -1;
+    if (lbIndex !== null) {
+      const list = JSON.parse($("lightbox").dataset.list);
+      const at = list.indexOf(lbIndex);
+      const next = list[(at + d + list.length) % list.length];
+      if (next !== undefined) openLightbox(next);
+    } else {
+      const names = data.members.map(x => x.name);
+      current = names[(names.indexOf(current) + d + names.length) % names.length];
+      drawTabs(); draw();
+    }
+  }
+});
+
+// [[ Controls ]]
+const size = store.get("pickerTile") || 190;
+$("size").value = size;
+document.documentElement.style.setProperty("--tile", size + "px");
+$("size").oninput = e => { document.documentElement.style.setProperty("--tile", e.target.value + "px"); store.set("pickerTile", e.target.value); };
+$("whole").checked = store.get("pickerWhole") === "1";
+document.body.classList.toggle("whole", $("whole").checked);
+$("whole").onchange = e => { document.body.classList.toggle("whole", e.target.checked); store.set("pickerWhole", e.target.checked ? "1" : "0"); };
+
+$("filters").onclick = e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  filter = +b.dataset.f;
+  [...$("filters").querySelectorAll("button")].forEach(x => x.classList.toggle("on", x === b));
+  drawGrid(member());
+};
+
+$("research").onsubmit = async e => {
+  e.preventDefault();
+  const q = $("query").value.trim();
+  if (!q) return;
+  const m = member();
+  picks[m.name] = {};
+  await post("/search", { member: m.name, query: q }).catch(err => alert(err.message));
+  $("query").value = "";
+  loaded[m.name] = undefined;
+  m.status = "waiting"; m.pins = [];
+  drawTabs(); draw();
+};
+
+$("finish").onclick = async () => {
+  const missing = data.members.filter(m => m.status === "ready" && Object.keys(picks[m.name] || {}).length === 0).map(m => m.name);
+  const searching = data.members.filter(m => m.status === "waiting" || m.status === "searching").map(m => m.name);
+  let ask = "";
+  if (missing.length) ask += `Nothing picked for ${missing.join(", ")}.\n`;
+  if (searching.length) ask += `Still searching for ${searching.join(", ")} (they'll be left out).\n`;
+  if (ask && !confirm(ask + "Send what's picked?")) return;
+  $("finish").disabled = true;
+  try { await post("/finish", { picks }); finished("Sent", "The preview is in Discord: check the crops and swaps there, then Upload."); }
+  catch (err) { alert(err.message); $("finish").disabled = false; }
+};
+
+$("cancel").onclick = async () => {
+  if (!confirm("Cancel this run? Nothing gets uploaded.")) return;
+  await post("/cancel", {}).catch(() => {});
+  finished("Cancelled", "Nothing was uploaded. Run /pinterest again any time.");
+};
+
+function finished(title, text) {
+  done = true;
+  $("ovTitle").textContent = title;
+  $("ovText").textContent = text;
+  $("overlay").classList.add("on");
+}
+
+// [[ Helpers ]]
+function fallback(img, pin) {  // (Pinterest's own copy first; through the bot if the browser can't load it)
+  img.onerror = () => { img.onerror = null; img.src = api(`/img?u=${encodeURIComponent(pin.url)}`); };
+}
+function esc(s) { return String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+const attr = esc;
+
+poll();
+</script>
+</body>
+</html>

@@ -14,9 +14,9 @@ return {
 		{
 			Name = "Don't Wanna Cry",
 			Year = 2017,
-			MusicId = "rbxassetid://76865069794539",
+			MusicId = "rbxassetid://87735660443448",
 			Volume = 1.65,
-			PlaybackSpeed = 0.69,
+			PlaybackSpeed = 0.80,
 			TimePosition = 0,
 			ChorusPosition = 41.2,
 		},
@@ -99,8 +99,8 @@ return {
 		{
 			Name = "F*ck My Life",
 			Year = 2023,
-			MusicId = "rbxassetid://70773739086123",
-			PlaybackSpeed = 0.57,
+			MusicId = "rbxassetid://115983132910599",
+			PlaybackSpeed = 0.50,
 			TimePosition = 0.5,-- TODO: tune (Song Tuner)
 			ChorusPosition = 52.9,
 		},

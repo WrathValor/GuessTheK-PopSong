@@ -1050,8 +1050,10 @@ function Build.SeasonRewards(frames: Instance)
 end
 
 -- Season titles: the rounded "S0" box (TitleChip.BuildBadge) in every chip that shows a player's
--- own title: the Profile, the inspect card and the two queue walk-on cards. Hidden until a season
--- title (SeasonConstants.SEASON_TITLES) is painted into the chip.
+-- own title: the Profile (its card, the Titles page's worn chip and rows), the inspect card, the
+-- two queue walk-on cards, the results winner and the purchase reveal. Hidden until a season
+-- title is painted into the chip. Each also gets the badge icon and look pieces (BuildIcon /
+-- BuildFx), so the S1 DEBUT stage chips (board 140c) show their mic, spotlight and glints.
 function Build.SeasonTitleReward(frames: Instance)
 	local right = frames.Season.Panel.Pages.Track.Right
 	for _, holder in right.Milestones:GetChildren() do
@@ -1066,14 +1068,23 @@ function Build.SeasonTitleReward(frames: Instance)
 end
 
 function Build.SeasonTitleBadges(frames: Instance)
+	local titles = frames.Profile.Panel.TitlesPage
 	local chips = {
-		frames.Profile.Panel.Content.Left.Photocard.Face.Chips.Title,
+		frames.Profile.Left.Photocard.Face.Chips.Title,
+		titles.Wearing.Chip,
+		titles.Titles.Template.Chip,
 		frames.PlayerCard.Panel.Top.Chips.Title,
 		frames.Queue.WalkOn.ChipA.Badges.Title,
 		frames.Queue.WalkOn.ChipB.Badges.Title,
+		frames.Results.Panel.Winner.Title,
+		frames.Purchased.Items.CardTemplate.Inner.Face.Art.TitleArt.Chip,
 	}
 	for _, chip in chips do
 		TitleChip.BuildBadge(chip, chip.TextSize, chip.FontFace)
+		if not chip:FindFirstChild("BadgeIcon") then
+			TitleChip.BuildIcon(chip, chip.TextSize)
+		end
+		TitleChip.BuildFx(chip)
 	end
 end
 

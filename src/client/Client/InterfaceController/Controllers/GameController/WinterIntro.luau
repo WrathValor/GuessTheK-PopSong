@@ -2,7 +2,7 @@
 -- The WINTER ROUND moment before the event's double-points Christmas round (like the final
 -- round's ENCORE, ./EncoreBanner, but shorter):
 --   in:   the stage dims, an icy "WINTER ROUND" sign with snow on its lid pops in with a twist,
---         then the "×2 POINTS" and "+3 Snowflakes" stickers pop in one after another while
+--         then the "×2 POINTS" and "+30 Snowflakes" stickers pop in one after another while
 --         snowflakes drift down the screen
 --   out:  the stickers snap away, the sign pops out, the dim lifts; the WINTER ROUND chip
 --         (./WinterTag) is under the scoreboard for the round itself
@@ -129,12 +129,12 @@ function WinterIntro.Build(gameFrame: Instance)
 	local times, tface = sticker(stage, "Times", UDim2.fromOffset(905, 238), Vector2.new(170, 70), YELLOW, 7, 48)
 	label(tface, "Label", { Size = UDim2.fromScale(1, 1), TextSize = 30, Text = "×2 POINTS", ZIndex = 50 })
 
-	-- +3 Snowflakes to the first right answer (under the sign)
+	-- +30 Snowflakes to the first right answer (under the sign)
 	local flakes, fface = sticker(stage, "Flakes", UDim2.fromOffset(640, 470), Vector2.new(440, 64), CREAM, 2, 48)
 	local row = new("Frame", { Name = "Row", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 50 }, fface)
 	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, row)
 	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(34, 34), BackgroundTransparency = 1, Image = FLAKE_ICON, ZIndex = 50 }, row)
-	label(row, "Label", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), FontFace = BODY, TextSize = 26, Text = "First right answer: +3 Snowflakes", ZIndex = 50 })
+	label(row, "Label", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), FontFace = BODY, TextSize = 26, Text = "First right answer: +30 Snowflakes", ZIndex = 50 })
 
 	return root, times, flakes
 end

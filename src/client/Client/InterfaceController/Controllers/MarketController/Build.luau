@@ -14,6 +14,15 @@
 --                    Filters and the Feed's Item template). Build.MyListings rebuilds just this.
 --   Detail         – the card detail over everything (dim, the big card, last 5 sales, this
 --                    copy's story, other copies, PRICE and BUY FOR)
+--   Pages.Wishlist – (board 113, Build.Wishlist) Panel: MY WISHLIST + count, List of Row
+--                    templates (the card, name, line, rarity, on sale / waiting, from price,
+--                    VIEW, Unwish: "Remove") and Empty. Build.Wishlist also adds the Wishlist tab, Browse's
+--                    "On my wishlist" toggle (Filters.Wish), a Want chip on Sell's Item and the
+--                    Detail's Wish button under the card.
+--   Offer / Offers – (board 104b, Build.Offers) MAKE AN OFFER (your cards, 5 slots, coins,
+--                    worth, SEND) and a listing's offers (Accept / Decline) or yours out; plus
+--                    Sell's Kind (Buy now / Offers only) + TakeOffers, the Detail's Offer button,
+--                    Tags.Offers and YourOffer, My listings' YourOffers and each row's Offers chip.
 -- Photocards are Modules/UI/Photocard builds (MarketController paints them). Run once in Edit
 -- (again = rebuilt; an old frame is replaced):
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("MarketController", true).Build
@@ -54,8 +63,8 @@ local CLOSE_ICON = "rbxassetid://118345756178429"
 local COIN = Currencies.Coins.Icon
 
 local Build = {}
-Build.TABS = { "Browse", "Sell", "Listings" }
-Build.TAB_NAMES = { Browse = "Browse", Sell = "Sell", Listings = "My listings" }
+Build.TABS = { "Browse", "Sell", "Listings", "Wishlist" }
+Build.TAB_NAMES = { Browse = "Browse", Sell = "Sell", Listings = "My listings", Wishlist = "Wishlist" }
 Build.RARITY_NAMES = { standard = "Standard", selca = "Selca", store = "Store", luckydraw = "Lucky Draw", fansign = "Fansign", polaroid = "Signed Polaroid", oneofone = "One of One" }
 Build.SORT_NAMES = { Price = "Lowest price", Newest = "Newest", Rarest = "Rarest", Serial = "Low serial" }
 Build.HOUR_NAMES = { [24] = "24 h", [48] = "48 h", [168] = "7 days" }
@@ -445,10 +454,12 @@ local function tile(grid: Instance, i: number)
 	np.PaddingLeft, np.PaddingRight = UDim.new(0, 5), UDim.new(0, 5)
 	local ns = newTag:FindFirstChildOfClass("UIStroke") :: UIStroke
 	ns.Thickness = 2
-	text(face, "Line", { Position = UDim2.fromOffset(14, 170), Size = UDim2.fromOffset(178, 14), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, Text = "Group · Album · by seller" })
+	-- (the line cuts off with "…" rather than shrinking: a long seller name made it tiny)
+	local line = text(face, "Line", { Position = UDim2.fromOffset(14, 168), Size = UDim2.fromOffset(178, 14), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Group · Album · by seller" })
+	line:SetAttribute("FitTextSkip", true)
 	local p = price(face, "Price", 0, 18, 15)
-	p.Position = UDim2.fromOffset(14, 192)
-	button(face, "View", 110, 184, 82, 32, CREAM, "VIEW", 13, 3)
+	p.Position = UDim2.fromOffset(14, 194)
+	button(face, "View", 110, 189, 82, 30, CREAM, "VIEW", 13, 3)
 end
 
 local function grid(page: Instance)
@@ -618,15 +629,18 @@ local function listings(page: Instance)
 	row(chips, 6)
 	tag(chips, "Status", 1, C("FF9EC4"), "SOLD", 24)
 	tag(chips, "Who", 2, WHITE, "to someone · 2 h ago", 24)
+	-- (a pill: the fill is never narrower than it is tall, so a nearly empty bar is a round dot)
 	local bar = new("Frame", { Name = "Bar", LayoutOrder = 3, Size = UDim2.fromOffset(110, 10), BackgroundColor3 = SAND }, chips)
-	corner(bar, 5)
+	corner(bar, UDim.new(0.5, 0))
 	stroke(bar, 2)
 	local fill = new("Frame", { Name = "Fill", Size = UDim2.fromScale(0.5, 1), BackgroundColor3 = MINT, BorderSizePixel = 0 }, bar)
-	corner(fill, 5)
+	corner(fill, UDim.new(0.5, 0))
+	new("UISizeConstraint", { MinSize = Vector2.new(10, 0) }, fill)
 	tag(chips, "Rank", 4, SAND, "3rd cheapest", 24)
+	-- (price + "you get" on the title's two lines: the chips' row under them can run long)
 	local p1 = price(face, "Price", 0, 20, 18)
-	p1.Position = UDim2.fromOffset(410, 18)
-	text(face, "Get", { Position = UDim2.fromOffset(410, 44), Size = UDim2.fromOffset(170, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "you get 6,120" })
+	p1.Position = UDim2.fromOffset(410, 9)
+	text(face, "Get", { Position = UDim2.fromOffset(410, 33), Size = UDim2.fromOffset(170, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "you get 6,120" })
 	button(face, "Action", 594, 25, 130, 42, CREAM, "CANCEL", 14, 3)
 
 	text(p, "Empty", { Position = UDim2.fromOffset(40, 300), Size = UDim2.fromOffset(700, 80), FontFace = HEAD, TextSize = 17, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Text = "Nothing on sale yet. List a card from the Sell tab.", Visible = false })
@@ -773,6 +787,321 @@ local function detail(root: Instance)
 	price(inner, "Amount", 2, 22, 20)
 end
 
+-- every button above its <name>Shadow: they're siblings at the same ZIndex, and the order of
+-- same-ZIndex siblings isn't kept when the UI is cloned to a player (a WishShadow drew over Wish)
+local function liftButtons(root: Instance)
+	for _, d in root:GetDescendants() do
+		if d:IsA("GuiButton") and d.Parent then
+			local shadow = d.Parent:FindFirstChild(d.Name .. "Shadow")
+			if shadow and shadow:IsA("GuiObject") and d.ZIndex <= shadow.ZIndex then
+				d.ZIndex = shadow.ZIndex + 1
+			end
+		end
+	end
+end
+
+-- [[ Wishlist (design board "113 · Wishlist") ]]
+
+local function wishPage(page: Instance)
+	local p = card(page, "Panel", 40, 128, 1200, 552, CREAM, 22, 8, 4)
+	titleRow(p, 24, 14, "MY WISHLIST", "0 of 20 · listed ones first")
+	local scroll = new("ScrollingFrame", {
+		Name = "List",
+		Position = UDim2.fromOffset(4, 52),
+		Size = UDim2.fromOffset(1192, 496),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = INK,
+	}, p)
+	new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 4) }, scroll)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 20), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 12) }, scroll)
+	local holder = new("Frame", { Name = "Row", Size = UDim2.fromOffset(1150, 96), BackgroundTransparency = 1, Visible = false }, scroll)
+	local face = card(holder, "Face", 0, 0, 1144, 88, WHITE, 14, 3, 3)
+	local pc = asTile(Photocard.Build(face, "Card", 54, 72))
+	pc.Position = UDim2.fromOffset(12, 8)
+	text(face, "Title", { Position = UDim2.fromOffset(80, 10), Size = UDim2.fromOffset(360, 22), FontFace = HEAD, TextSize = 16, Text = "Member" })
+	text(face, "Line", { Position = UDim2.fromOffset(80, 32), Size = UDim2.fromOffset(360, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "Group · Album" })
+	local chips = new("Frame", { Name = "Chips", Position = UDim2.fromOffset(80, 54), Size = UDim2.fromOffset(360, 24), BackgroundTransparency = 1 }, face)
+	row(chips, 6)
+	tag(chips, "Rarity", 1, PINK, "Fansign", 22)
+	text(face, "OnSale", { Position = UDim2.fromOffset(560, 18), Size = UDim2.fromOffset(240, 20), TextSize = 15, TextColor3 = C("2E8B57"), TextXAlignment = Enum.TextXAlignment.Right, Text = "3 on sale" })
+	local from = new("Frame", { Name = "From", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(800, 44), Size = UDim2.fromOffset(240, 22), BackgroundTransparency = 1 }, face)
+	row(from, 5, Enum.HorizontalAlignment.Right)
+	text(from, "Label", { LayoutOrder = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 18), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextTruncate = Enum.TextTruncate.None, Text = "from" })
+	price(from, "Price", 2, 18, 15)
+	button(face, "View", 834, 22, 130, 42, MINT, "VIEW", 15, 3)
+	text(face, "Waiting", { Position = UDim2.fromOffset(834, 22), Size = UDim2.fromOffset(130, 42), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, Text = "we'll tell you", Visible = false })
+	new("TextButton", { Name = "Unwish", Position = UDim2.fromOffset(990, 22), Size = UDim2.fromOffset(130, 42), BackgroundTransparency = 1, AutoButtonColor = false, FontFace = BODY, TextSize = 13, TextColor3 = MUTED, RichText = true, Text = "<u>Remove</u>" }, face)
+	text(p, "Empty", { Position = UDim2.fromOffset(140, 230), Size = UDim2.fromOffset(920, 80), FontFace = HEAD, TextSize = 17, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Text = "Your wishlist is empty. Tap a card you don't have in your binder, or a card on the Market, to add it.", Visible = false })
+end
+
+-- adds the Wishlist to a built Market (safe to run again). Edit mode:
+--   require(c).Wishlist(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
+function Build.Wishlist(frames: Instance)
+	local root = frames.Market
+	-- the tab (a copy of My listings', with its badge)
+	local tabs = root.Header.Tabs
+	local old = tabs:FindFirstChild("Wishlist")
+	if old then
+		old:Destroy()
+	end
+	local tab = tabs.Listings:Clone()
+	tab.Name = "Wishlist"
+	tab.LayoutOrder = 4
+	tab.Label.Text = Build.TAB_NAMES.Wishlist
+	tab.Badge.Visible = false
+	tab.Parent = tabs
+	-- the page
+	local oldPage = root.Pages:FindFirstChild("Wishlist")
+	if oldPage then
+		oldPage:Destroy()
+	end
+	local page = new("Frame", { Name = "Wishlist", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root.Pages)
+	wishPage(page)
+	-- Browse: "On my wishlist"
+	local f = root.Pages.Browse.Filters
+	local oldT = f:FindFirstChild("Wish")
+	if oldT then
+		oldT:Destroy()
+	end
+	toggle(f, "Wish", 16, 474, "On my wishlist")
+	-- Sell: how many players want each of your cards
+	local item = root.Pages.Sell.Cards.List.Item
+	local oldC = item:FindFirstChild("Want")
+	if oldC then
+		oldC:Destroy()
+	end
+	local want = text(item, "Want", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(60, 152), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), BackgroundTransparency = 0, BackgroundColor3 = PINK, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.None, Text = "3 WANT THIS", Visible = false, ZIndex = 8 })
+	corner(want, 7)
+	stroke(want, 2)
+	pad(want, 6)
+	-- Detail: a Wish button under the card
+	local panel = root.Detail.Panel
+	for _, n in { "Wish", "WishShadow" } do
+		local o = panel:FindFirstChild(n)
+		if o then
+			o:Destroy()
+		end
+	end
+	panel.CardChips.Position = UDim2.fromOffset(28, 380)
+	button(panel, "Wish", 58, 424, 200, 30, PINK, "ADD TO WISHLIST", 12, 3)
+	require(ReplicatedStorage.Modules.UI.CenterButtons).Apply(page)
+	require(ReplicatedStorage.Modules.UI.CenterButtons).Apply(panel)
+	liftButtons(root)
+	return page
+end
+
+-- [[ Offers (Market v2, design board "104b · Market v2 · offers") ]]
+
+local LILAC = C("B9A6FF")
+-- (an Edit session can hold an older MarketConstants from before offers: these are layout sizes)
+local OFFER_CARDS = MarketConstants.OFFER_CARDS or 5
+local OFFER_LIVE = MarketConstants.OFFER_LIVE or 3
+
+-- a full-screen overlay: Dim + Panel (980×560) with a Close
+local function overlay(root: Instance, name: string): (Frame, Frame)
+	local old = root:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+	local o = new("Frame", { Name = name, Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false, ZIndex = 8 }, root)
+	local dim = new("TextButton", { Name = "Dim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 360), Size = UDim2.fromOffset(4000, 4000), BackgroundColor3 = C("141028"), BackgroundTransparency = 0.28, BorderSizePixel = 0, AutoButtonColor = false, Text = "" }, o)
+	dim:SetAttribute("NoButtonScale", true)
+	dim.Active = true
+	local PW = 980
+	local p = card(o, "Panel", 150, 90, PW, 560, CREAM, 22, 8, 4)
+	p.Active = true
+	local cs = new("Frame", { Name = "CloseShadow", Position = UDim2.fromOffset(PW - 18 - 42, 16), Size = UDim2.fromOffset(48, 48), BackgroundColor3 = INK }, p)
+	corner(cs, 15)
+	local close = new("ImageButton", { Name = "Close", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(PW - 39, 37), Size = UDim2.fromOffset(42, 42), BackgroundColor3 = RED, Image = "", AutoButtonColor = false }, p)
+	corner(close, 12)
+	stroke(close, 3)
+	local x = icon(close, "Icon", CLOSE_ICON, 16)
+	x.AnchorPoint = Vector2.new(0.5, 0.5)
+	x.Position = UDim2.fromScale(0.5, 0.5)
+	return o, p
+end
+
+-- MAKE AN OFFER: your cards (a VirtualGrid of Item), filters, and the box: 5 Slots, coins, worth, SEND
+local function offerSheet(root: Instance)
+	local _, p = overlay(root, "Offer")
+	text(p, "Title", { Position = UDim2.fromOffset(24, 18), Size = UDim2.fromOffset(260, 30), FontFace = HEAD, TextSize = 22, TextTruncate = Enum.TextTruncate.None, Text = "MAKE AN OFFER" })
+	text(p, "Sub", { Position = UDim2.fromOffset(280, 24), Size = UDim2.fromOffset(560, 20), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, Text = "for seller's Member · Rarity" })
+	local f = new("Frame", { Name = "Filters", Position = UDim2.fromOffset(24, 62), Size = UDim2.fromOffset(600, 28), BackgroundTransparency = 1 }, p)
+	local x = 0
+	for _, spec in { { "All", "All", 56 }, { "Rare", "Lucky Draw+", 112 }, { "Numbered", "Numbered", 100 }, { "Dupes", "Dupes only", 104 } } do
+		chip(f, spec[1], x, 0, spec[3], spec[2])
+		x += spec[3] + 8
+	end
+	local scroll = new("ScrollingFrame", {
+		Name = "Cards",
+		Position = UDim2.fromOffset(8, 100),
+		Size = UDim2.fromOffset(628, 448),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = UDim2.new(),
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = INK,
+	}, p)
+	new("UIGridLayout", { CellSize = UDim2.fromOffset(112, 170), CellPadding = UDim2.fromOffset(8, 12), SortOrder = Enum.SortOrder.LayoutOrder }, scroll)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingTop = UDim.new(0, 12), PaddingBottom = UDim.new(0, 10) }, scroll)
+	local item = new("TextButton", { Name = "Item", Size = UDim2.fromOffset(112, 170), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false }, scroll)
+	local ring = new("Frame", { Name = "Ring", Position = UDim2.fromOffset(5, 1), Size = UDim2.fromOffset(102, 134), BackgroundTransparency = 1, Visible = false }, item)
+	corner(ring, 13)
+	stroke(ring, 4, RED)
+	local pc = asTile(Photocard.Build(item, "Card", 96, 128))
+	pc.Position = UDim2.fromOffset(8, 4)
+	local tick = text(item, "Tick", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(100, 8), Size = UDim2.fromOffset(24, 24), BackgroundTransparency = 0, BackgroundColor3 = MINT, FontFace = HEAD, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Text = "✓", Visible = false, ZIndex = 6 })
+	corner(tick, 12)
+	stroke(tick, 2.5)
+	text(item, "Title", { Position = UDim2.fromOffset(0, 136), Size = UDim2.fromOffset(112, 17), FontFace = HEAD, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Text = "Member" })
+	text(item, "Line", { Position = UDim2.fromOffset(0, 153), Size = UDim2.fromOffset(112, 14), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, Text = "Lucky Draw · ×2" })
+	text(p, "Empty", { Position = UDim2.fromOffset(40, 260), Size = UDim2.fromOffset(560, 60), FontFace = HEAD, TextSize = 16, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Text = "No cards here to offer", Visible = false })
+
+	-- what you're offering
+	local box = card(p, "Box", 656, 70, 300, 300, WHITE, 16, 4, 3)
+	text(box, "Label", { Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(160, 22), FontFace = HEAD, TextSize = 16, Text = "YOU OFFER" })
+	text(box, "Count", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(284, 15), Size = UDim2.fromOffset(110, 18), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Right, Text = "0 of 5 cards" })
+	-- (5 slots across 268: 46 wide, 9 apart; a card's level stars sit above it, hence the top gap)
+	local slots = new("Frame", { Name = "Slots", Position = UDim2.fromOffset(16, 46), Size = UDim2.fromOffset(268, 64), BackgroundTransparency = 1 }, box)
+	for i = 1, OFFER_CARDS do
+		local slot = new("Frame", { Name = `Slot{i}`, Position = UDim2.fromOffset((i - 1) * 55.5, 0), Size = UDim2.fromOffset(46, 62), BackgroundColor3 = SAND }, slots)
+		corner(slot, 8)
+		stroke(slot, 2, C("B9A6FF"))
+		local mini = asTile(Photocard.Build(slot, "Card", 46, 62))
+		mini.Visible = false
+	end
+	local names = text(box, "Names", { Position = UDim2.fromOffset(16, 118), Size = UDim2.fromOffset(268, 28), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, TextWrapped = true, TextTruncate = Enum.TextTruncate.AtEnd, TextYAlignment = Enum.TextYAlignment.Top, Text = "Tap your cards on the left to add them" })
+	names:SetAttribute("FitTextSkip", true)
+	lab(box, "CoinsLab", 16, 152, "PLUS COINS")
+	button(box, "Minus", 16, 174, 40, 42, WHITE, "−", 20, 3)
+	local cbox = new("Frame", { Name = "Coins", Position = UDim2.fromOffset(64, 172), Size = UDim2.fromOffset(172, 46), BackgroundColor3 = WHITE }, box)
+	corner(cbox, 12)
+	stroke(cbox, 3)
+	row(cbox, 6, Enum.HorizontalAlignment.Center)
+	icon(cbox, "Coin", COIN, 20, 1)
+	new("TextBox", { Name = "Input", LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 40), BackgroundTransparency = 1, FontFace = HEAD, TextSize = 19, TextColor3 = INK, Text = "0", ClearTextOnFocus = false }, cbox)
+	button(box, "Plus", 244, 174, 40, 42, WHITE, "+", 20, 3)
+	text(box, "Have", { Position = UDim2.fromOffset(16, 224), Size = UDim2.fromOffset(268, 16), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Right, Text = "of 18,420" })
+	local w = new("Frame", { Name = "Worth", Position = UDim2.fromOffset(16, 254), Size = UDim2.fromOffset(268, 26), BackgroundTransparency = 1 }, box)
+	text(w, "Label", { Size = UDim2.fromOffset(140, 26), TextSize = 14, Text = "Worth about" })
+	local wv = price(w, "Value", 0, 18, 15)
+	wv.AnchorPoint = Vector2.new(1, 0)
+	wv.Position = UDim2.fromOffset(268, 4)
+	button(p, "Send", 656, 392, 300, 52, MINT, "SEND OFFER", 18, 4)
+	text(p, "Note", { Position = UDim2.fromOffset(656, 456), Size = UDim2.fromOffset(300, 80), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Text = `Your cards and coins are held until they answer. Declined, sold to someone else, cancelled or the listing ends: it all comes back. Up to {OFFER_CARDS} cards; {OFFER_LIVE} offers waiting at a time.` })
+end
+
+-- the offers on one of your listings (Accept / Decline), or your own offers out (Cancel)
+local function offersSheet(root: Instance)
+	local _, p = overlay(root, "Offers")
+	local pc = asTile(Photocard.Build(p, "Card", 62, 84))
+	pc.Position = UDim2.fromOffset(24, 18)
+	text(p, "Title", { Position = UDim2.fromOffset(102, 26), Size = UDim2.fromOffset(760, 30), FontFace = HEAD, TextSize = 22, Text = "Offers for Member · Rarity" })
+	text(p, "Sub", { Position = UDim2.fromOffset(102, 60), Size = UDim2.fromOffset(760, 34), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Text = "Buy now 7,200 · 2 d left. Take an offer and the others go back to their senders." })
+	local scroll = new("ScrollingFrame", {
+		Name = "List",
+		Position = UDim2.fromOffset(8, 116),
+		Size = UDim2.fromOffset(964, 432),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = INK,
+	}, p)
+	new("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) }, scroll)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 16), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 12) }, scroll)
+	local holder = new("Frame", { Name = "Row", Size = UDim2.fromOffset(934, 96), BackgroundTransparency = 1, Visible = false }, scroll)
+	local face = card(holder, "Face", 0, 0, 928, 88, WHITE, 14, 3, 3)
+	-- (names cut off with "…" before the cards, rather than shrinking)
+	local who = text(face, "Who", { Position = UDim2.fromOffset(16, 10), Size = UDim2.fromOffset(166, 20), FontFace = HEAD, TextSize = 15, TextTruncate = Enum.TextTruncate.AtEnd, Text = "name" })
+	who:SetAttribute("FitTextSkip", true)
+	local sub = text(face, "Sub", { Position = UDim2.fromOffset(16, 31), Size = UDim2.fromOffset(166, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextTruncate = Enum.TextTruncate.AtEnd, Text = "2 cards + coins" })
+	sub:SetAttribute("FitTextSkip", true)
+	local best = text(face, "Best", { Position = UDim2.fromOffset(16, 54), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), BackgroundTransparency = 0, BackgroundColor3 = YELLOW, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.None, Text = "BEST VALUE", Visible = false })
+	corner(best, 7)
+	stroke(best, 2)
+	pad(best, 7)
+	local cards = new("Frame", { Name = "Cards", Position = UDim2.fromOffset(196, 10), Size = UDim2.fromOffset(290, 68), BackgroundTransparency = 1 }, face)
+	for i = 1, OFFER_CARDS do
+		local mini = asTile(Photocard.Build(cards, `C{i}`, 50, 68))
+		mini.Position = UDim2.fromOffset((i - 1) * 56, 0)
+		mini.Visible = false
+	end
+	text(face, "NoCards", { Position = UDim2.fromOffset(196, 10), Size = UDim2.fromOffset(290, 68), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, Text = "No cards: coins only", Visible = false })
+	local plus = new("Frame", { Name = "Plus", Position = UDim2.fromOffset(500, 20), Size = UDim2.fromOffset(170, 24), BackgroundTransparency = 1 }, face)
+	row(plus, 6)
+	text(plus, "Label", { LayoutOrder = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), TextSize = 15, TextTruncate = Enum.TextTruncate.None, Text = "+" })
+	price(plus, "Coins", 2, 18, 15)
+	text(face, "Worth", { Position = UDim2.fromOffset(500, 48), Size = UDim2.fromOffset(170, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "worth about 6,700" })
+	button(face, "Accept", 684, 22, 110, 44, MINT, "ACCEPT", 14, 3)
+	button(face, "Decline", 806, 22, 106, 44, WHITE, "DECLINE", 14, 3)
+	text(p, "Empty", { Position = UDim2.fromOffset(60, 260), Size = UDim2.fromOffset(860, 60), FontFace = HEAD, TextSize = 16, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Center, TextWrapped = true, Text = "No offers yet. They show up here (and you hear about them) as they come in.", Visible = false })
+end
+
+-- adds offers to a built Market (safe to run again). Edit mode:
+--   require(c).Offers(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
+function Build.Offers(frames: Instance)
+	local root = frames.Market
+	local CB = require(ReplicatedStorage.Modules.UI.CenterButtons)
+	local function clear(parent: Instance, names: { string })
+		for _, n in names do
+			local o = parent:FindFirstChild(n)
+			if o then
+				o:Destroy()
+			end
+		end
+	end
+
+	-- Sell: how to sell (Buy now / Offers only) and "Take offers too"
+	local body = root.Pages.Sell.Form.Body
+	clear(body, { "Kind", "TakeOffers" })
+	-- (under the pricing help, as wide as it; the switch beside the LISTED FOR chips)
+	local kind = new("Frame", { Name = "Kind", Position = UDim2.fromOffset(194, 242), Size = UDim2.fromOffset(358, 28), BackgroundTransparency = 1 }, body)
+	chip(kind, "Buy", 0, 0, 175, "Buy now")
+	chip(kind, "Offers", 183, 0, 175, "Offers only")
+	toggle(body, "TakeOffers", 340, 394, "Take offers too")
+
+	-- the detail: MAKE AN OFFER beside BUY, the listing's offers tag, and your offer on it
+	local panel = root.Detail.Panel
+	clear(panel, { "Offer", "OfferShadow", "YourOffer" })
+	clear(panel.Tags, { "Offers" })
+	button(panel, "Offer", 762, 368, 150, 62, LILAC, "MAKE AN OFFER", 14, 4)
+	tag(panel.Tags, "Offers", 4, LILAC, "TAKES OFFERS")
+	local yo = new("Frame", { Name = "YourOffer", Position = UDim2.fromOffset(316, 304), Size = UDim2.fromOffset(596, 40), BackgroundColor3 = C("FFF6D6"), Visible = false }, panel)
+	corner(yo, 12)
+	stroke(yo, 2.5)
+	text(yo, "Label", { Position = UDim2.fromOffset(12, 0), Size = UDim2.fromOffset(470, 40), TextSize = 13, RichText = true, Text = "<b>YOUR OFFER</b> · 2 cards + 1,500 · waiting for seller" })
+	new("TextButton", { Name = "Cancel", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromOffset(584, 20), Size = UDim2.fromOffset(100, 30), BackgroundTransparency = 1, FontFace = BODY, TextSize = 13, TextColor3 = INK, RichText = true, Text = "<u>Cancel offer</u>", TextXAlignment = Enum.TextXAlignment.Right, AutoButtonColor = false, ZIndex = 2 }, yo)
+
+	-- My listings: a listing's offers (a chip on its row) and YOUR OFFERS (yours out)
+	local mineP = root.Pages.Listings.Panel
+	clear(mineP, { "YourOffers", "YourOffersShadow" })
+	button(mineP, "YourOffers", 990, 12, 186, 34, LILAC, "YOUR OFFERS", 13, 3)
+	local chips = mineP.List.Row.Face.Chips
+	clear(chips, { "Offers" })
+	local ob = new("TextButton", { Name = "Offers", LayoutOrder = 5, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 24), BackgroundColor3 = LILAC, AutoButtonColor = false, FontFace = BODY, TextSize = 13, TextColor3 = INK, Text = "3 OFFERS", Visible = false }, chips)
+	corner(ob, 9)
+	stroke(ob, 2.5)
+	pad(ob, 10)
+
+	offerSheet(root)
+	offersSheet(root)
+	CB.Apply(body)
+	CB.Apply(panel)
+	CB.Apply(mineP)
+	CB.Apply(root.Offer)
+	CB.Apply(root.Offers)
+	liftButtons(root)
+end
+
 -- [[ Build ]]
 
 function Build.Build(frames: Instance)
@@ -818,6 +1147,8 @@ function Build.Build(frames: Instance)
 	root.Parent = frames
 	-- centre every button's AnchorPoint so the ButtonScale tween grows from the middle
 	require(ReplicatedStorage.Modules.UI.CenterButtons).Apply(root)
+	Build.Wishlist(frames)
+	Build.Offers(frames)
 	return root
 end
 

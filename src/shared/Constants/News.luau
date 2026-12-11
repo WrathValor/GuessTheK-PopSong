@@ -31,6 +31,28 @@ return table.freeze({
 
 	Updates = table.freeze({
 		{
+			Id = "2026-12-races",
+			Name = "Encore Races!",
+			Version = "v2.1",
+			Date = "Dec 12th, 2026",
+			Art = { Icon = "Duel", Back = "B9A6FF", Front = "FAF6E9", Top = "FF9EC4", Bottom = "FFE07A" },
+			Featured = {
+				{ Icon = "Duel", Colour = "FF9EC4", Title = "Encore Races", Body = "Race up to 3 other players down the street on the same songs. Most gates cleared wins." },
+				{ Icon = "Stage", Colour = "9ED8F5", Title = "New PLAY menu", Body = "Solo, Casual and Ranked in one place. Search in the background and keep playing while you wait." },
+				{ Icon = "Photocard", Colour = "A7E9B8", Title = "Upgrades + Trade-ins", Body = "Roll upgrades onto your cards, and trade spare copies in for rarer ones." },
+				{ Icon = "Ranks", Colour = "FFE07A", Title = "Ranked is coming", Body = "Ranked Duel and Ranked Encore, each with its own rank. Check the Ranks screen in PLAY." },
+			},
+			Also = {
+				{ Tag = "NEW", Text = "Every 10 right answers drops a free pack ticket (up to 8 a day)" },
+				{ Tag = "NEW", Text = "Daily login: something to open every day, a premium pack on day 7 and 14" },
+				{ Tag = "NEW", Text = "No rival on this server? We look in every server after 15 seconds" },
+				{ Tag = "NEW", Text = "Encore Run has a new HUD" },
+				{ Tag = "FIX", Text = "Songs that wouldn't play are swapped instantly, and 65 songs got fresh clips" },
+				{ Tag = "FIX", Text = "You're told when every stage is busy instead of waiting forever" },
+				{ Tag = "FIX", Text = "Your pinned cards no longer block the answers during a duel" },
+			},
+		},
+		{
 			Id = "2026-12-kpopped",
 			Name = "K-POPPED!",
 			Version = "v2.0",

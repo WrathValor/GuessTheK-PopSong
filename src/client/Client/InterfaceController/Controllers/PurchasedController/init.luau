@@ -8,8 +8,10 @@
 -- What triggers it (no one has to call it):
 --   ShopRemote reply  { Message = "Result", Ok = true, Action = "BuySet" | "BuyItem" | "BuyStyle", Id, Kind }
 --                     – coin buys; the server has already equipped them
---   SeasonRemote reply { Message = "Result", Action = "Claim", Ok = true, Kind = "Banner" |
---                     "Photocard", N } – a Season Track banner / photocard (EQUIP NOW puts it on)
+--   SeasonRemote reply { Message = "Result", Action = "Claim", Ok = true, Row, N } or
+--                     { Action = "ClaimAll", Ok = true, Tiers = { { Row, N } } } – Season Pass
+--                     tiers: currencies, potion time and packs added up, then each cosmetic
+--                     (EQUIP NOW puts the stages / mics / banners / photocards on)
 --   RewardsRemote reply { Message = "Result", Action = "RedeemCode", Ok = true, Code, Rewards }
 --                     – a shop code: everything it gave (RewardsCatalog.CodeRewards)
 --   RewardsRemote reply { Action = "ClaimFanclub", Ok = true, Rewards } – the Discord window's
@@ -54,6 +56,7 @@ local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
+local CardUpConstants = require(ReplicatedStorage.Constants.CardUpConstants)
 local ProfileBuild = require(script.Parent.ProfileController.Build)
 local CosmeticView = require(ReplicatedStorage.Modules.UI.CosmeticView)
 local TierShine = require(ReplicatedStorage.Modules.UI.TierShine)
@@ -188,6 +191,63 @@ local function styleCard(kind: string, id: string)
 		Tag = if spec.Animated then "ANIMATED" else "NEW",
 		TagColour = if spec.Animated then "FF9EC4" else "9ED8F5",
 	}
+end
+
+-- the cards for Season Pass tiers (SeasonConstants TRACK / PREMIUM_TRACK specs): each cosmetic,
+-- then the coins, tickets, card points, potion time and packs added up; and what EQUIP NOW can
+-- put on. (An S1 cosmetic whose art isn't in yet isn't granted: no card.)
+local function seasonCards(specs: { any }): ({ any }, { any })
+	local cards, wearable = {}, {}
+	local sums = { Coins = 0, Ticket = 0, CardPoints = 0, Luck = 0 }
+	local packs, packOrder = {}, {}
+	for _, spec in specs do
+		local kind = spec.Kind
+		if sums[kind] then
+			sums[kind] += (if kind == "Luck" then spec.Minutes else spec.Amount) or 0
+		elseif kind == "Upgrade" then -- (card upgrades are gone: coins instead, SeasonService)
+			sums.Coins += (spec.Amount or 1) * Currencies.UPGRADE_COINS
+		elseif kind == "Pack" and spec.Pack then
+			if not packs[spec.Pack] then
+				packs[spec.Pack] = 0
+				table.insert(packOrder, spec.Pack)
+			end
+			packs[spec.Pack] += spec.Amount or 1
+		elseif kind == "Banner" or kind == "Photocard" then
+			local id = spec.Banner or spec.Photocard
+			if (kind == "Banner" and SeasonConstants.Banner(id).Id == id) or (kind == "Photocard" and SeasonConstants.Photocard(id)) then
+				table.insert(cards, styleCard(kind, id))
+				table.insert(wearable, { Kind = kind, Id = id })
+			end
+		elseif kind == "Mic" or kind == "Stage" then
+			local id = spec[kind]
+			if ShopCatalog.GetItem(kind, id) then
+				table.insert(cards, itemCard(kind, id))
+				table.insert(wearable, { Kind = kind, Id = id })
+			end
+		elseif kind == "Set" and spec.Set and ShopCatalog.GetSet(spec.Set) then
+			table.insert(cards, itemCard("Set", spec.Set))
+		elseif kind == "Title" and spec.Title then
+			table.insert(cards, titleCard(spec.Title))
+		end
+	end
+	if sums.Coins > 0 then
+		table.insert(cards, currencyCard("Coins", sums.Coins))
+	end
+	if sums.Ticket > 0 then
+		table.insert(cards, currencyCard("Tickets", sums.Ticket))
+	end
+	if sums.CardPoints > 0 then
+		table.insert(cards, { Name = `+{commas(sums.CardPoints)}`, Kind = "Card points", Colour = "FFE4EF", Image = CardUpConstants.POINTS_ICON, Tag = "POINTS", TagColour = "FFFFFF" })
+	end
+	if sums.Luck > 0 then
+		local look = ShopCatalog.ContentLook({ Kind = "Luck", Amount = sums.Luck })
+		table.insert(cards, { Name = look.Label, Kind = look.Sub, Colour = look.Colour, Image = look.Image, Tag = "POTION", TagColour = "B9A6FF" })
+	end
+	for _, key in packOrder do
+		local look = ShopCatalog.ContentLook({ Kind = "Premium", Id = key, Amount = packs[key] })
+		table.insert(cards, { Name = look.Label, Kind = look.Sub, Colour = look.Colour, Image = look.Image, Pack = key, Tag = string.upper(look.Sub), TagColour = "FFFFFF" })
+	end
+	return cards, wearable
 end
 
 -- the cards for a gift (GiftRemote "Received" / "Sent"): a coin item from Kind + Id, a Robux
@@ -498,26 +558,55 @@ function Purchased:Initialize(interface)
 		})
 	end), "Disconnect")
 
-	-- Season Track: a banner / photocard milestone gets the same reveal (it isn't worn yet)
+	-- Season Pass: one tier or CLAIM ALL, everything it gave (stages / mics / banners /
+	-- photocards aren't worn yet: EQUIP NOW puts them on). Over 4 cards, the rest follow on, 4 a reveal.
 	j:Add(SeasonRemote:Connect(function(packet)
-		if type(packet) ~= "table" or packet.Message ~= "Result" or packet.Action ~= "Claim" or not packet.Ok then
+		if type(packet) ~= "table" or packet.Message ~= "Result" or not packet.Ok then
 			return
 		end
-		local spec = SeasonConstants.TRACK[packet.N]
-		if not spec or (spec.Kind ~= "Banner" and spec.Kind ~= "Photocard") then
+		local tiers = nil
+		if packet.Action == "Claim" then
+			tiers = { { Row = packet.Row, N = packet.N } }
+		elseif packet.Action == "ClaimAll" and type(packet.Tiers) == "table" then
+			tiers = packet.Tiers
+		else
 			return
 		end
-		local id = spec.Banner or spec.Photocard
-		self:Show({
-			Banner = if spec.Kind == "Banner" then "NEW BANNER!" else "NEW PHOTOCARD!",
-			Sub = `Season Track · milestone {packet.N}`,
-			Cards = { styleCard(spec.Kind, id) },
-			Where = "Added to STYLE on your profile",
-			EquipText = "EQUIP NOW",
-			Equip = function()
-				ShopRemote:Fire({ Action = "EquipStyle", [spec.Kind] = id })
-			end,
-		})
+		local specs = {}
+		for _, t in tiers do
+			local spec = SeasonConstants.Row(t.Row)[t.N]
+			if spec then
+				table.insert(specs, spec)
+			end
+		end
+		local cards, wearable = seasonCards(specs)
+		if #cards == 0 then
+			return
+		end
+		local one = #tiers == 1
+		local sub = if one then `Season Pass · {if tiers[1].Row == "Premium" then "Premium " else ""}tier {tiers[1].N}` else `Season Pass · {#tiers} tiers`
+		local pages = math.ceil(#cards / 4)
+		for i = 1, #cards, 4 do
+			local first = i == 1
+			self:Show({
+				Banner = if one then "TIER CLAIMED!" else "PASS REWARDS!",
+				Sub = if pages > 1 then `{sub} · {math.ceil(i / 4)} of {pages}` else sub,
+				Cards = table.move(cards, i, math.min(i + 3, #cards), 1, {}),
+				Where = "Added to your Inventory",
+				EquipText = if first and #wearable > 0 then "EQUIP NOW" else nil,
+				Equip = if first and #wearable > 0
+					then function()
+						for _, w in wearable do
+							if w.Kind == "Mic" or w.Kind == "Stage" then
+								ShopRemote:Fire({ Action = "EquipItem", Kind = w.Kind, Id = w.Id })
+							else
+								ShopRemote:Fire({ Action = "EquipStyle", [w.Kind] = w.Id })
+							end
+						end
+					end
+					else nil,
+			})
+		end
 	end), "Disconnect")
 
 	-- Rewards screen: CLAIM ALL on level rewards, and the daily / weekly quest bonus

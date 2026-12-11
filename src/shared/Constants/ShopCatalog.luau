@@ -265,6 +265,11 @@ end
 -- (a concert runway: teal LED strips, a coral centre line, a tile video wall, fan lightsticks)
 table.insert(ShopCatalog.Stages, { Id = "SpotlightStage", Name = "Spotlight Stage", Rarity = "Legendary", Bg = "E3FBF8", Stage = "2EC4B6", Platform = "FF6F59", Reward = "Headliner" })
 table.insert(ShopCatalog.Mics, { Id = "SpotlightMic", Name = "Spotlight Mic", Rarity = "Legendary", Bg = "E3FBF8", Mic = "2EC4B6", Reward = "Headliner" })
+-- Ranked Season 1 pass only (Constants/SeasonConstants, board 140d): never in the shop
+table.insert(ShopCatalog.Stages, { Id = "S1DebutStage", Name = "S1 Debut Stage", Rarity = "Epic", Bg = "EFEAFF", Stage = "B9A6FF", Platform = "FFE07A", Reward = "Season" })
+table.insert(ShopCatalog.Mics, { Id = "S1DebutMic", Name = "S1 Debut Mic", Rarity = "Epic", Bg = "EFEAFF", Mic = "FFE07A", Reward = "Season" })
+table.insert(ShopCatalog.Stages, { Id = "S1PremiumStage", Name = "S1 Premium Stage", Rarity = "Legendary", Bg = "2B2346", Stage = "1E1B2E", Platform = "FFE07A", Reward = "Season" })
+table.insert(ShopCatalog.Mics, { Id = "S1PremiumMic", Name = "S1 Premium Mic", Rarity = "Legendary", Bg = "2B2346", Mic = "FF9EC4", Reward = "Season" })
 
 function ShopCatalog.GetBundle(id: string)
 	for _, b in ShopCatalog.Bundles do

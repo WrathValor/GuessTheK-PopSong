@@ -27,6 +27,7 @@ local FitPanel = require(ReplicatedStorage.Modules.UI.FitPanel)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
 local TierShine = require(ReplicatedStorage.Modules.UI.TierShine)
+local TitleChip = require(ReplicatedStorage.Modules.UI.TitleChip)
 local Cards = require(ReplicatedStorage.Modules.Library.Cards)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
@@ -87,7 +88,7 @@ end
 
 local KIND = {
 	Coins = { Art = "Coins", Tile = C("FFE07A"), Label = "coins" },
-	Ticket = { Art = "Icon", Icon = "Ticket", Tile = C("DCD3FF"), Label = "roll ticket" },
+	Ticket = { Art = "Icon", Icon = "Ticket", Tile = C("DCD3FF"), Label = "pack ticket" },
 	Upgrade = { Art = "Icon", Icon = "Upgrade", Tile = C("9ED8F5"), Label = "card upgrade" },
 	Emote = { Art = "Icon", Icon = "Emote", Tile = C("A7E9B8"), Label = "emote" },
 	Frame = { Art = "Icon", Icon = "Frame", Tile = C("DCD3FF"), Label = "profile frame" },
@@ -95,6 +96,11 @@ local KIND = {
 	Banner = { Art = "Banner", Icon = "Banner", Tile = C("FFF1A8"), Label = "profile banner" },
 	Photocard = { Art = "Card", Icon = "Photocard", Tile = C("FFD2E4"), Label = "photocard" },
 	Title = { Art = "TitleArt", Icon = "Title", Tile = C("CDEBFA"), Label = "title" },
+	CardPoints = { Art = "Icon", Icon = "CardPoints", Tile = C("FFD2E4"), Label = "card points" },
+	Luck = { Art = "Icon", Icon = "Luck", Tile = C("A7E9B8"), Label = "Luck potion" },
+	Pack = { Art = "Icon", Icon = "Pack", Tile = C("FFF1A8"), Label = "premium pack" },
+	Set = { Art = "Icon", Icon = "Stage", Tile = C("DCD3FF"), Label = "stage set" },
+	Stage = { Art = "Icon", Icon = "Stage", Tile = C("DCD3FF"), Label = "stage" },
 }
 
 -- a title reward is shown like the Inventory's titles: your name with the chip under it (on a
@@ -106,6 +112,10 @@ local function paintTitle(art: Instance?, spec)
 	art.Player.Text = LOCAL_PLAYER.DisplayName
 	local chip = art.Chip
 	chip.Text = spec.Title
+	if TitleChip.TITLE_LOOKS[spec.Title] then
+		TitleChip.Paint(chip, spec.Title, Cards.LEVELS[spec.TitleTier or 1]) -- (its own look: the S1 titles)
+		return
+	end
 	TierShine.Apply(chip, chip.Rainbow, Cards.LEVELS[spec.TitleTier or 1], YELLOW)
 end
 
@@ -221,6 +231,10 @@ function SeasonController:Initialize(interface)
 	-- the server's answer to CLAIM
 	j:Add(SeasonRemote:Connect(function(packet)
 		if type(packet) ~= "table" or packet.Message ~= "Result" or packet.Action ~= "Claim" then
+			return
+		end
+		-- (the Events screen's Season Pass claims too, and answers there)
+		if self.State ~= "Active" or packet.Row == "Premium" then
 			return
 		end
 		if not packet.Ok then
@@ -418,6 +432,8 @@ function SeasonController:_fillTrack()
 			end
 			if spec.Kind == "Coins" then
 				face.Amount.Text = comma(spec.Amount)
+			elseif spec.Minutes then
+				face.Amount.Text = `{spec.Minutes} min`
 			elseif spec.Amount then
 				face.Amount.Text = `×{spec.Amount}`
 			else

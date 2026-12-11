@@ -49,9 +49,9 @@ return {
 		{
 			Name = "Beat-Boxer",
 			Year = 2025,
-			MusicId = "rbxassetid://133541741717215",
+			MusicId = "rbxassetid://108067240555184",
 			Volume = 0.8,
-			PlaybackSpeed = 0.65,
+			PlaybackSpeed = 0.93,
 			TimePosition = 1,
 			ChorusPosition = 37.2,
 		},

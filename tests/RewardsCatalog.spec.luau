@@ -76,7 +76,9 @@ describe("daily login", function()
 	it("has whole weeks, each day paying something", function()
 		expect(#RewardsCatalog.DAILY % RewardsCatalog.DAILY_DAYS).toBe(0)
 		for _, reward in RewardsCatalog.DAILY do
-			expect(#RewardsCatalog.RewardList(reward) + #RewardsCatalog.DailyBoosts(reward)).toBeGreaterThan(0)
+			-- (a premium pack day pays the pack: Premium, not a currency or a boost)
+			local premium = if reward.Premium then 1 else 0
+			expect(#RewardsCatalog.RewardList(reward) + #RewardsCatalog.DailyBoosts(reward) + premium).toBeGreaterThan(0)
 		end
 	end)
 

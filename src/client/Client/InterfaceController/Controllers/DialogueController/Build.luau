@@ -3,7 +3,8 @@
 -- bottom of the screen with the B name tag on its top edge (Tag: Plate + Job ribbon), the NPC's
 -- portrait (a ViewportFrame: DialogueController puts a copy of the NPC in it), their line, and
 -- the options on the right (Options.Template, cloned per option: a number key, label and sub
--- line, a SOON chip) with a quiet Bye under them.
+-- line, a SOON chip; a Fit UIScale the controller shrinks when there are three or more) with a
+-- quiet Bye beside them.
 -- Build.NpcTag(model) puts the same B tag over a street NPC's head (a BillboardGui named Tag),
 -- from Constants/NpcConstants. Run once in Studio Edit (both are safe to run again), then save:
 --   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
@@ -102,9 +103,10 @@ function Build.Build(frames: Instance): Frame
 	text(box, "Hint", { Position = UDim2.fromOffset(170, 150), Size = UDim2.fromOffset(400, 18), FontFace = BODY_BOLD, TextSize = 12, TextTransparency = 0.55, Text = "Tap an option · or walk away" })
 
 	-- the options (cloned from the Template per option, top down)
-	local options = new("Frame", { Name = "Options", Position = UDim2.fromOffset(726, 14), Size = UDim2.fromOffset(258, 124), BackgroundTransparency = 1 }, box)
+	local options = new("Frame", { Name = "Options", Position = UDim2.fromOffset(726, 8), Size = UDim2.fromOffset(258, 174), BackgroundTransparency = 1 }, box)
 	new("UIListLayout", { Padding = UDim.new(0, 10), VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, options)
 	local option = new("Frame", { Name = "Template", Size = UDim2.fromOffset(254, 58), BackgroundTransparency = 1, Visible = false }, options)
+	new("UIScale", { Name = "Fit" }, option)
 	local oShadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(4, 4), Size = UDim2.fromOffset(250, 54), BackgroundColor3 = INK }, option)
 	corner(oShadow, 14)
 	local b = new("TextButton", { Name = "Button", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(125, 27), Size = UDim2.fromOffset(250, 54), BackgroundColor3 = MINT, Text = "", AutoButtonColor = false, ZIndex = 2 }, option)
@@ -120,7 +122,7 @@ function Build.Build(frames: Instance): Frame
 	stroke(soon, 2)
 	pad(soon, 6, 6)
 
-	local bye = new("TextButton", { Name = "Bye", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(946, 158), Size = UDim2.fromOffset(64, 28), BackgroundTransparency = 1, FontFace = BODY, TextSize = 13, TextColor3 = INK, Text = "Bye", AutoButtonColor = false }, box)
+	local bye = new("TextButton", { Name = "Bye", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(676, 160), Size = UDim2.fromOffset(64, 28), BackgroundTransparency = 1, FontFace = BODY, TextSize = 13, TextColor3 = INK, Text = "Bye", AutoButtonColor = false }, box)
 	corner(bye, 10)
 	stroke(bye, 2, 0.7)
 	return root

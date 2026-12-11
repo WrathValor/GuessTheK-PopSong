@@ -12,9 +12,10 @@ Slash commands (only the user ids in ALLOWED_USERS can use them):
       shift          move crops down (or up, negative) by that % of the photo: "Haruto 8, Yoshi -5"
   /pinterest group album [member] [search] [year] [shift]
                                    searches Pinterest (gallery-dl) for one member, several
-                                   ("Haewon, Lily") or everyone in the album with no art, shows each
-                                   one's pins with Keep / Skip / Next, then crops and uploads all the
-                                   kept ones together, exactly like /cards
+                                   ("Haewon, Lily") or everyone in the album with no art, and opens
+                                   picker.html in the browser on this PC (every pin at once; click a
+                                   card, then a pin); Send to Discord crops and previews the picks
+                                   here, exactly like /cards
   /albums group                    the group's albums and who's missing art
   /addmember group album name      add a member to an album that already exists
   /packart group photo [album]     a group's cover art (square): its pack sleeve and binder header;
@@ -22,8 +23,21 @@ Slash commands (only the user ids in ALLOWED_USERS can use them):
   /checkalbumart [group] [skip]    finds the covers of every album with no Cover (Spotify, iTunes,
                                    Deezer), shows them, and uploads them on Upload
 
+  /keys                            the Roblox API keys and which are moderated
+
 /cards also looks up the album's cover when it has none (a new album always), shows it in the
 preview and uploads it with the cards ("Upload without art" leaves it out).
+
+The preview (5 Dec 2026) shows every card of the people in the photos, numbered: the new photos,
+the art they have now ("current") and their empty cards. **Swap two cards** swaps two photos: a
+good old photo can go up to One of One (no upload: its id is just written there), a new one down to
+low, or two members' photos swapped back. A card left with nothing keeps the art it has now.
+
+Several Open Cloud keys (ROBLOX_API_KEY, ROBLOX_API_KEY_2 …): every preview has an **Upload with**
+picker. A key whose account Roblox says is moderated stops its batch and is marked for the bot's
+run; the report then splits what happened: approved (written), rejected (**New photos** asks for
+just those cards), still in review (**Check again** asks Roblox, never re-uploads) and not sent
+(**Retry**, with another key if you pick one).
 
 /cards crops each photo to 720x900 and posts a preview with Upload / Cancel. Upload sends them
 to Roblox (group GROUP_ID) three at a time, waits for moderation, keeps the crops in
@@ -37,7 +51,7 @@ file, use names, or /addmember first.
 A group member gets 3 photos per album, one per rarity band (cards.BANDS / the game's
 AlbumConstants.ART_BANDS): the decent one for Standard–Store Benefit, a better one for Lucky Draw,
 Fansign and Polaroid, the best for her One of One. "Haewon.jpg" ×3 fills them in that order;
-"Haewon high" / "Haewon one" pick. /pinterest keeps up to 3 per member in that order.
+"Haewon high" / "Haewon one" pick. /pinterest asks for the ones each member is missing.
 A soloist (GroupType = "Solo") gets several cards per era (Versions, cards.SOLO_VERSIONS for a
 new album): photos named after them fill the versions with no art yet, in order; "IU 3.jpg"
 picks (or replaces) one.
@@ -49,13 +63,20 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import functools
 import io
 import os
 import re
+import secrets
+import time
+import webbrowser
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path, PurePosixPath
+from urllib.parse import quote
 
 import discord
+from aiohttp import web  # (comes with discord.py: serves the /pinterest picker page)
 from discord import app_commands
 from dotenv import load_dotenv
 
@@ -65,7 +86,6 @@ HERE = Path(__file__).resolve().parent
 load_dotenv(HERE / ".env")
 
 TOKEN = os.environ["DISCORD_TOKEN"]
-API_KEY = os.environ["ROBLOX_API_KEY"]
 GROUP_ID = os.environ.get("ROBLOX_GROUP_ID", "430052409")
 ALLOWED = {int(x) for x in re.split(r"[,\s]+", os.environ.get("ALLOWED_USERS", "")) if x}
 GUILD_ID = int(os.environ["GUILD_ID"]) if os.environ.get("GUILD_ID", "").strip() else None
@@ -81,6 +101,7 @@ IMAGE_TYPES = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 ZIP_LIMIT = 60  # photos read from one zip
 LOOKUP_WAIT = 1.5  # seconds between album art lookups (iTunes allows ~20 a minute)
 PIN_LIMIT = 150  # pins read from one Pinterest search
+PICKER_PORT = int(os.environ.get("PICKER_PORT", "").strip() or 8787)  # the /pinterest picker page (this PC only)
 # Pinterest often shows little to a search that isn't signed in: a cookies.txt exported from your
 # browser (signed in) fixes that. Optional; never commit it.
 _cookies = os.environ.get("PINTEREST_COOKIES", "").strip() or str(HERE / "pinterest_cookies.txt")
@@ -90,6 +111,111 @@ client = discord.Client(intents=discord.Intents.default())  # (slash commands ne
 tree = app_commands.CommandTree(client)
 busy = asyncio.Lock()  # one batch at a time, so two never edit a Songs file together
 searching = asyncio.Lock()  # one Pinterest search at a time
+
+
+# [[ Answering clicks ]]
+
+async def ack(interaction: discord.Interaction, **edit):
+    """Answers a button / dropdown click by editing its message. Discord only takes an answer in
+    the first 3 seconds ("Unknown interaction" after that, when the bot was busy): then the message
+    is edited directly instead, so a late click still counts (5 Dec 2026: an Upload click was lost)."""
+    try:
+        await interaction.response.edit_message(**edit)
+    except (discord.NotFound, discord.InteractionResponded):
+        try:
+            await interaction.message.edit(**edit)
+        except discord.HTTPException as e:
+            print(f"[cardbot] couldn't update a message after a late click: {e}")
+
+
+async def loop_watch():
+    """Prints when the bot was stuck for a while (nothing answers clicks while it is), to find what's slow."""
+    while True:
+        before = time.perf_counter()
+        await asyncio.sleep(1)
+        late = time.perf_counter() - before - 1
+        if late > 2:
+            print(f"[cardbot] the bot was busy for {late:.1f}s (clicks in that time may show \"Unknown interaction\")")
+        before = time.perf_counter()  # (and Python's shared threads, which discord.py needs to answer)
+        await asyncio.get_running_loop().run_in_executor(None, lambda: None)
+        queued = time.perf_counter() - before
+        if queued > 1:
+            print(f"[cardbot] Python's shared threads were busy for {queued:.1f}s (Discord answers wait on them)")
+
+
+# [[ Open Cloud keys ]]
+
+class ApiKey:
+    """One Open Cloud key (ROBLOX_API_KEY, ROBLOX_API_KEY_2 … in .env, each made on an account that
+    can upload to the group). `moderated` is set when Roblox answers "User is moderated": that
+    account can't upload until the warning is accepted or the ban ends, so the pickers default to
+    another key (a successful upload with it clears the flag)."""
+
+    def __init__(self, name: str, value: str):
+        self.name, self.value, self.moderated = name, value, False
+
+    def label(self) -> str:
+        return self.name + (" ⛔ moderated" if self.moderated else "")
+
+
+def load_keys() -> list[ApiKey]:
+    keys = []
+    for n in range(1, 10):
+        suffix = "" if n == 1 else f"_{n}"
+        value = os.environ.get(f"ROBLOX_API_KEY{suffix}", "").strip()
+        if value:
+            keys.append(ApiKey(os.environ.get(f"ROBLOX_API_KEY{suffix}_NAME", "").strip() or f"Key {n}", value))
+    if not keys:
+        raise SystemExit("[cardbot] No ROBLOX_API_KEY in .env (see .env.example).")
+    return keys
+
+
+KEYS = load_keys()
+
+
+def default_key() -> ApiKey:
+    """The first key that isn't moderated (or the first, when they all are)."""
+    return next((k for k in KEYS if not k.moderated), KEYS[0])
+
+
+def is_moderated(error: Exception | str) -> bool:
+    return "User is moderated" in str(error)
+
+
+def add_key_picker(view: discord.ui.View, row: int):
+    """Adds "Upload with …" to a view when there's more than one key: `view.key` is the pick
+    (default_key() to start)."""
+    view.key = default_key()
+    if len(KEYS) < 2:
+        return
+
+    def options():
+        return [discord.SelectOption(label=f"Upload with {k.label()}", value=str(i), default=k is view.key,
+                                     description="Roblox said this account is moderated" if k.moderated else None)
+                for i, k in enumerate(KEYS)]
+
+    select = discord.ui.Select(placeholder="Upload with…", options=options(), row=row)
+
+    async def pick(interaction: discord.Interaction):
+        view.key = KEYS[int(interaction.data["values"][0])]
+        select.options = options()
+        await ack(interaction, view=view)
+
+    select.callback = pick
+    view.add_item(select)
+
+
+# [[ Slow work ]]
+# Downloads, Pinterest searches, Roblox checks and image work run on the bot's own threads, not
+# Python's shared ones: discord.py looks up Discord's address on the shared ones before answering a
+# click, and when slow downloads filled them its answers missed Discord's 3 seconds ("Unknown
+# interaction" on buttons and autocomplete, 5 Dec 2026).
+WORK = ThreadPoolExecutor(max_workers=12, thread_name_prefix="cardbot")
+
+
+def blocking(fn, *args):
+    """Runs fn(*args) on the bot's own threads (like asyncio.to_thread)."""
+    return asyncio.get_running_loop().run_in_executor(WORK, functools.partial(fn, *args))
 
 
 # [[ Helpers ]]
@@ -105,7 +231,7 @@ def parse_shift(value: str | None) -> dict[str, float]:
 
 
 def songs_file(group: str) -> Path:
-    path = cards.find_group(REPO, group)
+    path = next((p for g, p in songs_index().items() if g.lower() == group.strip().lower()), None) or cards.find_group(REPO, group)
     if not path:
         raise ValueError(f"There's no Songs file with `Group = \"{group}\"`. Pick one from the list.")
     return path
@@ -115,13 +241,24 @@ def write(path: Path, text: str):
     path.write_text(text, encoding="utf-8", newline="")
 
 
+_songs = {"at": 0.0, "index": {}}
+
+
+def songs_index() -> dict[str, Path]:
+    """{ group name: its Songs file }, read again at most every 30 seconds (autocomplete asks on
+    every key you type)."""
+    if time.time() - _songs["at"] > 30:
+        index = {}
+        for path in (REPO / "src/server/Songs").rglob("*.luau"):
+            m = re.search(r'^\s*Group\s*=\s*"([^"]+)"', path.read_text(encoding="utf-8"), re.M)
+            if m:
+                index[m.group(1)] = path
+        _songs.update(at=time.time(), index=index)
+    return _songs["index"]
+
+
 def group_names() -> list[str]:
-    names = []
-    for path in (REPO / "src/server/Songs").rglob("*.luau"):
-        m = re.search(r'^\s*Group\s*=\s*"([^"]+)"', path.read_text(encoding="utf-8"), re.M)
-        if m:
-            names.append(m.group(1))
-    return sorted(names, key=str.lower)
+    return sorted(songs_index(), key=str.lower)
 
 
 async def allowed(interaction: discord.Interaction) -> bool:
@@ -133,17 +270,18 @@ async def allowed(interaction: discord.Interaction) -> bool:
 
 async def group_autocomplete(_: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
     cur = current.lower()
-    names = [n for n in group_names() if cur in n.lower()]
+    names = [n for n in await blocking(group_names) if cur in n.lower()]
     return [app_commands.Choice(name=n, value=n) for n in names[:25]]
 
 
 async def album_autocomplete(interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
-    group = getattr(interaction.namespace, "group", None)
-    path = group and cards.find_group(REPO, group)
+    group = (getattr(interaction.namespace, "group", None) or "").lower()
+    path = next((p for g, p in (await blocking(songs_index)).items() if g.lower() == group), None)
     if not path:
         return []
     cur = current.lower()
-    albums = [a["name"] for a in cards._albums(path.read_text(encoding="utf-8")) if cur in a["name"].lower()]
+    text = await blocking(path.read_text, "utf-8")
+    albums = [a["name"] for a in cards._albums(text) if cur in a["name"].lower()]
     choices = [app_commands.Choice(name=a, value=a) for a in albums[:24]]
     if current and not any(a.lower() == cur for a in albums):
         choices.append(app_commands.Choice(name=f"{current} (new album)", value=current))
@@ -151,13 +289,15 @@ async def album_autocomplete(interaction: discord.Interaction, current: str) -> 
 
 
 class Confirm(discord.ui.View):
-    """Upload / Cancel. With `extra`, a third button between them: choice is then "extra"."""
+    """Upload / Cancel. With `extra`, a third button between them: choice is then "extra".
+    With several keys, an "Upload with …" picker under them (`self.key`)."""
 
     def __init__(self, author: int, extra: str | None = None):
         super().__init__(timeout=900)
         self.author = author
         self.choice: bool | str | None = None
         self.done = asyncio.Event()
+        self.key: ApiKey = default_key()
         if extra:
             button = discord.ui.Button(label=extra, style=discord.ButtonStyle.primary, row=0)
 
@@ -166,17 +306,20 @@ class Confirm(discord.ui.View):
 
             button.callback = pick_extra
             self.add_item(button)
+        add_key_picker(self, row=1)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return interaction.user.id == self.author
 
     async def _pick(self, interaction: discord.Interaction, ok: bool | str):
+        if self.done.is_set():
+            return
         self.choice = ok
         for child in self.children:
             child.disabled = True
-        await interaction.response.edit_message(view=self)
-        self.done.set()
+        self.done.set()  # (first: the upload starts even if answering the click fails)
         self.stop()
+        await ack(interaction, view=self)
 
     @discord.ui.button(label="Upload", style=discord.ButtonStyle.success)
     async def upload(self, interaction: discord.Interaction, _):
@@ -195,7 +338,7 @@ class Confirm(discord.ui.View):
 async def lookup_cover(group: str, album: str, year: int | None) -> dict | None:
     """The album's cover from Spotify / iTunes / Deezer (cards.find_album_art), or None."""
     try:
-        return await asyncio.to_thread(cards.find_album_art, group, album, year, SPOTIFY_ID, SPOTIFY_SECRET)
+        return await blocking(cards.find_album_art, group, album, year, SPOTIFY_ID, SPOTIFY_SECRET)
     except Exception as e:
         print(f"[cardbot] album art lookup failed for {group} · {album}: {e}")
         return None
@@ -205,26 +348,40 @@ def cover_line(art: dict) -> str:
     return f"*{art['title']}* by {art['artist']} ({art['source']})"
 
 
-async def wait_for(op: str) -> tuple[str, str | None]:
-    """Polls an upload until moderation decides (or POLL_LIMIT runs out: "Pending")."""
+async def send_image(key: ApiKey, png: bytes) -> str:
+    """Starts an upload with this key (cards.upload_image), keeping track of whether Roblox says
+    its account is moderated. Returns the operation id."""
+    try:
+        op = await blocking(cards.upload_image, key.value, GROUP_ID, png)
+    except Exception as e:
+        if is_moderated(e):
+            key.moderated = True
+        raise
+    key.moderated = False
+    return op
+
+
+async def wait_for(op: str, key: ApiKey) -> tuple[str, str | None]:
+    """Polls an upload (with the key that sent it) until moderation decides (or POLL_LIMIT runs
+    out: "Pending")."""
     waited, state, asset = 0, "Pending", None
     while waited <= POLL_LIMIT:
         await asyncio.sleep(POLL_EVERY)
         waited += POLL_EVERY
-        state, asset = await asyncio.to_thread(cards.poll_operation, API_KEY, op)
+        state, asset = await blocking(cards.poll_operation, key.value, op)
         if state in ("Approved", "Rejected"):
             break
     return state, asset
 
 
-async def upload_cover(path: Path, group: str, album_id: str, album_title: str, art: bytes) -> tuple[str, str | None]:
+async def upload_cover(path: Path, group: str, album_id: str, album_title: str, art: bytes, key: ApiKey) -> tuple[str, str | None]:
     """Keeps the cover in assets/Photocards/<Group>/<Album>/Cover.jpg, uploads it and, when it's
     approved, writes the album's Cover. Returns (state, asset id)."""
     out = cards.cover_path(REPO, group, album_title)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_bytes(art)
-    op = await asyncio.to_thread(cards.upload_image, API_KEY, GROUP_ID, art)
-    state, asset = await wait_for(op)
+    op = await send_image(key, art)
+    state, asset = await wait_for(op, key)
     if state == "Approved" and asset:
         write(path, cards.set_album_cover(path.read_text(encoding="utf-8"), album_id, asset))
     return state, asset
@@ -322,7 +479,7 @@ async def read_photos(attachments: list[discord.Attachment]) -> list[tuple[str, 
         lower = a.filename.lower()
         if lower.endswith(".zip"):
             try:
-                photos += await asyncio.to_thread(unzip, await a.read())
+                photos += await blocking(unzip, await a.read())
             except zipfile.BadZipFile:
                 raise ValueError(f"{a.filename} isn't a zip I can open.")
         elif lower.endswith(IMAGE_TYPES):
@@ -367,6 +524,7 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
                 unknown.append(name)
         if unknown:
             raise ValueError(f"Not {', '.join(versioned['members'])}: {', '.join(unknown)}. Name the photos after them (or \"{versioned['members'][0]} 2\" …).")
+    vdict = versioned  # (a soloist's versions; the bands branch below reuses `versioned`)
     # a group's album: up to 3 photos per member, one per rarity band (cards.assign_bands)
     specials = album is not None and re.search(r"^\s*Specials\s*=\s*true", text[album["start"]:album["end"]], re.M)
     if not versioned and not specials:
@@ -397,35 +555,52 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
             f"Rename the files, use `names`, or `/addmember` first."
         )
 
-    # crop + preview
+    # every card of the people in these photos: the new photos, the art they have now and their
+    # empty cards, so a photo (new or already in) can be swapped onto another card in the preview
+    block = text[album["start"]:album["end"]] if album else ""
+    if vdict:
+        def slots_of(key: str) -> list[str]:
+            person = next((m for m in vdict["members"] if key == m or key.startswith(m + " ")), key)
+            return [s for s in vdict["slots"] if s == person or s.startswith(person + " ")]
+    elif specials:
+        def slots_of(key: str) -> list[str]:
+            return [key]
+    else:
+        def slots_of(key: str) -> list[str]:
+            person = cards.split_band(key)[0]
+            return [cards.band_key(person, b) for b in cards.BANDS]
+    bands = not vdict and not specials
     crops = []
     for member, photo in picks:
-        crops.append((member, await asyncio.to_thread(cards.crop_card, photo, shifts.get(cards.member_key(cards.split_band(member)[0]), 0.0))))
-    sheet = await asyncio.to_thread(cards.preview_sheet, crops)
-    where = f"**{group} · {album['name'] if album else album_name}**" + ("" if album else " (new album)")
-    replacing = [m for m, _ in crops if album and cards.has_art(text[album["start"]:album["end"]], m)]
-    note = f"\nReplaces the art for: {', '.join(cards.band_label(m) for m in replacing)}" if replacing else ""
+        crops.append((member, await blocking(cards.crop_card, photo, shifts.get(cards.member_key(cards.split_band(member)[0]), 0.0))))
+    album_title = album["name"] if album else album_name
+    tiles = await build_tiles(group, album_title, block, crops, slots_of, bands)
+    where = f"**{group} · {album_title}**" + ("" if album else " (new album)")
 
     # the album's cover, when it has none yet (a new album always)
     cover = None
-    files = [discord.File(io.BytesIO(sheet), "preview.png")]
-    if not album or not has_cover(text[album["start"]:album["end"]]):
-        album_year = year or (int(m.group(1)) if album and (m := re.search(r"Year\s*=\s*(\d{4})", text[album["start"]:album["end"]])) else None)
-        art = await lookup_cover(group, album["name"] if album else album_name, album_year)
+    note = ""
+    if not album or not has_cover(block):
+        album_year = year or (int(m.group(1)) if album and (m := re.search(r"Year\s*=\s*(\d{4})", block)) else None)
+        art = await lookup_cover(group, album_title, album_year)
         if art:
             cover = art["image"]
-            files.append(discord.File(io.BytesIO(cover), "album_art.jpg"))
             note += f"\nAlbum art: {cover_line(art)}. It uploads with the cards; check it's the right one."
         else:
             note += "\nNo album art found on Spotify, iTunes or Deezer. Add it later with `/packart` (album:)."
 
-    view = Confirm(interaction.user.id, extra="Upload without art" if cover else None)
-    preview = await interaction.followup.send(
-        f"{where}: {len(crops)} card{'s' if len(crops) != 1 else ''}. Check the crops (run it again with `shift` to move one).{note}",
-        files=files,
-        view=view,
-        wait=True,
-    )
+    async def refresh() -> tuple[str, list[discord.File]]:
+        sheet = await blocking(cards.preview_sheet, [(t["label"], t["png"]) for t in tiles],
+                                        [tile_kind(t) for t in tiles], True)
+        files = [discord.File(io.BytesIO(sheet), "preview.png")]
+        if cover:
+            files.append(discord.File(io.BytesIO(cover), "album_art.jpg"))
+        return preview_text(where, tiles) + note, files
+
+    view = CardPreview(interaction.user.id, "Upload without art" if cover else None, tiles, refresh)
+    content, files = await refresh()
+    preview = await interaction.followup.send(content, files=files, view=view, wait=True)
+    view.message = preview
     await view.done.wait()
     channel = interaction.channel
     if not view.choice:
@@ -433,14 +608,160 @@ async def run_cards(interaction: discord.Interaction, group: str, album_name: st
         return
     if view.choice == "extra":
         cover = None
+    crops = [(t["key"], t["png"]) for t in tiles if tile_kind(t) == "new"]
+    moves = [(t["key"], t["asset"], t["png"]) for t in tiles if tile_kind(t) == "moved"]
+    if not crops and not moves and not cover:
+        await channel.send("Nothing changed, so nothing to upload.", reference=preview)
+        return
     if busy.locked():
         await channel.send("Another batch is uploading. This one starts when it's done.", reference=preview)
     async with busy:
-        await upload_batch(channel, preview, path, group, album_name, album, crops, year, cover)
+        await upload_batch(channel, preview, path, group, album_name, album, crops, year, cover, view.key, moves)
 
 
-async def upload_batch(channel, ref, path: Path, group: str, album_name: str, album: dict | None, crops, year: int | None, cover: bytes | None = None):
+# [[ The preview's cards (/cards, /pinterest) ]]
+
+def existing_png(group: str, album_title: str, key: str, asset: str) -> bytes | None:
+    """A card's current art: the crop kept in assets/Photocards, else Roblox's thumbnail of it."""
+    out = cards.card_path(REPO, group, album_title, key)
+    if out.is_file():
+        return out.read_bytes()
+    return cards.asset_thumb(asset)
+
+
+def tile_label(key: str, bands: bool) -> str:
+    """ "HAEWON|High" -> "HAEWON · high"; in an album with rarity bands "HAEWON" -> "HAEWON · low"."""
+    return f"{key} · low" if bands and "|" not in key else cards.band_label(key)
+
+
+async def build_tiles(group: str, album_title: str, block: str, crops: list[tuple[str, bytes]], slots_of, bands: bool) -> list[dict]:
+    """The preview's cards: for each person with a new photo, every card of theirs (slots_of), in
+    order. A tile is { key, label, png, asset, orig, orig_png }: `asset` None + `png` = a new
+    photo to upload; `asset` = art that's already on Roblox (its own, or moved from another card);
+    `orig` = the art the card has now (put back if a swap leaves the card empty)."""
+    new = dict(crops)
+    tiles, seen = [], set()
+    for key, _ in crops:
+        for slot in slots_of(key):
+            if slot in seen:
+                continue
+            seen.add(slot)
+            orig = cards.art_id(block, slot) if block else None
+            orig_png = await blocking(existing_png, group, album_title, slot, orig) if orig else None
+            tile = {"key": slot, "label": tile_label(slot, bands), "orig": orig, "orig_png": orig_png}
+            if slot in new:
+                tile.update(png=new[slot], asset=None)
+            else:
+                tile.update(png=orig_png, asset=orig)
+            tiles.append(tile)
+    return tiles
+
+
+def tile_kind(t: dict) -> str:
+    """ "new" (uploads), "current" (the art it has now), "moved" (art from another card, no
+    upload) or "empty"."""
+    if t["asset"] is None:
+        return "new" if t["png"] else "empty"
+    return "current" if t["asset"] == t["orig"] else "moved"
+
+
+def swap_tiles(tiles: list[dict], a: int, b: int):
+    """Swaps two cards' photos. A card that had art and is left with nothing keeps its art (so
+    moving a good old photo up to One of One copies it rather than emptying its old card)."""
+    ta, tb = tiles[a], tiles[b]
+    ta["png"], tb["png"] = tb["png"], ta["png"]
+    ta["asset"], tb["asset"] = tb["asset"], ta["asset"]
+    for t in (ta, tb):
+        if t["asset"] is None and t["png"] is None and t["orig"]:
+            t["asset"], t["png"] = t["orig"], t["orig_png"]
+
+
+def preview_text(where: str, tiles: list[dict]) -> str:
+    kinds = [tile_kind(t) for t in tiles]
+    new, moved = kinds.count("new"), kinds.count("moved")
+    lines = [f"{where}: {new} new card{'s' if new != 1 else ''} to upload" + (f", {moved} moved (no upload)" if moved else "")
+             + ". Check the crops (run it again with `shift` to move one)."]
+    replacing = [t["label"] for t, k in zip(tiles, kinds) if k in ("new", "moved") and t["orig"]]
+    if replacing:
+        lines.append(f"Replaces the art for: {', '.join(replacing)}")
+    if len(tiles) >= 2:
+        lines.append("-# **Swap two cards** swaps their photos: a current one moves without uploading again, "
+                     "and a card left with nothing keeps the photo it has now.")
+    return "\n".join(lines)
+
+
+class SwapModal(discord.ui.Modal, title="Swap two cards"):
+    numbers = discord.ui.TextInput(label="The two card numbers (from the preview)", placeholder="3 7", max_length=12)
+
+    def __init__(self, preview: "CardPreview"):
+        super().__init__()
+        self.preview = preview
+
+    async def on_submit(self, interaction: discord.Interaction):
+        nums = [int(n) for n in re.findall(r"\d+", self.numbers.value)]
+        count = len(self.preview.tiles)
+        if len(nums) != 2 or nums[0] == nums[1] or not all(1 <= n <= count for n in nums):
+            await interaction.response.send_message(f"Give two different numbers from 1 to {count}.", ephemeral=True)
+            return
+        await self.preview.swap(interaction, nums[0] - 1, nums[1] - 1)
+
+
+class CardPreview(Confirm):
+    """The /cards preview: Upload / Cancel (and the key picker), plus **Swap two cards**: a dropdown
+    (pick two) for up to 25 cards, or a button that asks for two numbers past that."""
+
+    def __init__(self, author: int, extra: str | None, tiles: list[dict], refresh):
+        super().__init__(author, extra)
+        self.tiles, self.refresh = tiles, refresh
+        self.swapper: discord.ui.Item | None = None
+        self.message: discord.Message | None = None
+        if len(tiles) >= 2:
+            self._build_swapper()
+
+    def _build_swapper(self):
+        if self.swapper:
+            self.remove_item(self.swapper)
+        if len(self.tiles) <= 25:
+            options = [discord.SelectOption(label=f"#{i + 1} {t['label']}"[:100], description=tile_kind(t), value=str(i))
+                       for i, t in enumerate(self.tiles)]
+            self.swapper = discord.ui.Select(placeholder="Swap two cards (pick two)", min_values=2, max_values=2, options=options, row=2)
+
+            async def pick(interaction: discord.Interaction):
+                a, b = (int(v) for v in interaction.data["values"])
+                await self.swap(interaction, a, b)
+        else:
+            self.swapper = discord.ui.Button(label="Swap two cards", style=discord.ButtonStyle.secondary, row=2)
+
+            async def pick(interaction: discord.Interaction):
+                await interaction.response.send_modal(SwapModal(self))
+        self.swapper.callback = pick
+        self.add_item(self.swapper)
+
+    async def swap(self, interaction: discord.Interaction, a: int, b: int):
+        if self.done.is_set():
+            await interaction.response.send_message("That preview is finished.", ephemeral=True)
+            return
+        swap_tiles(self.tiles, a, b)
+        self._build_swapper()
+        try:
+            await interaction.response.defer()
+        except discord.NotFound:  # (answered too late: edit the message itself below)
+            pass
+        content, files = await self.refresh()
+        try:
+            await interaction.edit_original_response(content=content, attachments=files, view=self)
+        except discord.NotFound:
+            content, files = await self.refresh()
+            await (interaction.message or self.message).edit(content=content, attachments=files, view=self)
+
+
+async def upload_batch(channel, ref, path: Path, group: str, album_name: str, album: dict | None, crops, year: int | None,
+                       cover: bytes | None = None, key: ApiKey | None = None, moves=()):
+    """Uploads `crops` [(card, png)] BATCH at a time with `key`, writing each approved id into the
+    album's Art. `moves` [(card, asset id, png)] are photos already on Roblox put on another card in
+    the preview: written straight away, no upload. Ends with report()."""
     # (plain channel messages, not interaction follow-ups: those stop working after 15 minutes)
+    key = key or default_key()
     text = path.read_text(encoding="utf-8")
     if not album:
         if cards.is_solo(text):  # a soloist's era: one person, several versions
@@ -452,138 +773,291 @@ async def upload_batch(channel, ref, path: Path, group: str, album_name: str, al
         album = cards.find_album(text, album_id)
     album_id, album_title = album["id"], album["name"]
 
-    # keep the crops in the repo
-    for member, png in crops:
-        out = cards.card_path(REPO, group, album_title, member)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_bytes(png)
+    # photos already on Roblox, put on another card in the preview
+    for member, asset, png in moves:
+        write(path, cards.set_art(path.read_text(encoding="utf-8"), album_id, member, asset))
+        if png:
+            out = cards.card_path(REPO, group, album_title, member)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(png)
 
-    status = await channel.send(f"Uploading {len(crops)} to Roblox, {BATCH} at a time…", reference=ref)
-    approved, rejected, failed = [], [], []
-    blocked = False  # "User is moderated": the uploading account itself is under a moderation action
+    # (the crops are kept in assets/Photocards once approved, Run.settle: a rejected one there would
+    # show as the card's art in the next preview)
+    run = Run(path, group, album_id, album_title, crops)
+    run.moved = [m for m, _, _ in moves]
+    control = UploadControl(run)
+    status = await channel.send((f"Uploading {len(crops)} to Roblox with {key.name}, {BATCH} at a time…" if crops else "Moving the art…"),
+                                reference=ref, view=control if crops else None)
+    run.key = key
+
+    async def show(what: str):
+        """The progress line (with **Stop & switch key** under it while the upload runs)."""
+        line = (f"Uploading with {key.name}… {len(run.approved) + len(run.rejected)}/{len(crops)} decided · ✅ {len(run.approved)} · ❌ {len(run.rejected)}"
+                + (f" · ⚠️ {len(run.failed)}" if run.failed else "") + f"\n-# {what}")
+        try:
+            await status.edit(content=line)
+        except discord.HTTPException:
+            pass
+
     for start in range(0, len(crops), BATCH):
+        if run.stopped.is_set() or run.blocked:
+            run.unsent += [m for m, _ in crops[start:]]
+            break
         batch = crops[start:start + BATCH]
         ops = []
         for member, png in batch:
-            if blocked:
-                failed.append((member, "not sent (the account is moderated)"))
+            if run.blocked or run.stopped.is_set():
+                run.unsent.append(member)
                 continue
             try:
-                ops.append((member, await asyncio.to_thread(cards.upload_image, API_KEY, GROUP_ID, png)))
+                ops.append((member, await send_image(key, png), key))
             except Exception as e:
-                failed.append((member, str(e)))
-                if "User is moderated" in str(e):
-                    blocked = True  # (every upload will fail the same way: stop sending)
-        if blocked and not ops:
-            failed += [(m, "not sent (the account is moderated)") for m, _ in crops[start + len(batch):]]
-            break
-        await asyncio.sleep(BATCH_WAIT)
-        waited = BATCH_WAIT
-        pending = list(ops)
-        while pending and waited <= POLL_LIMIT:
-            still = []
-            for member, op in pending:
-                try:
-                    state, asset = await asyncio.to_thread(cards.poll_operation, API_KEY, op)
-                except Exception as e:
-                    failed.append((member, str(e)))
-                    continue
-                if state == "Approved" and asset:
-                    approved.append((member, asset))
-                    write(path, cards.set_art(path.read_text(encoding="utf-8"), album_id, member, asset))
-                elif state == "Rejected":
-                    rejected.append(member)
+                if is_moderated(e):
+                    run.blocked = True  # (every upload with this key will fail the same way: stop sending)
+                    run.unsent.append(member)
                 else:
-                    still.append((member, op))
-            pending = still
-            if pending:
-                await asyncio.sleep(POLL_EVERY)
-                waited += POLL_EVERY
-        for member, op in pending:
-            failed.append((member, f"still in review (operation {op})"))
+                    run.failed.append((member, str(e)))
         done = start + len(batch)
-        await status.edit(content=f"Uploading… {done}/{len(crops)} · ✅ {len(approved)} · ❌ {len(rejected)}" + (f" · ⚠️ {len(failed)}" if failed else ""))
+        if ops:
+            # Roblox needs a while to moderate an image: wait, then poll. Once the key is refused or
+            # you press Stop, poll just once (what's undecided goes under Check again)
+            await show(f"Sent {done}/{len(crops)}. Waiting for Roblox's moderation on {len(ops)} (up to {POLL_LIMIT // 60} min)…")
+            if not run.blocked:
+                await run.pause(BATCH_WAIT)
+            await run.settle(ops, 0 if run.blocked else POLL_LIMIT - BATCH_WAIT, show)
+        if run.blocked:
+            run.unsent += [m for m, _ in crops[done:]]
+            break
         if done < len(crops):
-            await asyncio.sleep(10)
+            await show(f"Sent {done}/{len(crops)}. Next {BATCH} in 10s…")
+            await run.pause(10)
+    control.stop()
+    try:
+        await status.edit(view=None)
+    except discord.HTTPException:
+        pass
+    blocked = run.blocked
 
-    cover_state = None
+    cover_note = None
     if cover and not blocked:
         try:
-            cover_state, cover_asset = await upload_cover(path, group, album_id, album_title, cover)
+            state, cover_asset = await upload_cover(path, group, album_id, album_title, cover, key)
+            cover_note = {"Approved": f"🖼️ Album art is in (`rbxassetid://{cover_asset}`).",
+                          "Rejected": "🖼️ ❌ Moderation rejected the album art. Add another with `/packart` (album:)."}.get(
+                state, f"🖼️ ⚠️ Album art didn't finish ({state}). Try `/checkalbumart` later.")
         except Exception as e:
-            cover_state = f"failed: {e}"
+            cover_note = f"🖼️ ⚠️ Album art didn't upload ({e}). Try `/checkalbumart` later."
+    elif cover:
+        cover_note = "🖼️ Album art wasn't sent (the key is moderated). `/checkalbumart` picks it up later."
+    await run.report(channel, status, key if blocked else None, cover_note)
 
-    lines = [f"**{group} · {album_title}** (`{album_id}`) done."]
-    if cover_state == "Approved":
-        lines.append(f"🖼️ Album art is in (`rbxassetid://{cover_asset}`).")
-    elif cover_state == "Rejected":
-        lines.append("🖼️ ❌ Moderation rejected the album art. Add another with `/packart` (album:).")
-    elif cover_state:
-        lines.append(f"🖼️ ⚠️ Album art didn't finish ({cover_state}). Try `/checkalbumart` later.")
-    if approved:
-        lines.append("✅ " + ", ".join(f"{m} `{a}`" for m, a in approved) + f"\nArt written to `{path.relative_to(REPO).as_posix()}`.")
-    if rejected:
-        lines.append("❌ Rejected by moderation: " + ", ".join(cards.band_label(m) for m in rejected) + ". **New photos** below picks others for them.")
-    if failed:
-        lines.append("⚠️ Didn't finish: " + "; ".join(f"{m}: {e}" for m, e in failed))
-        if any("HTTP 500" in e for _, e in failed):
-            lines.append("(HTTP 500 is Roblox's side: try again later.)")
-    if blocked:
-        lines = [f"**{group} · {album_title}**: ⛔ Roblox says the uploading account is **moderated** (HTTP 403 "
-                 "\"User is moderated\"), so nothing can upload from it until that's cleared. That's the account, not "
-                 "these photos, so retrying or new photos won't help yet. Sign in to the alt on roblox.com: a "
-                 "warning just needs accepting; a ban has an end time. Then press **Retry** below."]
-        if approved:
-            lines.append("✅ Went in before it stopped: " + ", ".join(cards.band_label(m) for m, _ in approved))
-    elif len(rejected) >= 2:
-        lines.append("Several rejections in one go: give it a while before the next batch.")
-    # what didn't make it: retry the same crops, or pick new photos for those members
-    retry = [(m, png) for m, png in crops if m in {f for f, _ in failed}]
-    redo = list(dict.fromkeys(cards.split_band(m)[0] for m in rejected + [f for f, _ in failed]))
-    view = AfterUpload(channel, status, path, group, album_title, retry, redo) if (retry or redo) else None
-    msg = await status.reply("\n".join(lines), view=view)
-    if view:
-        view.message = msg
+
+class Run:
+    """One upload's results, kept so the buttons under its report can carry on from them:
+    approved [(card, id)], rejected [card] (moderation said no to the photo: needs a new one),
+    pending [(card, op, key)] (sent, no decision yet: Check again asks Roblox again; never
+    re-uploaded, so nothing goes up twice), unsent [card] (not sent: the key's account is
+    moderated; Retry sends these crops, with another key if you pick one) and failed
+    [(card, error)] (the upload itself broke: Retry sends these too)."""
+
+    def __init__(self, path: Path, group: str, album_id: str, album_title: str, crops):
+        self.path, self.group, self.album_id, self.album_title = path, group, album_id, album_title
+        self.crops = dict(crops)
+        self.approved: list[tuple[str, str]] = []
+        self.rejected: list[str] = []
+        self.pending: list[tuple[str, str, ApiKey]] = []
+        self.unsent: list[str] = []
+        self.failed: list[tuple[str, str]] = []
+        self.moved: list[str] = []
+        self.blocked = False  # the key's account is moderated
+        self.stopped = asyncio.Event()  # **Stop & switch key** was pressed
+        self.key: ApiKey | None = None
+        text = path.read_text(encoding="utf-8")
+        album = cards.find_album(text, album_id)
+        block = text[album["start"]:album["end"]] if album else ""
+        # (an album with rarity bands: "HAEWON" reads "HAEWON · low" in the report)
+        self.bands = bool(album) and album["versions"] == 1 and not cards.is_solo(text) and not re.search(r"^\s*Specials\s*=\s*true", block, re.M)
+
+    def label(self, card: str) -> str:
+        return tile_label(card, self.bands)
+
+    async def pause(self, seconds: float):
+        """Waits, unless **Stop & switch key** is pressed first."""
+        try:
+            await asyncio.wait_for(self.stopped.wait(), seconds)
+        except asyncio.TimeoutError:
+            pass
+
+    async def settle(self, ops: list[tuple[str, str, ApiKey]], limit: int, show=None):
+        """Polls `ops` (each with the key that sent it) until they're decided, `limit` seconds pass
+        or Stop is pressed; what's still undecided goes to `pending`. A poll that errors is asked
+        again later; one that says the account is moderated stops the run (`blocked`)."""
+        waited, pending = 0, list(ops)
+        while True:
+            still = []
+            for member, op, key in pending:
+                try:
+                    state, asset = await blocking(cards.poll_operation, key.value, op)
+                except Exception as e:
+                    if is_moderated(e):
+                        key.moderated = True
+                        self.blocked = True
+                    still.append((member, op, key))
+                    continue
+                if state == "Approved" and asset:
+                    self.approved.append((member, asset))
+                    write(self.path, cards.set_art(self.path.read_text(encoding="utf-8"), self.album_id, member, asset))
+                    if self.crops.get(member):  # keep the crop in the repo
+                        out = cards.card_path(REPO, self.group, self.album_title, member)
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        out.write_bytes(self.crops[member])
+                elif state == "Rejected":
+                    self.rejected.append(member)
+                else:
+                    still.append((member, op, key))
+            pending = still
+            if not pending or waited >= limit or self.blocked or self.stopped.is_set():
+                break
+            if show:
+                await show(f"Waiting for Roblox's moderation on {len(pending)} · {waited + BATCH_WAIT}s so far (gives up at {POLL_LIMIT}s)…")
+            await self.pause(POLL_EVERY)
+            waited += POLL_EVERY
+        self.pending += pending
+
+    def retry_crops(self) -> list[tuple[str, bytes]]:
+        cards_ = list(dict.fromkeys(self.unsent + [m for m, _ in self.failed]))
+        return [(m, self.crops[m]) for m in cards_ if m in self.crops]
+
+    def redo(self) -> dict[str, list[str]]:
+        """The rejected cards by person: { "HAEWON": ["HAEWON|High"] }, for **New photos** (only these
+        are asked for: the approved, unsent and still-in-review ones keep their photos)."""
+        text = self.path.read_text(encoding="utf-8")
+        album = cards.find_album(text, self.album_id)
+        members = album["members"] if album else []
+        out: dict[str, list[str]] = {}
+        for card in self.rejected:
+            person = cards.split_band(card)[0]
+            person = next((m for m in members if person == m or person.startswith(m + " ")), person)
+            out.setdefault(person, []).append(card)
+        return out
+
+    async def report(self, channel, ref, blocked: ApiKey | None = None, cover_note: str | None = None):
+        label = lambda ms: ", ".join(self.label(m) for m in ms)
+        lines = [f"**{self.group} · {self.album_title}** (`{self.album_id}`)"]
+        if blocked:
+            lines[0] += (f": ⛔ Roblox says **{blocked.name}**'s account is **moderated** (HTTP 403 \"User is moderated\"), so "
+                         "nothing more can upload with it until that's cleared (sign in to it on roblox.com: a warning just "
+                         "needs accepting; a ban has an end time). That's the account, not these photos.")
+            others = [k for k in KEYS if k is not blocked and not k.moderated]
+            if others:
+                lines.append(f"Pick another key below ({', '.join(k.name for k in others)}) and press **Retry** to send the rest.")
+        elif self.stopped.is_set():
+            lines[0] += (f": ⏹️ stopped. Pick a key below and press **Retry** to send the rest"
+                         + (", or **Check again** for the ones Roblox hadn't decided." if self.pending else "."))
+        else:
+            lines[0] += " done."
+        if cover_note:
+            lines.append(cover_note)
+        if self.moved:
+            lines.append("↔️ Moved (no upload): " + label(self.moved))
+        if self.approved:
+            lines.append("✅ " + ", ".join(f"{self.label(m)} `{a}`" for m, a in self.approved)
+                         + f"\nArt written to `{self.path.relative_to(REPO).as_posix()}`.")
+        if self.rejected:
+            lines.append("❌ Rejected by moderation: " + label(self.rejected) + ". **New photos** picks others for just these.")
+        if self.pending:
+            lines.append("⏳ Still in review: " + label(m for m, _, _ in self.pending) + ". **Check again** asks Roblox "
+                         "(they're not uploaded again).")
+        if self.unsent:
+            lines.append("📦 Not sent: " + label(self.unsent) + ". **Retry** sends these crops.")
+        if self.failed:
+            lines.append("⚠️ Didn't upload: " + "; ".join(f"{self.label(m)}: {e}" for m, e in self.failed))
+            if any("HTTP 500" in e for _, e in self.failed):
+                lines.append("(HTTP 500 is Roblox's side: try again later.)")
+        if len(self.rejected) >= 2:
+            lines.append("Several rejections in one go: give it a while before the next batch.")
+        view = AfterUpload(channel, ref, self) if (self.retry_crops() or self.rejected or self.pending) else None
+        msg = await send_long(channel, "\n".join(lines), reference=ref, view=view)
+        if view:
+            view.message = msg
+
+
+class UploadControl(discord.ui.View):
+    """Under the progress line while an upload runs: **Stop & switch key** ends it now (when you
+    can see the account's been moderated but Roblox is still deciding). What was sent and not yet
+    decided goes under **Check again**; what wasn't sent goes under **Retry**, with a key picker."""
+
+    def __init__(self, run: "Run"):
+        super().__init__(timeout=None)
+        self.run = run
+
+    async def interaction_check(self, interaction: discord.Interaction) -> bool:
+        return await allowed(interaction)
+
+    @discord.ui.button(label="Stop & switch key", style=discord.ButtonStyle.danger)
+    async def stop_now(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.run.stopped.set()
+        if self.run.key and len(KEYS) > 1:
+            self.run.key.moderated = True  # (the pickers then start on another key; an upload that works clears it)
+        button.disabled = True
+        button.label = "Stopping…"
+        await ack(interaction, view=self)
 
 
 class AfterUpload(discord.ui.View):
-    """Under an upload's report: **Retry** sends the crops that didn't finish again (not the
-    rejected ones: moderation would just reject them again); **New photos** opens /pinterest for
-    the members whose photos were rejected or didn't finish (it only asks for the photos they're
-    still missing)."""
+    """Under an upload's report: the key picker (several keys), **Retry** (the crops that weren't
+    sent or broke, not the rejected ones: moderation would just reject them again), **Check again**
+    (the ones still in review: asks Roblox, never re-uploads) and **New photos** (/pinterest for
+    just the rejected cards)."""
 
-    def __init__(self, channel, ref, path: Path, group: str, album: str, retry, members: list[str]):
+    def __init__(self, channel, ref, run: Run):
         super().__init__(timeout=3600)
-        self.channel, self.ref, self.path, self.group, self.album = channel, ref, path, group, album
-        self.retry_crops, self.members = retry, members
+        self.channel, self.ref, self.run = channel, ref, run
         self.message: discord.Message | None = None
+        retry, redo = run.retry_crops(), run.redo()
         if not retry:
             self.remove_item(self.retry)
-        if not members:
+        else:
+            self.retry.label = f"Retry {len(retry)}"
+        if not run.pending:
+            self.remove_item(self.check)
+        if not redo:
             self.remove_item(self.new_photos)
+        if retry:  # (only Retry uploads from here; New photos has its own picker in its preview)
+            add_key_picker(self, row=1)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         return await allowed(interaction)
 
     async def _close(self, interaction: discord.Interaction):
         self.stop()
-        await interaction.response.edit_message(view=None)
+        await ack(interaction, view=None)
 
     @discord.ui.button(label="Retry", style=discord.ButtonStyle.primary)
     async def retry(self, interaction: discord.Interaction, _):
         await self._close(interaction)
-        text = self.path.read_text(encoding="utf-8")
-        album = cards.find_album(text, self.album)
+        run = self.run
+        album = cards.find_album(run.path.read_text(encoding="utf-8"), run.album_id)
         if busy.locked():
             await self.channel.send("Another batch is uploading. This one starts when it's done.", reference=self.ref)
         async with busy:
-            await upload_batch(self.channel, self.ref, self.path, self.group, self.album, album, self.retry_crops, None, None)
+            await upload_batch(self.channel, self.ref, run.path, run.group, run.album_title, album, run.retry_crops(), None, None, self.key)
+
+    @discord.ui.button(label="Check again", style=discord.ButtonStyle.secondary)
+    async def check(self, interaction: discord.Interaction, _):
+        await self._close(interaction)
+        old = self.run
+        run = Run(old.path, old.group, old.album_id, old.album_title, [])
+        run.crops = {m: png for m, png in old.crops.items() if m in {p for p, _, _ in old.pending}}
+        await run.settle(old.pending, 0)
+        await run.report(self.channel, self.ref)
 
     @discord.ui.button(label="New photos", style=discord.ButtonStyle.secondary)
     async def new_photos(self, interaction: discord.Interaction, _):
         self.stop()
-        await interaction.response.edit_message(view=None)
-        await guarded(interaction, run_pinterest(interaction, self.group, self.album, ", ".join(m.title() for m in self.members), None, None, None))
+        await ack(interaction, view=None)
+        redo = self.run.redo()
+        await guarded(interaction, run_pinterest(interaction, self.run.group, self.run.album_title, ", ".join(redo), None, None, None, only=redo))
 
     async def on_timeout(self):
         if self.message:
@@ -595,7 +1069,6 @@ class AfterUpload(discord.ui.View):
 
 # [[ /pinterest ]]
 
-GRID = 12  # pins a page in the /pinterest grid (4 × 3)
 _thumbs: dict[str, bytes | None] = {}  # pin url -> its small copy (kept for the bot's run)
 
 
@@ -611,211 +1084,315 @@ def _thumb(url: str) -> bytes | None:
     return _thumbs[url]
 
 
-class PinGrid(discord.ui.View):
-    """One member's pins as a numbered grid, GRID a page: pick a pin for each of her slots from
-    the dropdowns (a group member: the decent photo for low rarities, a better one for Lucky Draw
-    to Polaroid, the best for her One of One; a soloist: up to her versions), flipping pages
-    freely; picks stay while you flip. Done / Next member moves on with what's picked; Stop ends
-    the whole run. Either way `finish(interaction, kept, stop)`, kept = [(slot, pin)]."""
+class ChannelTarget:
+    """Stands in for an interaction once the picking is done in the browser (an interaction's
+    follow-ups stop working after 15 minutes): followup.send posts in the channel instead."""
 
-    def __init__(self, author: int, pins: list[dict], member: str, slots: list[tuple[str, str]], finish, several: bool):
-        super().__init__(timeout=900)
-        self.author, self.pins, self.member, self.slots, self.finish = author, pins, member, slots, finish
-        self.page = 0
-        self.picked: dict[str, int] = {}  # slot key -> pin index
-        self.message: discord.Message | None = None
-        self.several = several
-        self._build()
+    def __init__(self, channel, user):
+        self.channel, self.user, self.followup = channel, user, self
 
-    @property
-    def pages(self) -> int:
-        return (len(self.pins) + GRID - 1) // GRID
-
-    def _build(self):
-        self.clear_items()
-        first = self.page * GRID
-        page_pins = range(first, min(first + GRID, len(self.pins)))
-        for row, (key, label) in enumerate(self.slots[:3]):
-            chosen = self.picked.get(key)
-            options = [discord.SelectOption(label=f"No pick" if chosen is None else f"Clear (was #{chosen + 1})", value="none")]
-            options += [discord.SelectOption(label=f"#{i + 1}", value=str(i), default=chosen == i) for i in page_pins]
-            select = discord.ui.Select(placeholder=(f"{label}: #{chosen + 1}" if chosen is not None else f"{label}: pick a number"),
-                                       options=options[:25], row=row)
-            select.callback = self._picker(key)
-            self.add_item(select)
-        nav = [("◀", "prev", self.page > 0, discord.ButtonStyle.secondary),
-               ("▶", "next", self.page < self.pages - 1, discord.ButtonStyle.secondary),
-               ("Next member" if self.several else "Done", "done", True, discord.ButtonStyle.success)]
-        if self.several:
-            nav.append(("Stop", "stop", True, discord.ButtonStyle.danger))
-        for label, action, enabled, style in nav:
-            button = discord.ui.Button(label=label, style=style, disabled=not enabled, row=3)
-            button.callback = self._nav(action)
-            self.add_item(button)
-
-    def content(self, head: str) -> str:
-        lines = [head]
-        for key, label in self.slots:
-            i = self.picked.get(key)
-            lines.append(f"• **{label}**: " + (f"#{i + 1}" if i is not None else "—"))
-        lines.append(f"Page {self.page + 1}/{self.pages} · #{self.page * GRID + 1}–{min((self.page + 1) * GRID, len(self.pins))} of {len(self.pins)}")
-        return "\n".join(lines)
-
-    async def sheet(self) -> discord.File:
-        first = self.page * GRID
-        pins = self.pins[first:first + GRID]
-        images = await asyncio.gather(*(asyncio.to_thread(_thumb, p["url"]) for p in pins))
-        png = await asyncio.to_thread(cards.pin_sheet, list(images), first + 1)
-        return discord.File(io.BytesIO(png), "pins.png")
-
-    async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        return interaction.user.id == self.author
-
-    def _picker(self, key: str):
-        async def pick(interaction: discord.Interaction):
-            value = interaction.data["values"][0]
-            if value == "none":
-                self.picked.pop(key, None)
-            else:
-                i = int(value)
-                for other, j in list(self.picked.items()):  # (one pin, one slot)
-                    if j == i and other != key:
-                        self.picked.pop(other)
-                self.picked[key] = i
-            self._build()
-            await interaction.response.edit_message(content=self.content(self.head), view=self)
-        return pick
-
-    def _nav(self, action: str):
-        async def go(interaction: discord.Interaction):
-            if action in ("prev", "next"):
-                self.page += -1 if action == "prev" else 1
-                self._build()
-                await interaction.response.defer()
-                await interaction.edit_original_response(content=self.content(self.head), attachments=[await self.sheet()], view=self)
-                return
-            self.stop()
-            kept = [(key, self.pins[i]) for key, _ in self.slots if (i := self.picked.get(key)) is not None]
-            note = f"{self.member}: " + (", ".join(f"{label} #{self.picked[key] + 1}" for key, label in self.slots if key in self.picked) or "nothing picked")
-            await interaction.response.edit_message(content=note + (". Stopped." if action == "stop" else "."), attachments=[], view=None)
-            await self.finish(interaction, kept, action == "stop")
-        return go
-
-    async def on_timeout(self):
-        if self.message:
-            await self.message.edit(content="Timed out (15 minutes). Run `/pinterest` again.", attachments=[], view=None)
+    async def send(self, content=None, *, ephemeral=False, wait=False, **kwargs):
+        return await self.channel.send(content, **kwargs)
 
 
 class PinRun:
-    """A /pinterest run over one or more members: searches each (the next one in the background
-    while you review the current one), reviews them in turn, then sends every kept pin through
-    run_cards together, so there's one preview and one Upload for the lot."""
+    """A /pinterest run over one or more members, picked in the browser (picker.html, served by
+    the bot on this PC: PICKER_PORT). Searches each member in turn in the background (the page
+    shows each one as it comes in), keeps the picks as you make them (a refresh keeps them), and
+    on **Send to Discord** sends every picked pin through run_cards together: one preview and one
+    Upload for the lot, in the channel /pinterest was run in."""
 
     def __init__(self, author: int, group: str, album_name: str, label: str, members: list[str], most: int,
-                 search: str | None, year: int | None, shift: str | None):
+                 search: str | None, year: int | None, shift: str | None, only: dict[str, list[str]] | None = None):
         self.author, self.group, self.album_name, self.label = author, group, album_name, label
         self.members, self.most, self.search, self.year, self.shift = members, most, search, year, shift
-        self.kept: list[tuple[str, dict]] = []
-        self.tasks: dict[int, asyncio.Task] = {}
-        self.used: dict[str, str] = {}  # member -> the search that found her pins (or gallery-dl's error)
+        self.only = only or {}  # person -> the exact cards to find (after a rejection: just those)
+        self.kept: list[tuple[str, str, dict]] = []
+        self.token = secrets.token_urlsafe(16)
+        self.state = {m: {"status": "waiting", "note": "", "query": "", "pins": [], "picks": {}, "slots": self._slots(m)}
+                      for m in members}
+        self.tasks: list[asyncio.Task] = []
+        self.target: ChannelTarget | None = None
+        self.message: discord.Message | None = None
+        self.closed = False
+        self.started = time.time()
+        self.art_cache: dict[str, bytes] = {}  # Art key -> its current picture, for the page
 
-    def _slots(self, member: str) -> list[tuple[str, str]]:
-        """What to pick for this member: a group member's photos still missing (all 3 if none are,
-        so asking for her replaces them), a soloist's versions as "1", "2" … (up to `most`)."""
+    def _slots(self, member: str) -> list[dict]:
+        """The member's cards to pick for: [{ key, label, art (its Art key), asset (the art it has
+        now, or None) }]. A group member's three (low, high, One of One), a soloist's versions
+        ("IU", "IU 2" …). Cards with art are there too, showing it: picking one replaces it. After
+        a rejection (`only`), just the rejected cards."""
         text = songs_file(self.group).read_text(encoding="utf-8")
-        if cards.is_solo(text):
-            return [(str(v), f"Version {v}") for v in range(1, min(self.most, 3) + 1)]
         album = cards.find_album(text, self.album_name)
         block = text[album["start"]:album["end"]] if album else ""
         names = {"": "Low rarities", "High": "Lucky Draw–Polaroid", "One": "One of One"}
-        missing = [b for b in cards.BANDS if not cards.has_art(block, cards.band_key(member, b))]
-        return [(b or "low", names[b]) for b in (missing or cards.BANDS)]
+        if cards.is_solo(text):
+            if album:
+                keys = [c for c in album["slots"] if c == member or c.startswith(member + " ")]
+            else:
+                keys = cards.version_slots([member], cards.SOLO_VERSIONS)
+            keys = [k for k in keys if k in self.only[member]] if member in self.only else keys
+            out = [{"key": k, "label": f"Version {k[len(member) + 1:] if k != member else 1}", "art": k} for k in keys]
+        else:
+            bands = [cards.split_band(c)[1] for c in self.only[member]] if member in self.only else cards.BANDS
+            out = [{"key": b or "low", "label": names[b], "art": cards.band_key(member, b)} for b in cards.BANDS if b in bands]
+        for slot in out:
+            slot["asset"] = cards.art_id(block, slot["art"]) if block else None
+        return out
 
-    async def _search(self, member: str) -> list[dict]:
+    async def _search(self, member: str, query: str | None = None) -> list[dict]:
         """The member's pins. Pinterest sometimes gives a search nothing at all (WINTER's LEMONADE
         search did, every time, while her bandmates' worked), so an empty answer steps down to
-        broader searches: without "photocard", without the album, then just group + name."""
+        broader searches: without "photocard", without the album, then just group + name.
+        `query` (typed in the page): just that search."""
         name = member.title() if member.isupper() else member  # ("WINTER" -> "Winter": how people tag her)
-        queries = [f"{self.group} {name} {self.search or self.label + ' photocard'}"]
-        if not self.search:
-            queries += [f"{self.group} {name} {self.label}", f"{self.group} {name} photocard", f"{self.group} {name}"]
+        if query:
+            queries = [query]
+        else:
+            queries = [f"{self.group} {name} {self.search or self.label + ' photocard'}"]
+            if not self.search:
+                queries += [f"{self.group} {name} {self.label}", f"{self.group} {name} photocard", f"{self.group} {name}"]
+        st = self.state[member]
         last = ""
         async with searching:  # (one at a time: Pinterest blocks quick repeat searches)
-            for n, query in enumerate(dict.fromkeys(queries)):
+            st["status"] = "searching"
+            for n, q in enumerate(dict.fromkeys(queries)):
                 if n:
                     await asyncio.sleep(8)
+                st["query"] = q
                 try:
-                    pins = await asyncio.to_thread(cards.pinterest_search, member, self.group, self.label, PIN_LIMIT, PIN_COOKIES, query)
+                    pins = await blocking(cards.pinterest_search, member, self.group, self.label, PIN_LIMIT, PIN_COOKIES, q)
                 except cards.EmptySearch as e:
                     last = str(e)
                     continue
-                self.used[member] = query if n else ""  # (only a wider search is worth mentioning)
+                st["note"] = f"From the wider search \"{q}\"." if n else ""
                 return pins
-        self.used[member] = last  # (gallery-dl's last words, for the message)
+        st["note"] = (f"Pinterest sent nothing back for \"{queries[-1]}\". Try other words below (her Korean name, the "
+                      "album's other title), or add her photos with /cards." + (f" gallery-dl: {last[-160:]}" if last else ""))
         return []
 
-    def _prefetch(self, i: int):
-        if i < len(self.members) and i not in self.tasks:
-            self.tasks[i] = asyncio.create_task(self._search(self.members[i]))
-
-    async def review(self, interaction: discord.Interaction, i: int = 0):
-        """Shows member i's pins (searching first if needed); past the last member, uploads.
-        `interaction` has already been responded to: this uses its follow-ups."""
-        several = len(self.members) > 1
-        while i < len(self.members):
-            member = self.members[i]
-            self._prefetch(i)
-            self._prefetch(i + 1)
-            if not self.tasks[i].done():
-                await interaction.followup.send(f"Searching Pinterest for {member}…", ephemeral=True)
-            try:
-                pins = await self.tasks[i]
-            except Exception as e:
-                await interaction.followup.send(f"⚠️ {member}: the search failed (`{e}`). Moving on.")
-                i += 1
-                continue
-            if not pins:
-                why = self.used.get(member) or ""
-                await interaction.followup.send(f"Pinterest sent nothing back for {member} on any of 4 searches, down to just "
-                                                f"\"{self.group} {member.title()}\". Moving on. Try `search:` with her Korean name or "
-                                                f"another word, or add her photos with `/cards`." + (f"\n-# gallery-dl: {why[-180:]}" if why else ""))
-                i += 1
-                continue
-
-            async def finish(button: discord.Interaction, kept: list[tuple[str, dict]], stop: bool, i=i, member=member):
-                self.kept += [(member, slot, pin) for slot, pin in kept]
-                await guarded(button, self.upload(button) if stop else self.review(button, i + 1))
-
-            view = PinGrid(self.author, pins, member, self._slots(member), finish, several)
-            step = f" ({i + 1}/{len(self.members)})" if several else ""
-            found = self.used.get(member, "")
-            wider = bool(found)
-            view.head = (f"**{self.group} · {self.label} · {member}**{step}: {len(pins)} pins, best matches first"
-                         + (f" (from the wider search \"{found}\")" if wider else "") + ". "
-                         "Pick a number for each from the dropdowns (any page); ▶ for more.")
-            view.message = await interaction.followup.send(view.content(view.head), file=await view.sheet(), view=view, wait=True)
+    async def _run_search(self, member: str, query: str | None = None):
+        st = self.state[member]
+        try:
+            pins = await self._search(member, query)
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            st.update(status="failed", note=f"The search failed: {e}")
             return
-        await self.upload(interaction)
+        st["pins"], st["picks"] = pins, {}
+        st["status"] = "ready" if pins else "empty"
 
-    async def upload(self, interaction: discord.Interaction):
-        for task in self.tasks.values():
-            task.cancel()  # (a Stop leaves searches nobody needs; the gallery-dl already running finishes on its own)
+    async def _search_all(self):
+        for member in self.members:
+            if self.state[member]["status"] == "waiting":
+                await self._run_search(member)
+
+    def research(self, member: str, query: str):
+        self.state[member].update(status="waiting", pins=[], picks={}, note="")
+        self.tasks.append(asyncio.create_task(self._run_search(member, query.strip() or None)))
+
+    def url(self) -> str:
+        return f"http://127.0.0.1:{PICKER_PORT}/pick/{self.token}"
+
+    def as_json(self) -> dict:
+        return {
+            "group": self.group, "album": self.label, "closed": self.closed,
+            "members": [{"name": m, "status": st["status"], "note": st["note"], "query": st["query"],
+                         "slots": [{"key": sl["key"], "label": sl["label"],
+                                    "current": f"/api/{self.token}/art?k={quote(sl['art'])}" if sl["asset"] else None}
+                                   for sl in st["slots"]], "picks": st["picks"],
+                         "pins": [{"url": p["url"], "thumb": cards.pin_thumb_url(p["url"]), "title": p["title"],
+                                   "link": p["link"], "score": p["score"]} for p in st["pins"]]}
+                        for m, st in self.state.items()],
+        }
+
+    async def start(self, interaction: discord.Interaction):
+        """Opens the picker: searches start, the page opens in the browser on this PC, and the
+        channel gets its link."""
+        if not picker_server["running"]:
+            raise ValueError(f"The picker page isn't running (port {PICKER_PORT} may be in use: set PICKER_PORT in .env and restart the bot).")
+        pickers[self.token] = self
+        self.target = ChannelTarget(interaction.channel, interaction.user)
+        self.tasks.append(asyncio.create_task(self._search_all()))
+        who = ", ".join(self.members)
+        self.message = await interaction.followup.send(
+            f"**{self.group} · {self.label}**: pick the pins in your browser ({who}).\n{self.url()}\n"
+            "-# It opened on this PC. **Send to Discord** there brings the preview back here.", wait=True)
+        try:
+            webbrowser.open(self.url())
+        except Exception:
+            pass
+
+    async def finish(self, picks: dict[str, dict[str, int]]):
+        """The page's **Send to Discord**: picks = { member: { slot: pin index } }."""
+        if self.closed:
+            return
+        self.closed = True
+        for task in self.tasks:
+            task.cancel()  # (searches nobody needs; the gallery-dl already running finishes on its own)
+        for member in self.members:
+            st = self.state[member]
+            got = picks.get(member) or {}
+            for key in (sl["key"] for sl in st["slots"]):
+                i = got.get(key)
+                if isinstance(i, int) and 0 <= i < len(st["pins"]):
+                    self.kept.append((member, key, st["pins"][i]))
+        if self.message:
+            try:
+                await self.message.edit(content=self.message.content.split("\n")[0].replace("pick the pins in your browser", "picked in the browser")
+                                        + f" {len(self.kept)} pin{'s' if len(self.kept) != 1 else ''}.")
+            except discord.HTTPException:
+                pass
+        await guarded(self.target, self.upload(self.target))
+        pickers.pop(self.token, None)
+
+    async def cancel(self):
+        self.closed = True
+        for task in self.tasks:
+            task.cancel()
+        pickers.pop(self.token, None)
+        if self.message:
+            try:
+                await self.message.edit(content=self.message.content.split("\n")[0] + " Cancelled in the browser: nothing uploaded.")
+            except discord.HTTPException:
+                pass
+
+    async def upload(self, interaction):
         if not self.kept:
-            await interaction.followup.send("Nothing kept, so nothing to upload.")
+            await interaction.followup.send("Nothing picked, so nothing to upload.")
             return
         await interaction.followup.send(f"Downloading {len(self.kept)} pin{'s' if len(self.kept) != 1 else ''} and cropping…")
         photos = []  # (a group member's: "<member> low / high / one.jpg"; a soloist's fill their versions in order)
         solo = cards.is_solo(songs_file(self.group).read_text(encoding="utf-8"))
         for member, slot, pin in self.kept:
             try:
-                name = f"{member}.jpg" if solo else f"{member} {slot}.jpg"
-                photos.append((name, await asyncio.to_thread(cards.download, pin["url"])))
+                if solo:  # (a rejected version is named exactly, "IU 3" / "IU 1"; else the next empty one)
+                    name = f"{member}.jpg" if slot.isdigit() else f"{member} 1.jpg" if slot == member else f"{slot}.jpg"
+                else:
+                    name = f"{member} {slot}.jpg"
+                photos.append((name, await blocking(cards.download, pin["url"])))
             except Exception as e:
                 raise ValueError(f"Couldn't download {member}'s pin ({pin['url']}): {e}")
         shift = self.shift
         if shift and re.fullmatch(r"\s*-?\d+(?:\.\d+)?\s*%?\s*", shift):  # a bare "8": every member
             shift = ", ".join(f"{m} {shift.strip()}" for m in dict.fromkeys(m for m, _, _ in self.kept))
         await run_cards(interaction, self.group, self.album_name, photos, None, self.year, shift)
+
+
+# [[ The picker page (http://127.0.0.1:PICKER_PORT/pick/<token>) ]]
+# Only this PC can open it (bound to 127.0.0.1, Host checked), and only with a run's secret token.
+
+pickers: dict[str, PinRun] = {}
+picker_server = {"running": False}
+PICKER_HTML = HERE / "picker.html"
+PICKER_MAX_AGE = 6 * 3600  # a run's page stops working after this long
+
+
+def _run_for(request: web.Request) -> PinRun:
+    run = pickers.get(request.match_info["token"])
+    if not run or time.time() - run.started > PICKER_MAX_AGE:
+        raise web.HTTPNotFound(text="This picker has finished or expired. Run /pinterest again.")
+    return run
+
+
+@web.middleware
+async def _local_only(request: web.Request, handler):
+    if request.host not in (f"127.0.0.1:{PICKER_PORT}", f"localhost:{PICKER_PORT}"):
+        raise web.HTTPForbidden(text="Open the picker from this PC.")
+    if request.method == "POST" and request.headers.get("Origin") not in (None, f"http://127.0.0.1:{PICKER_PORT}", f"http://localhost:{PICKER_PORT}"):
+        raise web.HTTPForbidden(text="Wrong origin.")
+    return await handler(request)
+
+
+async def _page(request: web.Request):
+    _run_for(request)
+    return web.FileResponse(PICKER_HTML, headers={"Cache-Control": "no-store"})
+
+
+async def _state(request: web.Request):
+    return web.json_response(_run_for(request).as_json())
+
+
+async def _save(request: web.Request):
+    """Keeps the page's picks as they're made (so a refresh keeps them): { member, picks }."""
+    run = _run_for(request)
+    body = await request.json()
+    st = run.state.get(body.get("member"))
+    if st is not None:
+        st["picks"] = {k: int(v) for k, v in (body.get("picks") or {}).items() if str(v).lstrip("-").isdigit()}
+    return web.json_response({"ok": True})
+
+
+async def _research(request: web.Request):
+    run = _run_for(request)
+    body = await request.json()
+    if body.get("member") not in run.state:
+        raise web.HTTPBadRequest(text="No such member in this run.")
+    run.research(body["member"], str(body.get("query") or "")[:200])
+    return web.json_response({"ok": True})
+
+
+async def _finish(request: web.Request):
+    run = _run_for(request)
+    body = await request.json()
+    asyncio.create_task(run.finish(body.get("picks") or {}))
+    return web.json_response({"ok": True})
+
+
+async def _cancel(request: web.Request):
+    await _run_for(request).cancel()
+    return web.json_response({"ok": True})
+
+
+async def _art(request: web.Request):
+    """A card's current art (the crop kept in assets/Photocards, else Roblox's thumbnail of it)."""
+    run = _run_for(request)
+    key = request.query.get("k", "")
+    slot = next((sl for st in run.state.values() for sl in st["slots"] if sl["art"] == key and sl["asset"]), None)
+    if not slot:
+        raise web.HTTPNotFound()
+    data = run.art_cache.get(key)
+    if data is None:
+        data = run.art_cache[key] = await blocking(existing_png, run.group, run.label, key, slot["asset"]) or b""
+    if not data:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type="image/png", headers={"Cache-Control": "max-age=600"})
+
+
+async def _img(request: web.Request):
+    """A pin's image through the bot, for when the browser can't load it from Pinterest directly."""
+    _run_for(request)
+    url = request.query.get("u", "")
+    if not re.match(r"^https://i\.pinimg\.com/", url):
+        raise web.HTTPBadRequest()
+    data = await blocking(_thumb, url)
+    if not data:
+        raise web.HTTPNotFound()
+    return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
+
+async def start_picker_server():
+    app = web.Application(middlewares=[_local_only])
+    app.add_routes([
+        web.get("/pick/{token}", _page),
+        web.get("/api/{token}", _state),
+        web.get("/api/{token}/img", _img),
+        web.get("/api/{token}/art", _art),
+        web.post("/api/{token}/picks", _save),
+        web.post("/api/{token}/search", _research),
+        web.post("/api/{token}/finish", _finish),
+        web.post("/api/{token}/cancel", _cancel),
+    ])
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, "127.0.0.1", PICKER_PORT).start()
+        picker_server["running"] = True
+        print(f"[cardbot] picker page on http://127.0.0.1:{PICKER_PORT}")
+    except OSError as e:
+        print(f"[cardbot] couldn't start the picker page on port {PICKER_PORT} ({e}). Set PICKER_PORT in .env.")
 
 
 @tree.command(name="pinterest", description="Find photocards on Pinterest (a member, several, or all missing art) and upload like /cards")
@@ -838,7 +1415,9 @@ async def pinterest_command(interaction: discord.Interaction, group: str, album:
 
 
 async def run_pinterest(interaction: discord.Interaction, group: str, album_name: str, member: str | None,
-                        search: str | None, year: int | None, shift: str | None):
+                        search: str | None, year: int | None, shift: str | None, only: dict[str, list[str]] | None = None):
+    """`only` (from **New photos** after an upload): person -> the cards to find, so only the
+    rejected ones are asked for, not every card they're missing."""
     text = songs_file(group).read_text(encoding="utf-8")
     group = cards.group_name(text)
     album = cards.find_album(text, album_name)
@@ -876,10 +1455,7 @@ async def run_pinterest(interaction: discord.Interaction, group: str, album_name
     else:
         most = len(cards.BANDS)
     label = album["name"] if album else album_name
-    if len(members) > 1:
-        await interaction.followup.send(f"**{group} · {label}**: {len(members)} members to find: {', '.join(members)}. "
-                                        "**Next member** moves on, **Stop** uploads what you've kept.")
-    await PinRun(interaction.user.id, group, album_name, label, members, most, search, year, shift).review(interaction)
+    await PinRun(interaction.user.id, group, album_name, label, members, most, search, year, shift, only).start(interaction)
 
 
 # [[ /packart ]]
@@ -895,7 +1471,7 @@ async def packart_command(interaction: discord.Interaction, group: str, photo: d
     try:
         path = songs_file(group)
         group = cards.group_name(path.read_text(encoding="utf-8"))
-        art = await asyncio.to_thread(cards.square_art, await photo.read())
+        art = await blocking(cards.square_art, await photo.read())
         text = path.read_text(encoding="utf-8")
         target = cards.find_album(text, album) if album else None
         if album and not target:
@@ -917,14 +1493,17 @@ async def packart_command(interaction: discord.Interaction, group: str, photo: d
             out = cards.cover_path(REPO, group, target["name"]) if target else cards.pack_art_path(REPO, group)
             out.parent.mkdir(parents=True, exist_ok=True)
             out.write_bytes(art)
-            op = await asyncio.to_thread(cards.upload_image, API_KEY, GROUP_ID, art)
-            waited, state, asset = 0, "Pending", None
-            while waited <= POLL_LIMIT:
-                await asyncio.sleep(POLL_EVERY)
-                waited += POLL_EVERY
-                state, asset = await asyncio.to_thread(cards.poll_operation, API_KEY, op)
-                if state in ("Approved", "Rejected"):
-                    break
+            try:
+                op = await send_image(view.key, art)
+            except Exception as e:
+                if not is_moderated(e):
+                    raise
+                others = [k.name for k in KEYS if not k.moderated]
+                await interaction.channel.send(f"⛔ Roblox says **{view.key.name}**'s account is moderated, so nothing uploaded. "
+                                               + (f"Run it again and pick {' or '.join(others)}." if others else
+                                                  "Sign in to it on roblox.com to clear it, then run it again."), reference=preview)
+                return
+            state, asset = await wait_for(op, view.key)
             if state == "Approved" and asset and target:
                 write(path, cards.set_album_cover(path.read_text(encoding="utf-8"), target["id"], asset))
                 await interaction.channel.send(f"✅ {what} is in (`rbxassetid://{asset}`).", reference=preview)
@@ -975,7 +1554,9 @@ def albums_without_cover(only_group: str | None) -> tuple[list[dict], int]:
 
 
 async def send_long(channel, text: str, **kwargs):
-    """Sends text in pieces under Discord's 2000-character limit (kwargs go with the first)."""
+    """Sends text in pieces under Discord's 2000-character limit (kwargs go with the first; a
+    `view` goes with the last, so its buttons sit under the whole message). Returns the last piece."""
+    view = kwargs.pop("view", None)
     chunk = ""
     for line in text.split("\n"):
         if len(chunk) + len(line) + 1 > 1900:
@@ -984,7 +1565,7 @@ async def send_long(channel, text: str, **kwargs):
             chunk = ""
         chunk += line + "\n"
     if chunk.strip():
-        return await channel.send(chunk, **kwargs)
+        return await channel.send(chunk, **kwargs, **({"view": view} if view else {}))
 
 
 @tree.command(name="checkalbumart", description="Find and upload the covers of albums that have none (Spotify, iTunes, Deezer)")
@@ -1026,7 +1607,7 @@ async def checkalbumart_command(interaction: discord.Interaction, group: str | N
             await send_long(channel, "\n".join(lines), reference=status)
             return
         await send_long(channel, "\n".join(lines), reference=status)
-        sheet = await asyncio.to_thread(cards.cover_sheet, [(f"{n}. {a['group']} · {a['name']}", art["image"]) for n, (a, art) in enumerate(found, 1)])
+        sheet = await blocking(cards.cover_sheet, [(f"{n}. {a['group']} · {a['name']}", art["image"]) for n, (a, art) in enumerate(found, 1)])
         view = Confirm(interaction.user.id)
         preview = await channel.send(
             f"Upload these {len(found)} covers? If one is wrong, Cancel and run it again with `skip:` (its album name).",
@@ -1038,7 +1619,7 @@ async def checkalbumart_command(interaction: discord.Interaction, group: str | N
         if busy.locked():
             await channel.send("Another batch is uploading. This one starts when it's done.", reference=preview)
         async with busy:
-            await upload_covers(channel, preview, found)
+            await upload_covers(channel, preview, found, view.key)
     except ValueError as e:
         await interaction.followup.send(str(e))
     except Exception as e:
@@ -1046,13 +1627,17 @@ async def checkalbumart_command(interaction: discord.Interaction, group: str | N
         raise
 
 
-async def upload_covers(channel, ref, found: list[tuple[dict, dict]]):
-    """Uploads covers BATCH at a time (like /cards), writing each album's Cover once approved."""
-    status = await channel.send(f"Uploading {len(found)} covers to Roblox, {BATCH} at a time…", reference=ref)
+async def upload_covers(channel, ref, found: list[tuple[dict, dict]], key: ApiKey):
+    """Uploads covers BATCH at a time (like /cards) with `key`, writing each album's Cover once
+    approved. Stops when the key's account is moderated (the rest are left for next time)."""
+    status = await channel.send(f"Uploading {len(found)} covers to Roblox with {key.name}, {BATCH} at a time…", reference=ref)
     approved, rejected, failed = [], [], []
     for start in range(0, len(found), BATCH):
+        if key.moderated:
+            failed += [(f"{a['group']} · {a['name']}", "not sent (the key is moderated)") for a, _ in found[start:]]
+            break
         batch = found[start:start + BATCH]
-        results = await asyncio.gather(*(upload_cover(a["path"], a["group"], a["id"], a["name"], art["image"]) for a, art in batch),
+        results = await asyncio.gather(*(upload_cover(a["path"], a["group"], a["id"], a["name"], art["image"], key) for a, art in batch),
                                        return_exceptions=True)
         for (a, _), result in zip(batch, results):
             label = f"{a['group']} · {a['name']}"
@@ -1076,6 +1661,19 @@ async def upload_covers(channel, ref, found: list[tuple[dict, dict]]):
     if len(rejected) >= 2:
         lines.append("Several rejections in one go: give it a while before the next batch.")
     await send_long(channel, "\n".join(lines), reference=status)
+
+
+# [[ /keys ]]
+
+@tree.command(name="keys", description="The Roblox API keys the bot can upload with, and which are moderated")
+async def keys_command(interaction: discord.Interaction):
+    if not await allowed(interaction):
+        return
+    lines = [f"{'⛔' if k.moderated else '✅'} **{k.name}**" + (" (moderated: Roblox refused it this run)" if k.moderated else "")
+             + (" · default" if k is default_key() else "") for k in KEYS]
+    lines.append("-# Add more in `.env` as `ROBLOX_API_KEY_2`, `ROBLOX_API_KEY_3` … (and `ROBLOX_API_KEY_2_NAME` to name one), "
+                 "then restart the bot. Each preview has an **Upload with** picker.")
+    await interaction.response.send_message("\n".join(lines), ephemeral=True)
 
 
 # [[ /albums, /addmember ]]
@@ -1128,6 +1726,10 @@ async def addmember_command(interaction: discord.Interaction, group: str, album:
 
 @client.event
 async def on_ready():
+    if not picker_server.get("started"):  # (on_ready runs again after a reconnect)
+        picker_server["started"] = True
+        await start_picker_server()
+        asyncio.create_task(loop_watch())
     # GUILD_ID: the commands show up in that server straight away; without it they're global
     # and can take up to an hour to appear the first time
     if GUILD_ID:
@@ -1136,7 +1738,8 @@ async def on_ready():
         synced = await tree.sync(guild=guild)
     else:
         synced = await tree.sync()
-    print(f"[cardbot] logged in as {client.user} · {len(synced)} slash commands · repo {REPO} · group {GROUP_ID}")
+    print(f"[cardbot] logged in as {client.user} · {len(synced)} slash commands · repo {REPO} · group {GROUP_ID}"
+          f" · keys: {', '.join(k.name for k in KEYS)}")
     if not ALLOWED:
         print("[cardbot] ALLOWED_USERS is empty: nobody can use the bot. Put your Discord user id in .env")
 

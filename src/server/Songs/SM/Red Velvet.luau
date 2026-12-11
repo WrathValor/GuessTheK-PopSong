@@ -83,9 +83,9 @@ return {
 		{
 			Name = "Dumb Dumb",
 			Year = 2015,
-			MusicId = "rbxassetid://88405456466891",
+			MusicId = "rbxassetid://140575237586570",
 			Volume = 0.8,
-			PlaybackSpeed = 0.56,
+			PlaybackSpeed = 0.41,
 			TimePosition = 0.5,
 			ChorusPosition = 22.9,
 		},
@@ -108,9 +108,9 @@ return {
 		{
 			Name = "Chill Kill",
 			Year = 2023,
-			MusicId = "rbxassetid://136165598574697",
+			MusicId = "rbxassetid://103880034971988",
 			Volume = 1.15,
-			PlaybackSpeed = 0.65,
+			PlaybackSpeed = 0.42,
 			TimePosition = 1,
 			ChorusPosition = 42,
 		},

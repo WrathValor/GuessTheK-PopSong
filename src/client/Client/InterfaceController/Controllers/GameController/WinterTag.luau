@@ -98,7 +98,7 @@ function WinterTag.Build(gameFrame: Instance)
 	flakes.FontFace = BODY
 	flakes.TextSize = 14
 	flakes.TextColor3 = INK
-	flakes.Text = "first right +3 Snowflakes"
+	flakes.Text = "first right +30 Snowflakes"
 	flakes.ZIndex = 5
 	flakes.Parent = chip
 

@@ -39,6 +39,8 @@ local Currencies = require(game:GetService("ReplicatedStorage").Constants.Curren
 local CardDecor = require(game:GetService("ReplicatedStorage").Modules.UI.CardDecor)
 local Ladders = require(game:GetService("ReplicatedStorage").Modules.Library.Ladders)
 local COIN = Currencies.Coins.Icon
+local WISH_ICON = "rbxassetid://128561196101904" -- a pink heart (assets/UI/HUD/Wishlist.png)
+local WISH_ADD_ICON = "rbxassetid://112035043653271" -- an outlined heart with a + (assets/UI/HUD/WishlistAdd.png)
 
 local RAINBOW = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, C("FF5A4E")),
@@ -1218,6 +1220,96 @@ function Build.EarnWhy(binder: Instance)
 	end
 end
 
+-- The Wishlist (design board "113 · Wishlist"), added to a built binder (safe to run again):
+--   every row slot's Empty.Heart   the heart icon (assets/UI/HUD/Wishlist.png) in place of "?" on
+--                                  a card you've wishlisted
+--   every row slot's Empty.Add     a faint heart-with-a-plus in the corner: you can wishlist this
+--                                  one (bright on hover)
+--   Want    tap a card you don't have: the popover under the slot (Nub + Body: the card,
+--           its rarity, member, album, "Not in your binder yet", the odds, On the Market (how
+--           many are listed and the lowest price), ADD TO WISHLIST / ON YOUR WISHLIST, SEE ON
+--           MARKET and Foot), with WantCatch, a clear button over the binder that closes it
+--   Detail…Info.Chips.Wanted   "WANTED BY 3" on a card you own that other players want
+-- Edit mode:
+--   Build.Wish(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
+function Build.Wish(binder: Instance)
+	for _, n in { "Want", "WantCatch" } do
+		local o = binder:FindFirstChild(n)
+		if o then
+			o:Destroy()
+		end
+	end
+	-- the hearts
+	for _, d in binder:GetDescendants() do
+		if d.Name == "Empty" and d:IsA("Frame") and d:FindFirstChild("Mark") and d.Mark.Text == "?" then
+			local old = d:FindFirstChild("Heart")
+			if old then
+				old:Destroy()
+			end
+			new("ImageLabel", { Name = "Heart", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Image = WISH_ICON, ScaleType = Enum.ScaleType.Fit, Visible = false, ZIndex = d.Mark.ZIndex }, d)
+			new("UIAspectRatioConstraint", { AspectRatio = 1 }, d.Heart)
+			local oldAdd = d:FindFirstChild("Add")
+			if oldAdd then
+				oldAdd:Destroy()
+			end
+			if d:FindFirstAncestor("Rows") then
+				new("ImageLabel", { Name = "Add", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -5, 1, -5), Size = UDim2.fromOffset(17, 17), BackgroundTransparency = 1, Image = WISH_ADD_ICON, ImageTransparency = 0.55, ScaleType = Enum.ScaleType.Fit, Visible = false, ZIndex = d.Mark.ZIndex }, d)
+			end
+		end
+	end
+
+	-- tapping anywhere else closes it
+	local catch = new("TextButton", { Name = "WantCatch", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 360), Size = UDim2.fromOffset(4000, 4000), BackgroundTransparency = 1, Text = "", AutoButtonColor = false, Visible = false, ZIndex = 60 }, binder)
+	catch:SetAttribute("NoButtonScale", true)
+
+	local W, H = 350, 244
+	local holder = new("Frame", { Name = "Want", Position = UDim2.fromOffset(400, 300), Size = UDim2.fromOffset(W, H), BackgroundTransparency = 1, Visible = false, ZIndex = 61 }, binder)
+	local nub = new("Frame", { Name = "Nub", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(W / 2, 0), Size = UDim2.fromOffset(18, 18), Rotation = 45, BackgroundColor3 = CREAM, BorderSizePixel = 0 }, holder)
+	stroke(nub, 4)
+	local shadow = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(6, 6), Size = UDim2.fromOffset(W, H), BackgroundColor3 = INK }, holder)
+	corner(shadow, 18)
+	local body = new("Frame", { Name = "Body", Size = UDim2.fromOffset(W, H), BackgroundColor3 = CREAM, Active = true }, holder)
+	corner(body, 18)
+	stroke(body, 4)
+	-- (covers the nub's lower half, so it reads as a point on the edge)
+	local cardHolder = new("Frame", { Name = "CardHolder", Position = UDim2.fromOffset(16, 16), Size = UDim2.fromOffset(60, 88), BackgroundTransparency = 1 }, body)
+	slotCard(cardHolder).Visible = true
+	chip(body, "Rarity", "FANSIGN BENEFIT", PINK, 10, { Position = UDim2.fromOffset(90, 16) })
+	text(body, "Member", { Position = UDim2.fromOffset(90, 38), Size = UDim2.fromOffset(244, 24), FontFace = HEAD, TextSize = 19, Text = "J-HOPE", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(body, "Album", { Position = UDim2.fromOffset(90, 62), Size = UDim2.fromOffset(244, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = "BTS · Arirang", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(body, "Status", { Position = UDim2.fromOffset(90, 82), Size = UDim2.fromOffset(244, 16), TextSize = 12, Text = "Not in your binder yet" })
+	text(body, "Odds", { Position = UDim2.fromOffset(90, 98), Size = UDim2.fromOffset(244, 15), FontFace = BODY_BOLD, TextSize = 11.5, TextColor3 = MUTED, Text = "1 in 400 cards from Arirang packs", TextTruncate = Enum.TextTruncate.AtEnd })
+	local market = new("Frame", { Name = "Market", Position = UDim2.fromOffset(16, 120), Size = UDim2.fromOffset(W - 32, 34), BackgroundColor3 = C("F3EEE3") }, body)
+	corner(market, 10)
+	text(market, "Label", { Position = UDim2.fromOffset(10, 0), Size = UDim2.fromOffset(120, 34), TextSize = 12.5, Text = "On the Market" })
+	local mv = new("Frame", { Name = "Value", AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -10, 0, 0), Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1 }, market)
+	list(mv, true, 5, { HorizontalAlignment = Enum.HorizontalAlignment.Right })
+	text(mv, "Count", { LayoutOrder = 1, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), TextSize = 12.5, Text = "3 listed · from" })
+	new("ImageLabel", { Name = "Icon", LayoutOrder = 2, Size = UDim2.fromOffset(14, 14), BackgroundTransparency = 1, Image = COIN, ScaleType = Enum.ScaleType.Fit }, mv)
+	text(mv, "Amount", { LayoutOrder = 3, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 34), TextSize = 12.5, Text = "4,200" })
+	-- the buttons (centre-anchored; the wish one turns white "ON YOUR WISHLIST" when it's on)
+	button(body, "Wish", 16 + 82, 186, 164, 40, PINK, "ADD TO WISHLIST", 11.5, nil, 4)
+	button(body, "SeeMarket", 16 + 164 + 12 + 71, 186, 142, 40, WHITE, "SEE ON MARKET", 11.5, nil, 4)
+	text(body, "Foot", { Position = UDim2.fromOffset(16, 216), Size = UDim2.fromOffset(W - 32, 16), FontFace = BODY_BOLD, TextSize = 11, TextColor3 = MUTED, Text = "We'll tell you when one's listed · 4 of 20 used", TextXAlignment = Enum.TextXAlignment.Center })
+	-- (lifted over the binder keeping their order: the card's glitter sits at 0, under its photo)
+	for _, d in holder:GetDescendants() do
+		if d:IsA("GuiObject") then
+			d.ZIndex = d.ZIndex + 62
+		end
+	end
+	nub.ZIndex = 61
+
+	-- the card detail: how many players want a card you own
+	local chips = binder.Detail.Window.Panel.Info.Chips
+	local old = chips:FindFirstChild("Wanted")
+	if old then
+		old:Destroy()
+	end
+	local z = chips.Rarity.ZIndex
+	chip(chips, "Wanted", "WANTED BY 3", C("FFD3E5"), 12, { LayoutOrder = 9, Visible = false, ZIndex = z })
+	return holder
+end
+
 -- The pin on pinned cards in All cards (the grid's Template: Pin, top right of the card, like
 -- the group pages and My Pins). Edit mode:
 --   Build.AllPin(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Binder)
@@ -1498,6 +1590,8 @@ function Build.Build(frames: Instance): Frame
 	Build.OneOfOneChip(root)
 	Build.MemberHead(root)
 	Build.Achievements(root)
+	Build.EarnWhy(root)
+	Build.Wish(root)
 	return root
 end
 

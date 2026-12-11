@@ -91,6 +91,9 @@ RewardsCatalog.LEVEL_COIN_CAP = 500 -- most coins any one level reward pays
 --   Collects = binder collects, BinderCoins = coins collected, Pins = cards pinned,
 --   Sold = cards sold                                              (BinderService)
 --   DailySong = Daily Songs solved                                 (DailySongService)
+--   Encore = Encore Run gates cleared (right answers, races too)   (RapidService)
+-- From = the first UTC day a quest joins the rotation (adding one reshuffles every day's
+-- picks, so a new quest starts the next day and today's quests stay as they were).
 -- Tickets are pack tickets (each opens a free pack).
 RewardsCatalog.QUEST_POOL = table.freeze({
 	{ Id = "Packs3", Stat = "Packs", Need = 3, Reward = { Coins = 200 }, Title = "Open 3 packs", Hint = "Free packs and tickets count" },
@@ -102,6 +105,7 @@ RewardsCatalog.QUEST_POOL = table.freeze({
 	{ Id = "DailySong1", Stat = "DailySong", Need = 1, Reward = { Coins = 200 }, Title = "Solve the Daily Song", Hint = "One song a day, any try" },
 	{ Id = "NewCards3", Stat = "NewSongs", Need = 3, Reward = { Tickets = 1 }, Title = "Get 3 new photocards", Hint = "Duplicates don't count" },
 	{ Id = "Sell5", Stat = "Sold", Need = 5, Reward = { Coins = 200 }, Title = "Sell 5 duplicates", Hint = "From a card in your binder or the pack summary" },
+	{ Id = "Encore15", Stat = "Encore", Need = 15, Reward = { Coins = 200 }, Title = "Clear 15 gates in Encore Run", Hint = "Right answers across your runs, races too", From = 20799 }, -- 12 Dec 2026
 })
 RewardsCatalog.WEEKLY_POOL = table.freeze({
 	{ Id = "W_Packs20", Stat = "Packs", Need = 20, Reward = { Coins = 200, Tickets = 1 }, Title = "Open 20 packs", Hint = "Any pack: free, gen, group or premium" },
@@ -113,13 +117,13 @@ RewardsCatalog.WEEKLY_POOL = table.freeze({
 	{ Id = "W_Perfect1", Stat = "Perfect", Need = 1, Reward = { Coins = 200, Tickets = 1 }, Title = "Win a perfect game", Hint = "7–0, every answer within 2 s" },
 	{ Id = "W_Daily5", Stat = "DailySong", Need = 5, Reward = { Coins = 150, Tickets = 1 }, Title = "Solve the Daily Song 5 times", Hint = "One song a day, any try" },
 })
-RewardsCatalog.QUEST_STATS = table.freeze({ "Correct", "Wins", "WinRun", "BestRun", "Duels", "Solo", "Perfect", "NewSongs", "DailySong", "Packs", "Lucky", "Gold", "Albums", "Collects", "BinderCoins", "Pins", "Sold" })
+RewardsCatalog.QUEST_STATS = table.freeze({ "Correct", "Wins", "WinRun", "BestRun", "Duels", "Solo", "Perfect", "NewSongs", "DailySong", "Packs", "Lucky", "Gold", "Albums", "Collects", "BinderCoins", "Pins", "Sold", "Encore" })
 RewardsCatalog.QUESTS_PER_DAY = 3
 -- Quests that need the song game (duels, parties, solo, the Daily Song). From CARD_FIRST_DAY a
 -- day has at most SONG_QUESTS_MAX of them, so a player who only collects can always finish their
 -- dailies (players said "you have to play the song game to get packs"). Swaps keep to it too.
 -- (CARD_FIRST_DAY = 3 Dec 2026 UTC, so the day it shipped kept the quests it started with.)
-RewardsCatalog.SONG_STATS = table.freeze({ Correct = true, Wins = true, WinRun = true, BestRun = true, Duels = true, Solo = true, Perfect = true, DailySong = true })
+RewardsCatalog.SONG_STATS = table.freeze({ Correct = true, Wins = true, WinRun = true, BestRun = true, Duels = true, Solo = true, Perfect = true, DailySong = true, Encore = true })
 RewardsCatalog.SONG_QUESTS_MAX = 1
 RewardsCatalog.CARD_FIRST_DAY = 20790
 RewardsCatalog.WEEKLY_PER_WEEK = 4
@@ -401,8 +405,18 @@ end
 
 -- The day's quests: QUESTS_PER_DAY from the pool, never two on the same stat (the same for
 -- everyone; DailyQuests applies a player's swap).
+-- is quest `q` in the rotation on `day`? (its From day)
+local function inRotation(q, day: number): boolean
+	return q.From == nil or day >= q.From
+end
+
 function RewardsCatalog.QuestsFor(day: number): { any }
-	local pool = table.clone(RewardsCatalog.QUEST_POOL)
+	local pool = {}
+	for _, q in RewardsCatalog.QUEST_POOL do
+		if inRotation(q, day) then
+			table.insert(pool, q)
+		end
+	end
 	local rng = Random.new(day * 31337 + 7)
 	for i = #pool, 2, -1 do
 		local j = rng:NextInteger(1, i)
@@ -575,7 +589,7 @@ function RewardsCatalog.SwapCandidates(list: { any }, fromId: string): { any }
 	local out = {}
 	for _, q in RewardsCatalog.QUEST_POOL do
 		local songFull = RewardsCatalog.SONG_STATS[q.Stat] and songs >= RewardsCatalog.SONG_QUESTS_MAX
-		if not onList[q.Id] and not families[family(q)] and not songFull then
+		if not onList[q.Id] and not families[family(q)] and not songFull and inRotation(q, RewardsCatalog.Day(os.time())) then
 			table.insert(out, q)
 		end
 	end

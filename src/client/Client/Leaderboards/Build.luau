@@ -10,8 +10,11 @@
 --   require(StarterPlayer.StarterPlayerScripts.Client.Client.Leaderboards.Build).Build(game.ReplicatedStorage.Assets.ClientGui)
 --   (…Build).BuildLike(game.ReplicatedStorage.Assets.ClientGui)   -- the like goal sign alone
 --   (…Build).Collectors(game.ReplicatedStorage.Assets.ClientGui)  -- adds the Top Collectors tab to a built big board
+--   (…Build).Pulls(game.ReplicatedStorage.Assets.ClientGui)       -- adds the Top Pulls tab (after Collectors)
+--   (…Build).Tabs(game.ReplicatedStorage.Assets.ClientGui)        -- the tab row again from Build.TABS (= Groups)
 --   (…Build).BuildJoin(game.ReplicatedStorage.Assets.ClientGui)   -- the Join sign alone
 --   (…Build).Vibrant(game.ReplicatedStorage.Assets.ClientGui)     -- the PlazaBoardsV3 look on signs already built
+--   (…Build).Groups(game.ReplicatedStorage.Assets.ClientGui)      -- four tabs + the Switch (design board 140g, 11 Dec 2026)
 -- The big board's Sign frame ("Sign", not "Face": a SurfaceGui has a Face property): Header
 -- (Title, Sub), Tabs (one TextButton per board, by its Name, + <Name>Shadow), Podium (Place1–3:
 -- Card (Photo.Avatar, PlayerName, Value) on a Step), List (Row4–Row10: Rank, PlayerName, Value)
@@ -49,15 +52,15 @@ local RAINBOW = ColorSequence.new({
 
 local Build = {}
 
--- the big board's tabs, left to right (Name = the PlayerData board; Client/Leaderboards
--- knows each one's colours and text)
+-- the big board's tabs, left to right (design board 140g: six tabs became four, 11 Dec 2026).
+-- Each tab is a group of boards the Switch (Opt1 / Opt2, right of the tabs) picks between;
+-- Client/Leaderboards knows each board's colours and text. (Perfect Games came off; it's still
+-- on the profile card.)
 Build.TABS = {
-	{ Name = "MostWins", Label = "Most Wins" },
-	{ Name = "MostAnswers", Label = "Most Answers" },
-	{ Name = "TopStreaks", Label = "Top Streaks" },
-	{ Name = "PerfectGames", Label = "Perfect Games" },
-	{ Name = "TopFans", Label = "Top Fans" },
-	{ Name = "TopCollectors", Label = "Top Collectors" },
+	{ Name = "Ranked", Label = "Ranked S1" },
+	{ Name = "Wins", Label = "Wins" },
+	{ Name = "Collectors", Label = "Collectors" },
+	{ Name = "Rooms", Label = "Rooms" },
 }
 Build.MAIN_SIGN = { Board = "Board1", Frame = "Frame1", Name = "Main" }
 Build.JOIN_SIGN = { Board = "Board2", Frame = "Frame2", Name = "JoinTheGroup" }
@@ -250,7 +253,7 @@ function Build.Collectors(starterGui: Instance)
 	local gui = starterGui:FindFirstChild("Leaderboard_" .. Build.MAIN_SIGN.Name)
 	local sign = gui.Sign
 	local tabs = sign.Tabs
-	if not tabs:FindFirstChild("TopCollectors") then
+	if tabs:FindFirstChild("TopFans") and not tabs:FindFirstChild("TopCollectors") then
 		-- (the shadow first: the button draws over it)
 		local sh = tabs.TopFansShadow:Clone()
 		sh.Name = "TopCollectorsShadow"
@@ -265,12 +268,14 @@ function Build.Collectors(starterGui: Instance)
 	local tw = math.floor((BW - pad * 2 - gap * (#Build.TABS - 1) - 4) / #Build.TABS)
 	for i, t in Build.TABS do
 		local x = pad + (i - 1) * (tw + gap)
-		local b, sh = tabs[t.Name], tabs[t.Name .. "Shadow"]
-		b.Position = UDim2.fromOffset(x, 16)
-		b.Size = UDim2.fromOffset(tw, 58)
-		b.TextSize = 17
-		sh.Position = UDim2.fromOffset(x + 4, 20)
-		sh.Size = UDim2.fromOffset(tw, 58)
+		local b, sh = tabs:FindFirstChild(t.Name), tabs:FindFirstChild(t.Name .. "Shadow")
+		if b and sh then
+			b.Position = UDim2.fromOffset(x, 16)
+			b.Size = UDim2.fromOffset(tw, 58)
+			b.TextSize = 17
+			sh.Position = UDim2.fromOffset(x + 4, 20)
+			sh.Size = UDim2.fromOffset(tw, 58)
+		end
 	end
 
 	for place = 1, 3 do
@@ -318,6 +323,129 @@ function Build.Collectors(starterGui: Instance)
 		})
 		corner(chip, 7)
 		stroke(chip, 2)
+		new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, chip)
+	end
+end
+
+-- The Top Pulls tab (design board "112 · Rare-pull feed", B) on a big board that already has
+-- Top Collectors: the seventh tab (the row is laid out again for seven). It shows today's best
+-- pulls from every server with Top Collectors' pieces (the podium's Flex card + FlexHead, the
+-- rows' Rarity chip), so it adds only the tab. Client/Leaderboards fills it (Engine/TopPulls).
+function Build.Pulls(starterGui: Instance)
+	local gui = starterGui:FindFirstChild("Leaderboard_" .. Build.MAIN_SIGN.Name)
+	local tabs = gui.Sign.Tabs
+	assert(tabs:FindFirstChild("TopCollectors"), "build Top Collectors first (Build.Collectors)")
+	for _, n in { "TopPulls", "TopPullsShadow" } do
+		local old = tabs:FindFirstChild(n)
+		if old then
+			old:Destroy()
+		end
+	end
+	-- (the shadow first: the button draws over it)
+	local sh = tabs.TopCollectorsShadow:Clone()
+	sh.Name = "TopPullsShadow"
+	sh.Visible = false
+	sh.Parent = tabs
+	local b = tabs.TopCollectors:Clone()
+	b.Name = "TopPulls"
+	b.Text = "Top Pulls"
+	b.Parent = tabs
+	local pad, gap = 22, 8
+	local tw = math.floor((BW - pad * 2 - gap * (#Build.TABS - 1) - 4) / #Build.TABS)
+	for i, t in Build.TABS do
+		local x = pad + (i - 1) * (tw + gap)
+		local tab, shadow = tabs[t.Name], tabs[t.Name .. "Shadow"]
+		tab.Position = UDim2.fromOffset(x, 16)
+		tab.Size = UDim2.fromOffset(tw, 58)
+		tab.TextSize = 16
+		shadow.Position = UDim2.fromOffset(x + 4, 20)
+		shadow.Size = UDim2.fromOffset(tw, 58)
+	end
+end
+
+-- The tab row made again from Build.TABS (boards that came off keep their data in PlayerData).
+function Build.Tabs(starterGui: Instance)
+	Build.Groups(starterGui) -- (the row is Build.TABS + the Switch now)
+end
+
+-- The four tabs and the Switch (design board 140g) on a big board that's already built: the
+-- tab row is made again from Build.TABS (copies of its first tab, so the look it has is kept),
+-- centred, and Sign.Switch is the small two-way switch over the podium's left (Opt1 / Opt2 +
+-- shadows: the two boards of the open tab, "DUEL" / "ENCORE" on Ranked S1). Each podium card's
+-- Face gets a Tier chip (top left, over the photo: the player's ranked tier). Client/Leaderboards
+-- hides the Switch on a one-board tab and the chips off Ranked S1.
+local TAB_W = 200
+function Build.Groups(starterGui: Instance)
+	local gui = starterGui:FindFirstChild("Leaderboard_" .. Build.MAIN_SIGN.Name)
+	local sign = gui.Sign
+	local tabs = sign.Tabs
+	local first = nil
+	for _, c in tabs:GetChildren() do
+		if c:IsA("TextButton") and (first == nil or c.Position.X.Offset < first.Position.X.Offset) then
+			first = c
+		end
+	end
+	assert(first, "the big board has no tabs to copy")
+	local tabT = first:Clone()
+	local shadowT = (tabs:FindFirstChild(first.Name .. "Shadow") or tabs:FindFirstChildWhichIsA("Frame")):Clone()
+	for _, c in tabs:GetChildren() do
+		if c:IsA("GuiObject") then
+			c:Destroy()
+		end
+	end
+	local gap = 12
+	local function button(parent: Instance, name: string, text: string, x: number, y: number, w: number, h: number, size: number, on: boolean, drop: number)
+		local sh = shadowT:Clone()
+		sh.Name = name .. "Shadow"
+		sh.Position = UDim2.fromOffset(x + drop, y + drop)
+		sh.Size = UDim2.fromOffset(w, h)
+		sh.Visible = on
+		sh.Parent = parent
+		local b = tabT:Clone()
+		b.Name = name
+		b.Text = text
+		b.TextSize = size
+		b.Position = UDim2.fromOffset(x, y)
+		b.Size = UDim2.fromOffset(w, h)
+		b.Parent = parent
+		return b, sh
+	end
+	local row = #Build.TABS * TAB_W + (#Build.TABS - 1) * gap
+	local x0 = math.floor((BW - row) / 2)
+	for i, t in Build.TABS do
+		button(tabs, t.Name, t.Label, x0 + (i - 1) * (TAB_W + gap), 16, TAB_W, 58, 19, i == 1, 4)
+	end
+
+	local old = sign:FindFirstChild("Switch")
+	if old then
+		old:Destroy()
+	end
+	local podium = sign.Podium
+	local sw = new("Frame", { Name = "Switch", Position = UDim2.fromOffset(podium.Position.X.Offset + 18, podium.Position.Y.Offset + 10), Size = UDim2.fromOffset(300, 48), BackgroundTransparency = 1, ZIndex = 5 }, sign)
+	for i, label in { "DUEL", "ENCORE" } do
+		local b, sh = button(sw, "Opt" .. i, label, (i - 1) * 154, 0, 142, 42, 17, i == 1, 3)
+		b.ZIndex, sh.ZIndex = 6, 5
+		local c = b:FindFirstChildOfClass("UICorner")
+		if c then
+			c.CornerRadius = UDim.new(0, 12)
+		end
+		local shc = sh:FindFirstChildOfClass("UICorner")
+		if shc then
+			shc.CornerRadius = UDim.new(0, 12)
+		end
+	end
+
+	-- the Tier chips on the podium cards
+	for place = 1, 3 do
+		local face = podium["Place" .. place].Card.Face
+		local oldChip = face:FindFirstChild("Tier")
+		if oldChip then
+			oldChip:Destroy()
+		end
+		local chip = label(face, "Tier", { Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = PINK, FontFace = BODY, TextSize = 15, TextColor3 = INK, Text = "LEGEND", Visible = false, ZIndex = 6 })
+		chip.TextXAlignment = Enum.TextXAlignment.Center
+		corner(chip, 8)
+		stroke(chip, 2.5)
 		new("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }, chip)
 	end
 end
@@ -496,6 +624,7 @@ function Build.Build(starterGui: Instance)
 
 	mainSign(starterGui)
 	Build.Collectors(starterGui)
+	Build.Groups(starterGui)
 	joinSign(starterGui, RewardsCatalog.GROUP.GenPacks, RewardsCatalog.GROUP.Title)
 	likeSign(starterGui)
 	Build.Vibrant(starterGui)

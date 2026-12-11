@@ -38,6 +38,7 @@ local Juice = require(ReplicatedStorage.Modules.UI.Animations.Juice)
 local FitPanel = require(ReplicatedStorage.Modules.UI.FitPanel)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
+local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
@@ -286,6 +287,7 @@ function BannersController:Activate()
 	self._picked = { Sets = if banner == card then banner else nil, Banners = banner, Cards = card, Stages = worn("Stages"), Mics = worn("Mics") }
 	self._page = {} -- each tab opens on the page with what's on
 	self:_fill()
+	Notify.Dock("Below") -- (the tabs sit under the Roblox bar, where toasts go: "Equipped" covered them)
 	if self.State == "Active" or self.State == "Activating" then
 		return Promise.resolve()
 	end
@@ -300,6 +302,7 @@ function BannersController:Deactivate()
 		return Promise.resolve()
 	end
 	self.State = "Deactivating"
+	Notify.Dock("Top")
 	return FrameTransition.Close(self._frame):andThen(function()
 		self._frame.Visible = false
 		local panel = self._frame.Panel

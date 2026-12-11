@@ -35,9 +35,76 @@ return table.freeze({
 		GAP = 0.8,
 		READY_TIMEOUT = 10,
 		MAX_SONGS = 250,
+		-- a clip the client can't load (402 / gone / never loads) is swapped for another song:
+		-- always while it's still loading ahead, and at most SWAPS times a run for the song
+		-- already playing (Rapid Fire and Encore Run). A song BROKEN_AUDIO_REPORTS
+		-- different players couldn't fetch is left out of every run on the server after that.
+		SWAPS = 8,
 		COINS = table.freeze({ { 20, 5 }, { 10, 4 }, { 5, 3 }, { 1, 2 } }), -- (was 1 / 2 / 3 / 4 until 2 Dec 2026)
 		DAILY_FULL = 3000, -- (was 1500 until 2 Dec 2026)
 		OVER_SCALE = 0.25,
+		-- XP: XP_CORRECT a right answer, at full rate up to XP_DAILY_FULL XP a UTC day, OVER_SCALE of
+		-- it after (Scoring.RapidXP). (7 Dec 2026, economy audit: uncapped, Rapid paid ~6,000 XP an
+		-- hour, 4× duels, and was the fastest way to level 100.) 1,500 ≈ an hour of duels' XP.
+		XP_DAILY_FULL = 1500,
+	}),
+	-- Encore Run (design boards "127 · Encore Run", "127b · run over"; Engine/RapidService's
+	-- "Encore" mode, client EncoreController): an endless run down a copy of the high street. A clip
+	-- plays, four gates ahead carry song titles, you switch lanes into the right one. No clock:
+	-- a wrong gate costs one of HEARTS hearts, the last one ends the run. Each right answer pays
+	-- like Rapid Fire (RAPID.COINS by the combo, under the same daily coin and XP caps, shared with
+	-- Rapid Fire). The run escalates with right answers (LEVELS, the last row reached:
+	-- { from right answers, clip seconds, seconds from one gate to the next, run speed in studs a
+	-- second }). The server sends songs RAPID.BATCH at a time like Rapid Fire; a run with no gate
+	-- passed for IDLE seconds ends (walked away). The score is gates cleared (right answers).
+	ENCORE = table.freeze({
+		HEARTS = 3,
+		LEVELS = table.freeze({
+			table.freeze({ 0, 2, 4.2, 26 }),
+			table.freeze({ 5, 1.5, 3.7, 30 }),
+			table.freeze({ 12, 1, 3.2, 34 }),
+			table.freeze({ 20, 0.75, 2.8, 38 }),
+			table.freeze({ 30, 0.5, 2.5, 42 }),
+		}),
+		IDLE = 20,
+	}),
+	-- Encore races (Engine/RaceService; PLAY › Casual › Encore Race and PLAY › Ranked › Ranked
+	-- Encore): up to SIZE runners on the same GATES songs, each on their own Encore run. A race
+	-- starts as soon as SIZE are found, or with at least MIN once the longest waiter has waited
+	-- FILL_AFTER seconds; nobody after MAX_WAIT seconds stops the search. A group of just MIN at
+	-- FILL_AFTER waits up to HOLD_FOR_MORE seconds more while a runner who could join it is still
+	-- searching on this server (never past MAX_WAIT). Ranked races only put
+	-- together runners whose Encore SP is within WINDOW (+ WIDEN a second of waiting). The race
+	-- shows who's in for COUNTDOWN seconds before the runs start. Places: gates cleared, then
+	-- the least time answering; leaving counts as last. A race longer than MAX_TIME seconds is
+	-- called where it stands.
+	RACE = table.freeze({
+		SIZE = 4,
+		MIN = 2,
+		FILL_AFTER = 35, -- was 20: races of 2 were the norm; wait longer to fill to 4 (Dec 2026)
+		HOLD_FOR_MORE = 5,
+		MAX_WAIT = 120,
+		WINDOW = 150,
+		WIDEN = 10,
+		COUNTDOWN = 5,
+		GATES = 40,
+		MAX_TIME = 360,
+	}),
+	-- global matchmaking (Engine/GlobalQueue, design boards "134a–c"): duel and race searches
+	-- that reach every server. With the player's GLOBAL MATCHMAKING switch (Settings.GlobalMatch)
+	-- on, a search joins the global queue straight away; off, only after AFTER seconds without a
+	-- match here. A match across servers sends everyone in it to a new private server: MOVE_IN
+	-- seconds of "moving you there" first (STAY cancels), then the game starts once all of them
+	-- are in, or after ARRIVE_WAIT with whoever made it (MIN 2). EVERY: how often a server checks
+	-- the queue; TICKET_TTL: a ticket not renewed for this long (its server's gone) drops out.
+	GLOBAL = table.freeze({
+		AFTER = 15,
+		EVERY = 3,
+		TICKET_TTL = 30,
+		MATCH_TTL = 300,
+		CLAIM_STALE = 20,
+		MOVE_IN = 3,
+		ARRIVE_WAIT = 25,
 	}),
 	LOAD_TIMEOUT = 8, -- longest the round clock waits for players' clips to load
 	AUDIO_SWAPS = 2, -- Song mode: a clip that won't load (402 / missing) is swapped for another song, at most this many times a round
@@ -111,6 +178,12 @@ return table.freeze({
 	OWNED_ROUNDS_MAX = 3,
 	OWNED_XP = 5, -- bonus XP for guessing a song you own (duels only)
 
+	-- guess drops (Engine/GuessDrops): every EVERY right answers in duels, ghost games, Party Stages,
+	-- Rapid Fire and Encore Run (not solo practice, which pays XP only) drop a pack ticket, up to
+	-- DAILY a UTC day. Past that the count stays full until the next day. (10 Dec 2026: about one
+	-- ticket every two duels, so guessing feeds the pack loop.)
+	GUESS_DROP = table.freeze({ EVERY = 10, DAILY = 8 }),
+
 
 	-- same-rival guard (stops two friends / an alt farming coins off each other): after this
 	-- many duels against the same rival in a UTC day, coins from them are halved
@@ -151,6 +224,10 @@ return table.freeze({
 	-- stage waiting, so a real rival gets far longer to turn up before a ghost steps in. Everyone
 	-- waits this long, new or not. (The GHOST_AFTER* waits above are for standing on a stage.)
 	SEARCH_GHOST_AFTER = 30,
+	-- PLAY › Ranked › Ranked Duel: matched only with another ranked searcher whose SP is within
+	-- WINDOW (+ WIDEN per second the longer of the two has waited); no ghosts. Nobody after MAX
+	-- seconds: the search stops and says so.
+	RANKED_SEARCH = table.freeze({ WINDOW = 150, WIDEN = 10, MAX = 120 }),
 	-- while waiting, every this many seconds the server looks for a real rival on another stage
 	-- (someone else waiting alone, open practice, or a ghost game's results) and moves you there instead
 	GHOST_MATCH_EVERY = 3,

@@ -7,7 +7,11 @@
 --   local c = m:Clone(); c.Parent = m.Parent; require(c).Apply(game.ReplicatedStorage.Assets.ClientGui.Interface.Notify); c:Destroy()
 -- Safe to run again (it rebuilds Search). Makes Notify.Search (hidden):
 --   Shadow · Face (white; mint once a rival's found) › Title ("FINDING A RIVAL…"), Detail ("0:12 ·
---   keep collecting, we'll call you") · CancelShadow · Cancel (red, centre-anchored)
+--   keep collecting, we'll call you"), Dots (Dot1–4: an Encore race's runners so far, hidden for
+--   duels) · OpenShadow · Open (lilac, an Encore race's OPEN / GO / AGAIN; hidden for duels) ·
+--   CancelShadow · Cancel (red, centre-anchored; white "STAY" while moving to a match) · Globe
+--   (a blue globe left of the text once the search covers every server, Engine/GlobalQueue;
+--   hidden until then)
 -- HUDController/Search fills and wires it.
 
 local Build = {}
@@ -17,10 +21,12 @@ local INK = C("1E1B2E")
 local WHITE = C("FFFFFF")
 local RED = C("FF5A4E")
 local CREAM = C("FBF7F0")
+local LILAC = C("B9A6FF")
+local BLUE = C("9ED8F5")
 local HEAD = Font.new("rbxasset://fonts/families/GothamSSm.json", Enum.FontWeight.Heavy)
 local BODY = Font.new("rbxasset://fonts/families/BuilderSans.json", Enum.FontWeight.ExtraBold)
 
-local W, H = 360, 56
+local W, H = 480, 56
 local CANCEL_W, CANCEL_H = 96, 36
 
 local function new(class: string, props: { [string]: any }, parent: Instance?): any
@@ -98,7 +104,77 @@ function Build.Apply(notify: Frame)
 		ZIndex = 7,
 	}, face)
 
+	-- an Encore race's runners so far (Search moves Detail right of them)
+	local dots = new("Frame", {
+		Name = "Dots",
+		Position = UDim2.fromOffset(16, 31),
+		Size = UDim2.fromOffset(84, 18),
+		BackgroundTransparency = 1,
+		Visible = false,
+		ZIndex = 7,
+	}, face)
+	for i = 1, 4 do
+		local d = new("Frame", {
+			Name = "Dot" .. i,
+			Position = UDim2.fromOffset((i - 1) * 21, 0),
+			Size = UDim2.fromOffset(18, 18),
+			BackgroundColor3 = WHITE,
+			BorderSizePixel = 0,
+			ZIndex = 7,
+		}, dots)
+		corner(d, 9)
+		new("UIStroke", { Color = INK, Thickness = 2.5 }, d)
+	end
+
+	-- global matchmaking (boards "134c"): Search moves the text right of it while it shows
+	local globe = new("Frame", {
+		Name = "Globe",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.fromOffset(14, H / 2),
+		Size = UDim2.fromOffset(28, 28),
+		BackgroundColor3 = BLUE,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 7,
+	}, face)
+	corner(globe, 14)
+	new("UIStroke", { Color = INK, Thickness = 2.5 }, globe)
+	new("Frame", { Name = "Lat", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, 0, 0, 2), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 8 }, globe)
+	local lon = new("Frame", { Name = "Lon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(0, 12, 1, 0), BackgroundTransparency = 1, ZIndex = 8 }, globe)
+	corner(lon, 6)
+	new("UIStroke", { Color = INK, Thickness = 2 }, lon)
+
 	local cx, cy = W - 12 - CANCEL_W / 2, H / 2
+	local ox = cx - CANCEL_W / 2 - 12 - CANCEL_W / 2
+	local openShadow = new("Frame", {
+		Name = "OpenShadow",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(ox + 3, cy + 3),
+		Size = UDim2.fromOffset(CANCEL_W, CANCEL_H),
+		BackgroundColor3 = INK,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 7,
+	}, face)
+	corner(openShadow, 10)
+	local open = new("TextButton", {
+		Name = "Open",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromOffset(ox, cy),
+		Size = UDim2.fromOffset(CANCEL_W, CANCEL_H),
+		BackgroundColor3 = LILAC,
+		BorderSizePixel = 0,
+		AutoButtonColor = false,
+		FontFace = HEAD,
+		TextSize = 15,
+		TextColor3 = INK,
+		Text = "OPEN",
+		Visible = false,
+		ZIndex = 8,
+	}, face)
+	corner(open, 10)
+	new("UIStroke", { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, open)
+
 	local cancelShadow = new("Frame", {
 		Name = "CancelShadow",
 		AnchorPoint = Vector2.new(0.5, 0.5),

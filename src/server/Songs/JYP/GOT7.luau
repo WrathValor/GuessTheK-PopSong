@@ -23,9 +23,9 @@ return {
 		{
 			Name = "A",
 			Year = 2014,
-			MusicId = "rbxassetid://133027140385567",
+			MusicId = "rbxassetid://100553661408118",
 			Volume = 0.8,
-			PlaybackSpeed = 0.5,
+			PlaybackSpeed = 0.55,
 			TimePosition = 0.3,
 			ChorusPosition = 28,
 		},

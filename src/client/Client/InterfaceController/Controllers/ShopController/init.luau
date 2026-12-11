@@ -473,6 +473,8 @@ end
 -- it gives now → after the next level, a bar, and the next level's price; MAXED once done.
 -- The strip under them adds up what they do for you now. The tab's red count = upgrades you
 -- can afford right now.
+-- (board 126: four more under them, the Street finds, with their own StreetSummary strip; the page
+-- scrolls, so cards are found by name anywhere under it)
 
 local function hm(seconds: number): string
 	return Upgrades.HoursText(seconds)
@@ -491,7 +493,7 @@ function Shop:_fillUpgrades()
 		if price and coins >= price then
 			affordable += 1
 		end
-		local card = page and page:FindFirstChild(up.Key)
+		local card = page and page:FindFirstChild(up.Key, true)
 		if card then
 			card.Title.Text = up.Name
 			card.Line.Text = up.Line
@@ -547,7 +549,15 @@ function Shop:_fillUpgrades()
 		tab.Count.Visible = affordable > 0 and gift == nil
 		tab.Count.Text = tostring(affordable)
 	end
-	local strip = page and page:FindFirstChild("Summary")
+	local street = page and page:FindFirstChild("StreetSummary", true)
+	if street then
+		local sep = '<font transparency="0.65">  |  </font>'
+		street.Text.Text = `<b>{Upgrades.Finds(lv)}</b> finds out`
+			.. sep .. `a new one every <b>{Upgrades.Effect("Respawn", lv.Respawn)}</b>`
+			.. sep .. `grab from <b>{Upgrades.Grab(lv)}</b> studs`
+			.. sep .. `rare finds <b>{Upgrades.Effect("LuckyFinds", lv.LuckyFinds)}</b>`
+	end
+	local strip = page and page:FindFirstChild("Summary", true)
 	if strip then
 		local slots = Albums.PinSlots(lv)
 		local rate = Albums.Rate(PlayerData.Inventory.Cards.Get() or {}, PlayerData.Inventory.Bias.Get(), PlayerData.Inventory.Pins.Get(), Albums.Boost(PlayerData.GamePasses, lv), lv)
@@ -1709,7 +1719,7 @@ function Shop:Initialize(interface)
 	local upgrades = panel:FindFirstChild("Upgrades")
 	if upgrades then
 		for _, up in Upgrades.LIST do
-			local card = upgrades:FindFirstChild(up.Key)
+			local card = upgrades:FindFirstChild(up.Key, true)
 			if card then
 				j:Add(card.Buy.Activated:Connect(function()
 					self:_buyUpgrade(up.Key)

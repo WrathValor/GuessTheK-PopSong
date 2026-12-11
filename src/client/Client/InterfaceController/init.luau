@@ -13,6 +13,7 @@ local UITypes = require(ReplicatedStorage.Types.UITypes)
 local AnalyticsClient = require(ReplicatedStorage.Modules.AnalyticsClient)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local FitText = require(ReplicatedStorage.Modules.UI.FitText)
+local ProgressBar = require(ReplicatedStorage.Modules.UI.ProgressBar)
 local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
 local PadBinds = require(ReplicatedStorage.Modules.UI.PadBinds)
 local ScreenGuide = require(script.ScreenGuide)
@@ -325,6 +326,7 @@ function Interface.Start(self: Self)
 	local fitRoot = interfaceGui or self.PlayerGui:WaitForChild("Interface", 10)
 	if fitRoot then
 		FitText.Watch(fitRoot)
+		ProgressBar.Watch(fitRoot) -- (progress bars' square ends follow their fill's colour)
 	end
 
 	-- the loading screen (ReplicatedFirst/Loading) waits for this before it fades out

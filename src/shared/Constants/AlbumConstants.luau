@@ -52,6 +52,11 @@ return table.freeze({
 		table.freeze({ Key = "limited", Name = "Limited Edition", Short = "LIMITED", Cost = 10000, CardMin = "store", LastMin = "fansign", Colour = "DCD3FF", ProductId = if LIVE then 3738183367 else 3737139555, Robux = 80 }),
 		table.freeze({ Key = "fansign", Name = "Fansign Event", Short = "FANSIGN", Cost = 60000, CardMin = "luckydraw", LastMin = "polaroid", Colour = "FBF7F0", ProductId = 0 }),
 	}),
+	-- Above a pack's floor (premium packs, Albums.RarityOdds minKey), a rarity is never more likely
+	-- than this a card; what's over goes to the floor rarity itself. Without it the floor scaled
+	-- every rarer one up together: a Limited's last card was a Polaroid 1 time in 6 and a Fansign
+	-- Event's a One of One 1 time in 6 (7 Dec 2026, 100,000-pack simulation).
+	FLOOR_CAPS = table.freeze({ polaroid = 0.05, oneofone = 0.003 }),
 	PREMIUM_GUARANTEE = 100,
 	GUARANTEE_RARITY = "polaroid",
 	ROTATION_SIZE = 6, -- Today's picks: group packs on a deal at a time
@@ -102,14 +107,19 @@ return table.freeze({
 	-- too low for the binder to feel like AFK income, so Earn went up on the cards new players
 	-- actually pin: Standard 6 → 12, Selca 12 → 20, Store Benefit 18 → 30, Lucky Draw 35 → 50.
 	-- Fansign and up are unchanged. A starter binder of three Standards online: 18 → 36 an hour.)
+	-- (7 Dec 2026, economy audit: the top of the pin ladder had no ceiling, five Rainbow Polaroids
+	-- with the pass and Payout ran ~45,000 an hour. Polaroid Earn 500 → 400, One of One 1,500 → 1,000.)
+	-- (7 Dec 2026, rarity review, 100,000-pack simulation: One of One 0.01% → 0.002%, 1 in 50,000
+	-- cards: at 1 in 10,000 a regular player pulled ~0.3 a month and the game's 424 would be gone
+	-- within a year. Standard took the difference.)
 	RARITIES = table.freeze({
-		table.freeze({ Key = "standard", Name = "Standard", Odds = 0.6019, Earn = 12, Sell = 10, Live = true }),
+		table.freeze({ Key = "standard", Name = "Standard", Odds = 0.60198, Earn = 12, Sell = 10, Live = true }),
 		table.freeze({ Key = "selca", Name = "Selca", Odds = 0.25, Earn = 20, Sell = 20, Live = true }),
 		table.freeze({ Key = "store", Name = "Store Benefit", Odds = 0.12, Earn = 30, Sell = 40, Live = true }),
 		table.freeze({ Key = "luckydraw", Name = "Lucky Draw", Odds = 0.025, Earn = 50, Sell = 100, Live = true, Announce = true }),
 		table.freeze({ Key = "fansign", Name = "Fansign Benefit", Odds = 0.0025, Earn = 150, Sell = 1000, Live = true, Announce = true, Serial = true }),
-		table.freeze({ Key = "polaroid", Name = "Signed Polaroid", Odds = 0.0005, Earn = 500, Sell = 5000, Live = true, Announce = true, Serial = true }),
-		table.freeze({ Key = "oneofone", Name = "One of One", Odds = 0.0001, Earn = 1500, Live = true, Announce = true, Unsellable = true, Serial = true }),
+		table.freeze({ Key = "polaroid", Name = "Signed Polaroid", Odds = 0.0005, Earn = 400, Sell = 5000, Live = true, Announce = true, Serial = true }),
+		table.freeze({ Key = "oneofone", Name = "One of One", Odds = 0.00002, Earn = 1000, Live = true, Announce = true, Unsellable = true, Serial = true }),
 	}),
 	-- Photos per rarity (4 Dec 2026): each member can have up to three photos in an album's Art,
 	-- "HAEWON" (the decent one: every rarity not listed here), "HAEWON|High" and "HAEWON|One".
@@ -128,6 +138,16 @@ return table.freeze({
 	ONE_OF_ONE_TOPIC = "OneOfOne", -- MessagingService: tell every server when one is pulled
 	-- (and Signed Polaroids: these rarities are announced in every server, not just this one)
 	GLOBAL_RARITIES = table.freeze({ polaroid = true, oneofone = true }),
+	-- the best pulls across every server (Engine/TopPulls; design board "112 · Rare-pull feed"):
+	-- new cards of these rarities go on a shared list for this hour (UTC) and today (UTC), ranked
+	-- by rarity, then the lowest serial, then the newest. The jumbotron shows the hour's best Hour,
+	-- the big board's Pulls tab today's best Day. Every server reads the lists every Poll seconds.
+	TOP_PULLS = table.freeze({
+		Rarities = table.freeze({ fansign = true, polaroid = true, oneofone = true }),
+		Hour = 5,
+		Day = 10,
+		Poll = 20,
+	}),
 	-- the Discord #rare-pulls feed (Engine/PullFeed; design board "90c"): new cards of these
 	-- rarities are posted by the server they were pulled in. The webhook's URL is a Secret
 	-- (Creator Hub › Secrets; in Studio, Game Settings › Security › Secrets) and is the whole

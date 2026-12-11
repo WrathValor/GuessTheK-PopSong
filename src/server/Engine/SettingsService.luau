@@ -6,14 +6,19 @@
 --                          { Action = "SetInvites", Value = bool }
 --                          { Action = "SetSoloOpen", Value = bool } ("Rivals can join my practice")
 --                          { Action = "SetLowEffects", Value = bool } (card tiles keep still)
+--                          { Action = "SetPullAlerts", Value = bool } (other players' unseal moments)
 --                          { Action = "SetAutoPin", Value = bool } (best cards fill your pins)
+--                          { Action = "SetGlobalMatch", Value = bool } (PLAY's GLOBAL MATCHMAKING switch)
 --                          { Action = "Reset" }                 (volumes back to 1, invites on, open practice on, low effects off)
 --                          { Action = "SeenNews", Id = newsId } (clears the News button dot)
 --                          { Action = "FavoritePrompted" }       (the one-time favourite prompt was shown)
 --                          { Action = "HintSeen", Id = "Money" | "Rewards" | "Tickets" | "FreePacks" | "Upgrades" | "Guide…" } (a nudge or a screen guide: HINTS)
 --                          { Action = "Onboard", Step = step }  (the onboarding reached a step: saved + funnel)
 --                          { Action = "OnboardGift" }  (the first Payout level's price, once, only at level 0)
---                          { Action = "OnboardDone", Skipped? }  (finished: +ONBOARD_REWARD once; skipped: nothing)
+--                          { Action = "OnboardDone", Skipped? }  (finished: +ONBOARD_REWARD once; skipped: the
+--                            pack ticket only, so knowing the game isn't punished)
+--                          { Action = "OnboardGuess" | "OnboardAnswer" | "OnboardStamp" }  (the Seoul Passport
+--                            tutorial's cold-open guess and stamps: Engine/Passport)
 --                          { Action = "Blocked", Ids = { userId } } (the player's Roblox block list,
 --                            sent by Client/SettingsController; kept in memory, never saved)
 -- Invites (Engine/InviteService duels, Engine/PartyService parties) ask AcceptsInvitesFrom:
@@ -51,7 +56,7 @@ local Analytics = require(script.Parent.Analytics)
 local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
 
 local VOLUMES = { MusicVolume = true, SfxVolume = true, ClipVolume = true }
--- the onboarding (TutorialController/Flow, boards 62–62e)
+-- the onboarding (TutorialController/Flow; since 11 Dec 2026 the Seoul Passport, boards 141a–i)
 local ONBOARD_STEPS = {}
 for _, step in require(ReplicatedStorage.Constants.AnalyticsEvents).Funnels.Onboard do
 	ONBOARD_STEPS[step] = true
@@ -60,19 +65,20 @@ end
 -- The client says FirstPack once the bias is picked; the rest of the "done" steps are logged
 -- where they happen (BinderService, ShopService, AlbumService, DuelService/Rewards).
 local ONBOARD_DETAIL = {
-	Welcome = "Welcome",
-	Bias = "BiasShown",
+	Guess = "GuessShown",
+	Packs = "PacksShown",
 	FirstPack = "GroupPicked", -- (board 98b: a group, then its free pack; the bias comes after it)
-	Pin = "PinShown",
-	Upgrade = "UpgradeShown",
-	Practice = "PracticeStarted",
-	FreePacks = "FreePacksShown",
-	Collect = "CollectShown",
+	Binder = "BinderShown",
+	Stages = "StagesShown",
+	Play = "PlayShown",
+	Encore = "EncoreShown",
+	Events = "EventsShown",
 }
 local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 -- exactly the first Payout level, so the tutorial's free upgrade keeps working when prices change
 local ONBOARD_GIFT = Upgrades.Cost("Payout", 0) or 1500
-local ONBOARD_REWARD = { Coins = 250, Tickets = 1, XP = 50 } -- the All set card
+local Passport = require(script.Parent.Passport)
+local ONBOARD_REWARD = require(ReplicatedStorage.Constants.PassportConstants).REWARD -- the finale
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local AnalyticsTransactions = require(ReplicatedStorage.Constants.AnalyticsEvents).Transactions
 local MAX_BLOCKED = 1000 -- ids kept per player's block list
@@ -143,6 +149,16 @@ local function handle(player: Player, packet)
 			settings.LowEffects.Set(packet.Value)
 			logSetting(player, "LowEffects", if packet.Value then "On" else "Off")
 		end
+	elseif action == "SetPullAlerts" then
+		if type(packet.Value) == "boolean" then
+			settings.PullAlerts.Set(packet.Value)
+			logSetting(player, "PullAlerts", if packet.Value then "On" else "Off")
+		end
+	elseif action == "SetGlobalMatch" then
+		if type(packet.Value) == "boolean" then
+			settings.GlobalMatch.Set(packet.Value)
+			logSetting(player, "GlobalMatch", if packet.Value then "On" else "Off")
+		end
 	elseif action == "SetAutoPin" then
 		if type(packet.Value) == "boolean" then
 			settings.AutoPin.Set(packet.Value)
@@ -157,6 +173,7 @@ local function handle(player: Player, packet)
 			settings.SoloOpen.Set(true)
 			settings.LowEffects.Set(false)
 			settings.AutoPin.Set(true)
+			settings.PullAlerts.Set(true)
 		end)
 		logSetting(player, "Reset", "Reset")
 	elseif action == "TutorialDone" then
@@ -170,8 +187,8 @@ local function handle(player: Player, packet)
 			settings.Onboard.Set(packet.Step)
 			Analytics.Funnel(player, "Onboard", tostring(player.UserId), packet.Step)
 			-- the detailed funnel (OnboardSteps): which screen came up, or (FirstPack) the bias picked
-			if packet.Step ~= "Welcome" then
-				Analytics.OnboardStep(player, "Started") -- (past the Welcome card, whichever screen is next)
+			if packet.Step ~= "Guess" then
+				Analytics.OnboardStep(player, "Started") -- (past the cold-open guess, whichever stop is next)
 			end
 			local detail = ONBOARD_DETAIL[packet.Step]
 			if detail then
@@ -195,6 +212,7 @@ local function handle(player: Player, packet)
 		if data and settings.Onboard.Get() ~= "Done" then
 			local skipped = packet.Skipped == true
 			local pay = not skipped and not data.Rewards.Claimed.Has("Onboard")
+			local ticket = skipped and not data.Rewards.Claimed.Has("Onboard") and not data.Rewards.Claimed.Has("OnboardSkipTicket")
 			PlayerData.Batch(player, function()
 				settings.Onboard.Set("Done")
 				settings.TutorialDone.Set(true)
@@ -203,20 +221,33 @@ local function handle(player: Player, packet)
 					Currencies.Data(data, "Coins").Increment(ONBOARD_REWARD.Coins)
 					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
 					data.Player.XP.Increment(ONBOARD_REWARD.XP)
+					Currencies.Data(data, "GenPacks").Increment(ONBOARD_REWARD.GenPacks)
+				elseif ticket then
+					data.Rewards.Claimed.Add("OnboardSkipTicket")
+					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
 				end
 			end)
 			if skipped then
 				logSetting(player, "Onboard", "Skipped")
 				local screen = settings.Onboard.Get()
-				Analytics.OnboardSkipped(player, if screen == "" then "Welcome" else screen)
+				Analytics.OnboardSkipped(player, if screen == "" then "Guess" else screen)
 			else
 				Analytics.OnboardStep(player, "Done")
 				Analytics.Funnel(player, "Onboard", tostring(player.UserId), "Done")
 			end
 			if pay then
 				Analytics.Economy(player, "Source", "Coins", ONBOARD_REWARD.Coins, Currencies.Data(data, "Coins").Get(), AnalyticsTransactions.Onboard, "AllSet")
+				Analytics.Economy(player, "Source", "GenPacks", ONBOARD_REWARD.GenPacks, Currencies.Data(data, "GenPacks").Get(), AnalyticsTransactions.Onboard, "AllSet")
 			end
 		end
+	elseif action == "OnboardGuess" then
+		if settings.Onboard.Get() ~= "Done" then
+			Passport.Guess(player)
+		end
+	elseif action == "OnboardAnswer" then
+		Passport.Answer(player, data, packet.Id)
+	elseif action == "OnboardStamp" then
+		Passport.Stamp(player, data, packet.Stamp)
 	elseif action == "OnboardReplay" then
 		-- Settings → Replay tutorial: the tour again (no rewards the second time)
 		settings.Onboard.Set("")
@@ -279,6 +310,7 @@ function SettingsService.Start()
 		last[player] = nil
 		pendingLog[player] = nil
 		blocked[player] = nil
+		Passport.Left(player)
 	end)
 end
 

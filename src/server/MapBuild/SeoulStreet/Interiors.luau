@@ -255,6 +255,50 @@ function KINDS.lobby(pen, width, depth, height, rng, accent)
 	Signs.poster(pen, 4, 5.4, V3(0, 6.8, -depth + 0.35), "WELCOME", P.Lilac, P.Blue)
 end
 
+-- The entertainment agency (the idol schedules building): a lobby with a lit reception desk and
+-- the logo behind it, a wall of debut posters, a schedule board with coloured job cards, a trainee
+-- practice corner (mirror and barre) and a velvet-rope waiting line.
+function KINDS.agency(pen, width, depth, height, rng, accent)
+	-- reception and the logo wall behind it
+	pen:box("Reception", V3(10, 3.4, 1.8), V3(-2, 1.7, -depth * 0.5), P.Ink, M.SmoothPlastic, { CanCollide = true })
+	pen:box("ReceptionGlow", V3(9.6, 0.25, 0.1), V3(-2, 2.4, -depth * 0.5 + 0.95), accent, M.Neon, { Transparency = 0.25 })
+	pen:box("ReceptionTop", V3(10.4, 0.2, 2.2), V3(-2, 3.5, -depth * 0.5), P.White, M.Marble)
+	pen:box("LogoWall", V3(14, height - 1, 0.3), V3(-2, (height - 1) / 2, -depth + 0.35), P.Ink, M.SmoothPlastic)
+	local logo = pen:box("Logo", V3(10, 2.6, 0.08), V3(-2, height - 3.2, -depth + 0.54), P.Ink, M.SmoothPlastic, { CastShadow = false })
+	local gui = Kit.surface(logo, Enum.NormalId.Back, { Brightness = 1.4 })
+	Kit.label(gui, "STARLIGHT ENT.", { Font = Kit.font("Heavy", Config.Fonts), Color = P.Yellow, Size = UDim2.fromScale(0.94, 0.8), Position = UDim2.fromScale(0.5, 0.5) })
+	-- debut posters down the left wall's back
+	local posters = { { "DEBUT", P.Pink, P.Lilac }, { "COMEBACK", P.Blue, P.Lilac }, { "FANSIGN", P.Yellow, P.Pink }, { "WORLD TOUR", P.Mint, P.Blue } }
+	for i, p in posters do
+		Signs.poster(pen, 3.2, 4.4, V3(-width / 2 + 2.4 + (i - 1) * 3.8, 5.6, -depth + 0.35), p[1], p[2], p[3])
+	end
+	-- the schedule board: a cork board of coloured job cards (right of the logo)
+	local bx = width * 0.3
+	pen:box("Board", V3(8, 5, 0.25), V3(bx, 5, -depth + 0.4), P.WoodDark, M.Wood)
+	pen:box("BoardCork", V3(7.4, 4.4, 0.1), V3(bx, 5, -depth + 0.56), "C8A27A", M.Fabric)
+	for row = 0, 2 do
+		for col = 0, 3 do
+			pen:box("JobCard", V3(1.4, 1, 0.06), V3(bx - 2.6 + col * 1.75 + rng:NextNumber(-0.15, 0.15), 6.4 - row * 1.35, -depth + 0.64), Kit.pick(rng, { P.Pink, P.Blue, P.Yellow, P.Mint, P.Lilac, P.Cream }), M.SmoothPlastic, { CastShadow = false })
+		end
+	end
+	-- the practice corner: a mirror wall with a barre
+	local mx = width / 2 - 1
+	pen:box("Mirror", V3(0.15, 6, depth * 0.5), V3(mx, 4, -depth * 0.55), P.GlassShop, M.Glass, { Transparency = 0.2, Reflectance = 0.4 })
+	pen:box("Barre", V3(0.2, 0.2, depth * 0.48), V3(mx - 0.6, 3.4, -depth * 0.55), P.Wood, M.Wood)
+	-- sofas for the trainees, and a velvet rope by the door
+	pen:box("Sofa", V3(5, 1.3, 2.2), V3(-width * 0.3, 0.65, -depth * 0.3), P.Lilac, M.Fabric, { CanCollide = true })
+	pen:box("SofaBack", V3(5, 1.5, 0.6), V3(-width * 0.3, 1.9, -depth * 0.3 - 0.8), P.Ink, M.Fabric)
+	for i = 0, 3 do
+		local x = width * 0.05 + i * 2.6
+		pen:cyl("Stanchion", 2.6, 0.22, V3(x, 1.3, -4.2), P.Yellow, M.Metal)
+		if i < 3 then
+			pen:box("Rope", V3(2.4, 0.16, 0.16), V3(x + 1.3, 2.1, -4.2), P.Red, M.Fabric)
+		end
+	end
+	pen:cyl("TallPot", 1.6, 1.4, V3(-width / 2 + 1.6, 0.8, -4.6), P.Cream, M.SmoothPlastic)
+	Props.foliage(pen:at(V3(-width / 2 + 1.6, 0, -4.6)), rng, 1.7, 3.2, P.Leaf, 3)
+end
+
 --| Entry
 
 function Interiors.build(kind: string, pen, width: number, depth: number, height: number, rng: Random, accent)

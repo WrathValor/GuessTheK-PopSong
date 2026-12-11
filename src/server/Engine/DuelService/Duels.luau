@@ -100,7 +100,7 @@ local function ownedOf(player: Player): ({ any }, { [string]: string })
 	local groups = Albums.FavouredGroups(data.Inventory.Cards.Get() or {}, data.Inventory.Bias.Get(), data.Inventory.Pins.Get(), Upgrades.Levels(data))
 	local list, kinds = {}, {}
 	for _, song in SongLibrary.GetAllSongs() do
-		local kind = song.Artist and groups[song.Artist]
+		local kind = not song.Winter and song.Artist and groups[song.Artist] -- (seasonal songs: winter round only)
 		if kind then
 			table.insert(list, song)
 			kinds[song.Id] = kind
@@ -741,6 +741,15 @@ function Duels:_playRound(round: number)
 			table.insert(left, p.UserId)
 		end
 	end
+	-- the next round's song, picked now so every client can load its clip during this reveal
+	-- (the round waits up to LOAD_TIMEOUT for clips otherwise). Song mode only, and not when
+	-- open practice is handing the stage over after this round.
+	local nextClip = nil
+	if round < self.RoundCount and self.Mode == "Song" and not self.Handover then
+		local nextSong = self:_pickSong(round + 1, false)
+		self.NextPick = { Round = round + 1, Song = nextSong }
+		nextClip = SongLibrary.Clip(nextSong)
+	end
 	self:_fire({
 		Message = "RoundEnd",
 		Left = left,
@@ -753,15 +762,16 @@ function Duels:_playRound(round: number)
 		Multiplier = self:_multiplier(round),
 		Winter = if round == self.WinterRound then true else nil,
 		WinterFlakes = flakes, -- userId → Snowflakes the winter round paid them
+		NextClip = nextClip, -- the next round's clip, to preload during the reveal (nil: none)
 	})
 	task.wait(self:_revealTime(round))
 	self.Current = nil
 end
 
--- Picks the round's song, sends it and waits for everyone's clip to load. Returns the round
--- state (nil if the duel stopped). If a clip failed and `canSwap`, returns before RoundGo so
--- _playRound can try another song; otherwise the round clock starts here.
-function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
+-- Picks round `round`'s song and marks it used. `swapped`: the last song's clip wouldn't load
+-- (a ghost then takes any song, not its recording's). Called for the next round during a
+-- reveal too (_playRound), so its clip can preload while the answer plays.
+function Duels:_pickSong(round: number, swapped: boolean)
 	for id in BrokenAudio do
 		self.Used[id] = true -- every picker skips used songs
 	end
@@ -782,7 +792,7 @@ function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
 	local ghostRound = self.Ghost and self.Ghost.Record.R[round]
 	if ghostRound and not swapped and not song then
 		local s = SongLibrary.GetById(ghostRound.Id)
-		if s and not self.Used[s.Id] then
+		if s and not s.Winter and not self.Used[s.Id] then -- (seasonal songs: winter round only)
 			song = s
 		end
 	end
@@ -835,6 +845,21 @@ function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
 	end
 	song = song or (self.Solo and Themes.RandomSong(self.Theme, self.Used, weight)) or SongLibrary.GetRandomSong(self.Used, weight)
 	self.Used[song.Id] = true
+	return song
+end
+
+-- Picks the round's song (or takes the one picked during the last reveal, whose clip players
+-- have been preloading), sends it and waits for everyone's clip to load. Returns the round
+-- state (nil if the duel stopped). If a clip failed and `canSwap`, returns before RoundGo so
+-- _playRound can try another song; otherwise the round clock starts here.
+function Duels:_startRound(round: number, swapped: boolean, canSwap: boolean)
+	local pre = self.NextPick
+	self.NextPick = nil
+	local song = if pre and pre.Round == round and not swapped then pre.Song else self:_pickSong(round, swapped)
+	local winter = round == self.WinterRound
+	local ghostRound = self.Ghost and self.Ghost.Record.R[round]
+	local onlyMine = self.Solo and self.Theme == Themes.PACK
+	local partyPool = self.Party and self.Party.Pool
 
 	-- whose group it is: they get the "♪ YOUR GROUP" tag, and +OWNED_XP for guessing it in a duel
 	local owners = {} :: { [Player]: boolean }

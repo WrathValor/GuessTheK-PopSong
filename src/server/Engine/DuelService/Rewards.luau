@@ -14,6 +14,7 @@ local Analytics = require(script.Parent.Parent.Analytics) -- Engine/Analytics
 local AnalyticsEvents = require(ReplicatedStorage.Constants.AnalyticsEvents)
 local Scoring = require(script.Parent.Scoring) -- the duel maths (tests/Scoring.spec)
 local GhostPool = require(script.Parent.Parent.GhostPool) -- Engine/GhostPool (its pure form helpers)
+local GuessDrops = require(script.Parent.Parent.GuessDrops) -- Engine/GuessDrops (a pack ticket every 10 right answers)
 
 local Rewards = {}
 
@@ -68,6 +69,9 @@ export type Earned = {
 	-- the results screen's Season bar: SP moved by a rated duel (Engine/SeasonService.Rate) and
 	-- the Stars it earned. Before / After / Delta are nil when the game wasn't rated.
 	Season: { Before: number?, After: number?, Delta: number?, Gap: number?, TierUp: boolean?, TierDown: boolean?, Stars: number }?,
+	-- guess drops (Engine/GuessDrops): this game's right answers towards a pack ticket, for the
+	-- results screen's PACK DROP row (nil: the game didn't count, e.g. practice)
+	Drop: GuessDrops.Drop?,
 }
 
 -- Analytics for one player's finished game (after the data is written)
@@ -117,9 +121,10 @@ end
 
 function Rewards.Apply(result, players: { Player }): { [Player]: Earned }
 	local out = {}
-	-- Season Points: 1v1 duels only (solo, the tutorial and party matches aren't rated). Worked
-	-- out first, from both players' SP before the duel.
-	local rated = if result.Solo or result.Tutorial then {} else SeasonService.Rate(result, players)
+	-- Season Points: Ranked Duels only (result.Ranked: two ranked searchers DuelService paired;
+	-- casual duels, solo, the tutorial and party matches aren't rated). Worked out first, from
+	-- both players' SP before the duel.
+	local rated = if result.Ranked and not result.Solo and not result.Tutorial then SeasonService.Rate(result, players) else {}
 	-- same-rival guard: past SAME_RIVAL_GAMES duels today against this rival, coins halve and
 	-- wins stop growing the streak
 	local farmed, rivalCount = false, 0
@@ -279,8 +284,10 @@ function Rewards.Apply(result, players: { Player }): { [Player]: Earned }
 			Analytics.Event(player, "RivalLimit", rivalCount, earned.Outcome)
 		end
 
-		-- AFK guard: no answer in any round = no coins (the base XP still counts)
-		if (ghost or not result.Solo) and answered == 0 and earned.Coins > 0 then
+		-- AFK guard: no answer in any round = no coins (the base XP still counts). Not for a win
+		-- by forfeit: a rival who quits before you've answered still pays you the stake.
+		local wonByForfeit = result.Forfeit and result.Leaver ~= nil and result.Leaver ~= player and earned.Outcome == "Win"
+		if (ghost or not result.Solo) and answered == 0 and earned.Coins > 0 and not wonByForfeit then
 			earned.Coins = 0
 			earned.CoinsDetail = "No answers, no coins"
 		end
@@ -394,6 +401,10 @@ function Rewards.Apply(result, players: { Player }): { [Player]: Earned }
 		elseif earned.Outcome ~= "Left" then
 			stars = SeasonService.Award(player, "Duel", earned.Outcome == "Win")
 		end
+		-- ranked missions (SeasonConstants.MISSIONS): a rated duel played to the end
+		if rated[player] and earned.Outcome ~= "Left" then
+			SeasonService.Record(player, { RankedDuels = 1, RankedWins = if earned.Outcome == "Win" then 1 else 0, RankedCorrect = correct })
+		end
 		local sp = rated[player]
 		earned.Season = {
 			Before = sp and sp.Before,
@@ -404,6 +415,12 @@ function Rewards.Apply(result, players: { Player }): { [Player]: Earned }
 			TierDown = sp and sp.TierDown,
 			Stars = stars,
 		}
+
+		-- guess drops: right answers towards a pack ticket (duels and ghost games; not practice
+		-- or the tutorial, which pay XP only)
+		if (ghost or not result.Solo) and not result.Tutorial and earned.Outcome ~= "Left" then
+			earned.Drop = GuessDrops.Record(player, correct, if ghost then "Ghost" else "Duel")
+		end
 
 		-- daily quest counters (Rewards screen)
 		task.spawn(DailyQuests.Record, player, {
@@ -518,6 +535,9 @@ function Rewards.ApplyParty(result, info): { [Player]: Earned }
 			Analytics.Event(player, "LevelUp", earned.LevelUp, earned.NewTitle or "None")
 		end
 		if not left then
+			if info.Eligible then
+				earned.Drop = GuessDrops.Record(player, correct, "Party") -- (not a custom pool too small to pay)
+			end
 			task.spawn(DailyQuests.Record, player, {
 				Correct = correct,
 				Win = place == 1,

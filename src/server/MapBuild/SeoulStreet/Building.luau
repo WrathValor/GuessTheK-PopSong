@@ -6,6 +6,9 @@
 -- The building is drawn in its own frame: X across the front, +Z out toward the street, Y up.
 -- Layers, in order: mass, storefront (+ interior), upper facade, signage, roof, pavement props, and
 -- for shops players can go into (lot.Landmark) the landmark dressing: canopy, badge, light runner.
+-- lot.Apartments (the fan room flats): every upper window is a flat, a Model "Flat" (Pane, curtains,
+-- maybe an LED strip) with an Order the client lights them in (RoomController), a floor tag on each
+-- floor, and the lobby door carries the FanRoomDoor prompt into the fan rooms.
 
 local Kit = require(script.Parent.Kit)
 local Config = require(script.Parent.Config)
@@ -47,7 +50,7 @@ end
 
 --| Storefront
 
-local function glassBay(s, x0: number, x1: number, open: number, frame)
+local function glassBay(s, x0: number, x1: number, open: number, frame, single: boolean?)
 	local width, middle = x1 - x0, (x0 + x1) / 2
 	if width < 1 then
 		return
@@ -55,7 +58,7 @@ local function glassBay(s, x0: number, x1: number, open: number, frame)
 	s:box("Kick", V3(width, 0.9, 0.5), V3(middle, 0.45, -0.3), frame)
 	s:box("ShopGlass", V3(width, open - 1.2, 0.14), V3(middle, 0.9 + (open - 1.2) / 2, -0.3), P.GlassShop, M.Glass, { Transparency = 0.72, CastShadow = false, CanCollide = true })
 	s:box("Transom", V3(width, 0.3, 0.5), V3(middle, open - 0.15, -0.3), frame)
-	local panes = math.max(1, math.floor(width / 4.6 + 0.5))
+	local panes = if single then 1 else math.max(1, math.floor(width / 4.6 + 0.5)) -- (single: one big pane, nothing across what's shown behind it)
 	for index = 0, panes do
 		s:box("Mullion", V3(0.24, open, 0.5), V3(x0 + width * index / panes, open / 2, -0.3), frame)
 	end
@@ -142,8 +145,8 @@ local function storefront(ctx)
 			s:box("DoorPost", V3(0.3, open, 0.5), V3(edge, open / 2, -0.3), frame)
 		end
 	else -- glass, cafe, popup
-		glassBay(s, -inner / 2, doorX - doorWidth / 2, open, frame)
-		glassBay(s, doorX + doorWidth / 2, inner / 2, open, frame)
+		glassBay(s, -inner / 2, doorX - doorWidth / 2, open, frame, lot.Displays ~= nil)
+		glassBay(s, doorX + doorWidth / 2, inner / 2, open, frame, lot.Displays ~= nil)
 		s:box("DoorHead", V3(doorWidth, 0.3, 0.5), V3(doorX, 8.15, -0.3), frame)
 		s:box("DoorTransom", V3(doorWidth, open - 8.3, 0.14), V3(doorX, 8.3 + (open - 8.3) / 2, -0.3), P.GlassShop, M.Glass, { Transparency = 0.72, CastShadow = false })
 		for _, side in { -1, 1 } do
@@ -151,6 +154,39 @@ local function storefront(ctx)
 			s:box("DoorPull", V3(0.2, 1.6, 0.14), V3(doorX + side * (doorWidth / 2 - 0.1), 4, -0.5), frame, M.Metal)
 		end
 		s:box("Doormat", V3(doorWidth - 0.8, 0.06, 1.6), V3(doorX, 0.03, 1), P.Ink, M.Fabric)
+		if lot.Apartments then
+			-- the way into the fan rooms (RoomController opens the Rooms screen; RoomService sends
+			-- you back out 5 studs along its LookVector, so it faces the street)
+			local door = s:box("FanRoomDoor", V3(doorWidth, 8, 0.2), CFrame.new(doorX, 4, 0.2) * CFrame.Angles(0, math.pi, 0), P.Ink, M.SmoothPlastic, {
+				Transparency = 1, CanCollide = false, CanQuery = false, CastShadow = false,
+			})
+			-- say what it is: a lit "입장 · ENTER" over the door, and a display board behind each
+			-- window showing a fan room
+			-- (hung under the canopy, so it shows from the pavement)
+			local under = open - (B.Canopy.Drop or 0) - B.Canopy.Thickness -- (the canopy's underside)
+			local hangY = under - 0.6
+			Signs.doorSign(s, doorWidth - 1, V3(doorX, hangY, 1.6), { Ko = "FAN ROOMS", En = "입장 · ENTER", Bg = P.Pink, Fg = P.Ink })
+			for _, side in { -1, 1 } do
+				s:rod("DoorSignHanger", V3(doorX + side * (doorWidth / 2 - 1), hangY + 0.7, 1.75), V3(doorX + side * (doorWidth / 2 - 1), under, 1.75), 0.08, P.Steel, M.Metal)
+			end
+			-- (plastic, not Glass: Glass hides the lit boards behind it)
+			for _, pane in s.Parent:GetChildren() do
+				if pane:IsA("BasePart") and pane.Material == M.Glass then
+					pane.Material = M.SmoothPlastic
+					pane.Transparency = 0.86
+					pane.Reflectance = 0.12
+				end
+			end
+			local boards = lot.Displays or {}
+			for index, side in { -1, 1 } do
+				local board = boards[index]
+				if board then
+					local left, right = if side < 0 then -inner / 2 else doorX + doorWidth / 2, if side < 0 then doorX - doorWidth / 2 else inner / 2
+					local width = math.min(right - left - 1.6, 6)
+					Signs.roomDisplay(s, width, width * 0.8, V3((left + right) / 2, 0.1, -1.3), board.Title, board.Line, board.Colour or accent, board.Art)
+				end
+			end
+		end
 		if kind == "popup" then
 			for _, y in { 0.5, open - 0.5 } do
 				s:box("NeonTube", V3(inner - 0.6, 0.14, 0.14), V3(0, y, 0.1), accent, M.Neon, { Transparency = 0.15 })
@@ -203,8 +239,46 @@ local function airCon(f, x: number, y: number)
 	f:rod("ACPipe", V3(x + 1.1, y + 0.3, 0.25), V3(x + 1.1, y + 2.2, 0.25), 0.12, "D8D5E0", M.SmoothPlastic)
 end
 
+-- A flat's window (lot.Apartments): drawn lit, with curtains drawn to the sides and, in some, an LED
+-- strip along the top. It's a Model "Flat" with an Order; the Pane keeps how it looks lit (LitColour,
+-- LitTransparency) so the client can switch it off and on.
+local function flat(ctx, f, x: number, centreY: number, width: number, tall: number, order: number)
+	local rng = ctx.rng
+	local g = f:group("Flat")
+	g.Parent:SetAttribute("Order", order)
+	g:box("Reveal", V3(width + 0.5, tall + 0.5, 0.16), V3(x, centreY, 0.08), P.SignCase)
+	g:box("Sill", V3(width + 0.9, 0.28, 0.8), V3(x, centreY - tall / 2 - 0.3, 0.4), ctx.trim)
+	local glow = Kit.pick(rng, { P.WindowWarm, P.WindowWarm, "F2C9A0", "E9D9F2" })
+	local dim = rng:NextNumber(B.Glow[1] - 0.1, B.Glow[1] + 0.1) -- (a bit brighter than the street's: someone's home)
+	local pane = g:box("Pane", V3(width, tall, 0.1), V3(x, centreY, 0.19), glow, M.Neon, { CastShadow = false, Transparency = dim })
+	pane:SetAttribute("LitColour", pane.Color)
+	pane:SetAttribute("LitTransparency", dim)
+	g:box("Mullion", V3(0.16, tall, 0.12), V3(x, centreY, 0.27), ctx.trim)
+	local curtain = Kit.pick(rng, { P.Pink, P.Lilac, P.Mint, P.Blue, P.Yellow, P.Cream })
+	local side = width * rng:NextNumber(0.18, 0.26)
+	for _, edge in { -1, 1 } do
+		g:box("Curtain", V3(side, tall - 0.1, 0.06), V3(x + edge * (width - side) / 2, centreY, 0.25), curtain, M.Fabric, { CastShadow = false })
+	end
+	g:box("CurtainRail", V3(width, 0.12, 0.1), V3(x, centreY + tall / 2 - 0.1, 0.3), P.Steel, M.Metal)
+	if rng:NextNumber() < 0.4 then
+		g:box("LED", V3(width - 2 * side - 0.2, 0.18, 0.06), V3(x, centreY + tall / 2 - 0.35, 0.27), Kit.pick(rng, { "FF5FA8", "5FB8FF", "B98CFF" }), M.Neon, { CastShadow = false, Transparency = 0.05 })
+	end
+end
+
 local function window(ctx, f, ribbon: boolean, x: number, centreY: number, bay: number, tall: number, floor: number, index: number)
 	local rng = ctx.rng
+	if ctx.lot.Apartments and not ribbon then
+		local width = bay - (ctx.lot.WindowGap or 2.6)
+		ctx.flats += 1
+		flat(ctx, f, x, centreY, width, tall, ctx.order[ctx.flats] or ctx.flats)
+		local floorY = centreY - tall / 2 - 2.2
+		if ctx.lot.Balcony and (index + floor) % 2 == 0 then
+			balcony(f, rng, x, floorY + 1.3, width)
+		elseif rng:NextNumber() < B.ACChance then
+			airCon(f, x + width / 2 - 1.2, floorY + 1)
+		end
+		return
+	end
 	local width = if ribbon then bay - 0.3 else bay - (ctx.lot.WindowGap or 2.6)
 	local lit = rng:NextNumber() < B.LitChance
 	local glow = Kit.pick(rng, { P.WindowWarm, P.WindowWarm, P.WindowWarm, P.WindowCool, P.WindowTV })
@@ -244,6 +318,18 @@ local function facade(ctx)
 	for _, side in { -1, 1 } do
 		f:box("Pilaster", V3(0.9, H - GH, 0.35), V3(side * (W / 2 - 0.45), GH + (H - GH) / 2, 0.17), ctx.trim)
 	end
+	if lot.Apartments then
+		-- the order the flats light up in: shuffled, so the lit ones are spread over the building
+		ctx.flats, ctx.order = 0, {}
+		local count = bays * (lot.Floors - 1)
+		for index = 1, count do
+			ctx.order[index] = index
+		end
+		for index = count, 2, -1 do
+			local swap = rng:NextInteger(1, index)
+			ctx.order[index], ctx.order[swap] = ctx.order[swap], ctx.order[index]
+		end
+	end
 	f:box("Cornice", V3(W + 0.8, 0.9, 1.1), V3(0, H - 0.45, 0.25), ctx.trim)
 
 	for floor = 2, lot.Floors do
@@ -251,6 +337,11 @@ local function facade(ctx)
 		local centreY = floorY + 2.2 + tall / 2
 		if floor > 2 then
 			f:box("FloorBand", V3(W - 1.8, 0.3, 0.25), V3(0, floorY, 0.12), ctx.trim)
+		end
+		if lot.Apartments then
+			-- the floor's number, a small cream tag beside the first window
+			local tag = f:box("FloorTag", V3(1.2, 0.9, 0.12), V3(-W / 2 + 1.45, centreY + tall / 2 - 0.5, 0.3), P.Cream, M.SmoothPlastic, { CastShadow = false })
+			Kit.label(Kit.surface(tag, Enum.NormalId.Back, { PixelsPerStud = 40, Brightness = 0.8 }), floor .. "F", { Font = Kit.font("Heavy", Config.Fonts), Color = P.Ink, Size = UDim2.fromScale(0.8, 0.7) })
 		end
 		if ribbon then
 			local spans = { { -W / 2 + 1.2, W / 2 - 1.2 } }
@@ -487,7 +578,7 @@ local function frontage(ctx)
 		end
 		local spot = g:at(V3(x, 0, 1.9))
 		if kind == "aboard" then
-			Signs.aBoard(spot, V3(0, 0, 0.6), "OPEN", BOARD_LINES[lot.Ground.Interior] or { "영업중", "어서오세요" })
+			Signs.aBoard(spot, V3(0, 0, 0.6), lot.Board and lot.Board.Title or "OPEN", lot.Board and lot.Board.Lines or BOARD_LINES[lot.Ground.Interior] or { "영업중", "어서오세요" })
 		elseif kind == "bench" then
 			Props.bench(g:at(V3(x, 0, 1.6)), { Width = 5 })
 		elseif kind == "scooter" then
@@ -506,7 +597,7 @@ local function canopy(ctx, colour: Color3)
 	local c = B.Canopy
 	local s = ctx.pen:group("Canopy")
 	local width, depth, thick = ctx.inner + 1.2, c.Depth, c.Thickness
-	local top = ctx.open + 0.05
+	local top = ctx.open + 0.05 - (c.Drop or 0)
 	local y = top - thick / 2
 	s:box("Canopy", V3(width, thick, depth), V3(0, y, depth / 2), colour, M.SmoothPlastic, { CastShadow = true })
 	s:box("CanopyRim", V3(width + 0.5, thick + 0.4, 0.35), V3(0, y, depth + 0.12), P.Ink)
@@ -541,7 +632,7 @@ local function badge(ctx, spec, colour: Color3)
 	s:cyl("BadgeRim", 0.4, b.Diameter + 0.7, CFrame.new(x, y, out) * CFrame.Angles(0, 0, math.rad(90)), P.Ink, M.SmoothPlastic)
 	local disc = s:cyl("Badge", 0.55, b.Diameter, CFrame.new(x, y, out) * CFrame.Angles(0, 0, math.rad(90)), colour, M.SmoothPlastic, { CastShadow = false })
 	for _, face in { Enum.NormalId.Left, Enum.NormalId.Right } do
-		Signs.icon(Kit.surface(disc, face, { Brightness = 1.2, PixelsPerStud = 24 }), spec.Icon, colour)
+		Signs.icon(Kit.surface(disc, face, { Brightness = 1.2, PixelsPerStud = 64 }), spec.Icon, colour)
 	end
 	Kit.light(disc, "PointLight", { Range = 9, Brightness = 0.7, Color = colour, Shadows = false })
 end
@@ -570,7 +661,8 @@ local function landmarkDressing(ctx)
 	end
 	local colour = Kit.color(spec.Colour)
 	canopy(ctx, colour)
-	badge(ctx, spec, colour)
+	-- (the round badge sign is gone: the street waypoints, Client/Waypoints, show the same icon
+	-- over each place now; badge() stays for a lot that wants it back)
 	lightRunner(ctx, colour)
 end
 

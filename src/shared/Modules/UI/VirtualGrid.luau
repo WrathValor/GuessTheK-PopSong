@@ -170,7 +170,9 @@ function VirtualGrid:_render(force: boolean)
 			self.Used[index] = tile
 		end
 		local i = index - 1
-		tile.Position = UDim2.fromOffset(pad.Left + (i % cols) * (self.Cell.X + self.Gap.X), pad.Top + (i // cols) * rowH)
+		-- (offset by the tile's AnchorPoint: centre-anchored buttons, so ButtonScale grows them from the middle)
+		local at = tile.AnchorPoint
+		tile.Position = UDim2.fromOffset(pad.Left + (i % cols) * (self.Cell.X + self.Gap.X) + at.X * self.Cell.X, pad.Top + (i // cols) * rowH + at.Y * self.Cell.Y)
 		tile.LayoutOrder = index
 		if fresh or force or self.Pending[index] then
 			if os.clock() - started < BUDGET then

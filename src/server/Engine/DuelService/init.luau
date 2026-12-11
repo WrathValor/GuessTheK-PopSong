@@ -17,12 +17,14 @@ local RivalRecord = require(script.Parent.RivalRecord)
 local GhostRecorder = require(script.Parent.GhostRecorder)
 local GhostPool = require(script.Parent.GhostPool)
 local SettingsService = require(script.Parent.SettingsService)
+local GlobalQueue = require(script.Parent.GlobalQueue)
 local StreetScreens = require(script.Parent.StreetScreens)
 local StreetScreensConstants = require(ReplicatedStorage.Constants.StreetScreens)
 local Themes = require(ReplicatedStorage.Modules.Library.Themes)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Server
 local Levels = require(ReplicatedStorage.Modules.Levels)
 local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
+local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 
 --| Types
 
@@ -81,7 +83,11 @@ local picking: { [Player]: boolean } = {}
 -- players looking for a duel in the background (PLAY › FIND A RIVAL, QueueRemote "Search"):
 -- they keep doing anything else in the lobby until a rival or a ghost turns up (see the
 -- "Background search" section). Wait = seconds before a ghost steps in (SEARCH_GHOST_AFTER).
-local searching: { [Player]: { At: number, Wait: number } } = {}
+-- Ranked = PLAY › Ranked › Ranked Duel: only matched with another ranked searcher near their SP
+-- (RANKED_SEARCH), never a ghost or someone on a stage, and the duel moves SP (stage.Ranked).
+-- GlobalAfter = seconds before the search also covers every server (Engine/GlobalQueue; 0 with
+-- the GLOBAL MATCHMAKING switch on).
+local searching: { [Player]: { At: number, Wait: number, GlobalAfter: number, Busy: boolean?, Ranked: boolean? } } = {}
 
 local function newSession(player: Player): string
 	local id = `{player.UserId}-{os.time()}-{math.random(1000, 9999)}`
@@ -424,6 +430,7 @@ function join(stage: Stage, slot: Slot, player: Player, how: string?)
 	stage.Players[slot] = player
 	DuelService.PlayerStage[player] = stage
 	searching[player] = nil -- (on a stage now, however they got there)
+	GlobalQueue.Leave(player)
 	stage.GhostTimer = nil -- a real rival: no ghost needed
 	if stage.GhostGame then
 		setGhostRig(stage, false) -- (they stand where the ghost stood)
@@ -501,6 +508,7 @@ function leave(player: Player)
 	stage.SlotJanitors[slot]:Cleanup()
 	StageCosmetics.Apply(stage, slot, nil)
 	stage.Rematch = {}
+	stage.Ranked = nil -- (a ranked pair split up: whoever's next on this stage plays unrated)
 	onResults[player] = nil
 
 	-- left during the "A rival stepped up!" countdown: the other one is back to an open queue
@@ -589,6 +597,8 @@ local function onDuelEnded(stage: Stage, result)
 
 	-- everyone who played, including someone who left mid-duel (they still lose their streak)
 	local players = table.clone(duel and duel.Players or {})
+	-- rated only when both are the ranked pair this stage was set up for
+	result.Ranked = stage.Ranked ~= nil and #players == 2 and stage.Ranked[players[1]] == true and stage.Ranked[players[2]] == true
 	local earned = Rewards.Apply(result, players)
 	GhostRecorder.Record(result, players) -- for a future ghost opponent (nothing shows in game)
 
@@ -686,6 +696,7 @@ local function onDuelEnded(stage: Stage, result)
 			Solo = result.Solo and not ghost,
 			Ghost = if ghost then true else nil,
 			Tutorial = result.Tutorial or nil,
+			Ranked = result.Ranked or nil, -- (Results offers SEARCH AGAIN: another ranked search)
 			Mode = result.Mode,
 			Stake = result.Stake,
 			Scores = scores,
@@ -1026,13 +1037,14 @@ end
 -- empty stage together). Past SEARCH_GHOST_AFTER they go onto an empty stage with a ghost
 -- rival. Joining a stage any other way ends the search (join). Packets to the client:
 -- { Message = "Searching", Ghost = seconds }, "SearchFound" (just before the queue screen opens),
--- { Message = "SearchStopped", Why = "Cancelled" | "Restart" | "Busy" }.
+-- { Message = "SearchStopped", Why = "Cancelled" | "Restart" | "Busy" | "Switched" (a race search took over) }.
 
 local function canSearch(player: Player): boolean
-	return DuelService.PlayerStage[player] == nil and not player:GetAttribute("PartyStage") and not player:GetAttribute("Rapid")
+	return DuelService.PlayerStage[player] == nil and not player:GetAttribute("PartyStage") and not player:GetAttribute("Rapid") and not player:GetAttribute("Racing")
 end
 
 local function stopSearch(player: Player, why: string?)
+	GlobalQueue.Leave(player)
 	if searching[player] then
 		searching[player] = nil
 		QueueRemote:Fire(player, { Message = "SearchStopped", Why = why })
@@ -1051,15 +1063,64 @@ end
 
 -- a searcher onto a stage; whether it took
 local function sendTo(player: Player, stage: Stage, slot: Slot, how: string): boolean
+	-- (in the global queue too: taken back first, unless another server's match has them)
+	if not GlobalQueue.Withdraw(player) then
+		return false
+	end
 	local entry = searching[player]
 	searching[player] = nil
-	QueueRemote:Fire(player, { Message = "SearchFound" })
+	QueueRemote:Fire(player, { Message = "SearchFound", Ranked = entry and entry.Ranked })
 	join(stage, slot, player, how)
 	if DuelService.PlayerStage[player] == stage then
 		return true
 	end
 	searching[player] = entry -- (it didn't take: keep looking)
 	return false
+end
+
+-- a ranked searcher: another ranked searcher whose SP is within the window (it widens the
+-- longer either has waited), both onto an empty stage that rates the duel. Nobody in
+-- RANKED_SEARCH.MAX seconds: the search stops ("NoRival").
+local function spOf(player: Player): number
+	return tonumber(player:GetAttribute("SeasonSP")) or 0
+end
+
+local function tryRanked(player: Player, entry)
+	local rules = DuelConstants.RANKED_SEARCH
+	local waited = os.clock() - entry.At
+	local best, bestGap = nil, math.huge
+	for them, theirs in searching do
+		if them ~= player and theirs.Ranked and them.Parent and canSearch(them) then
+			local window = rules.WINDOW + rules.WIDEN * math.max(waited, os.clock() - theirs.At)
+			local gap = math.abs(spOf(them) - spOf(player))
+			if gap <= window and gap < bestGap then
+				best, bestGap = them, gap
+			end
+		end
+	end
+	if best then
+		local stage = freeStage()
+		if stage and not (GlobalQueue.Withdraw(best) and GlobalQueue.Withdraw(player)) then
+			return -- (one of them is moving to a match in another server)
+		end
+		if stage then
+			stage.Ranked = { [player] = true, [best] = true }
+			if sendTo(best, stage, "A", "Ranked") then
+				if not sendTo(player, stage, "B", "Ranked") then
+					stage.Ranked = nil
+				end
+			else
+				stage.Ranked = nil
+			end
+		elseif not entry.Busy then
+			entry.Busy = true
+			QueueRemote:Fire(player, { Message = "StagesBusy" })
+		end
+		return
+	end
+	if waited >= rules.MAX then
+		stopSearch(player, "NoRival")
+	end
 end
 
 local function trySearch(player: Player)
@@ -1085,6 +1146,14 @@ local function trySearch(player: Player)
 		QueueRemote:Fire(player, { Message = "RestartSoon" })
 		return
 	end
+	-- long enough here: every server too (Engine/GlobalQueue)
+	if not GlobalQueue.Has(player) and os.clock() - entry.At >= entry.GlobalAfter then
+		GlobalQueue.Join(player, if entry.Ranked then "RankedDuel" else "Duel", spOf(player), os.time() - math.floor(os.clock() - entry.At))
+	end
+	if entry.Ranked then
+		tryRanked(player, entry)
+		return
+	end
 	-- someone already waiting on a stage
 	local other, slot = realRivalFor(nil :: any)
 	if other and slot then
@@ -1092,9 +1161,12 @@ local function trySearch(player: Player)
 		return
 	end
 	-- another searcher: both onto an empty stage
-	for them in searching do
-		if them ~= player and them.Parent and canSearch(them) then
+	for them, theirs in searching do
+		if them ~= player and not theirs.Ranked and them.Parent and canSearch(them) then
 			local stage = freeStage()
+			if stage and not (GlobalQueue.Withdraw(them) and GlobalQueue.Withdraw(player)) then
+				return
+			end
 			if stage and sendTo(them, stage, "A", "Search") then
 				sendTo(player, stage, "B", "Search")
 			end
@@ -1106,11 +1178,17 @@ local function trySearch(player: Player)
 		local stage = freeStage()
 		if stage and sendTo(player, stage, "A", "Search") then
 			startGhost(stage, player, "Search")
+		elseif not stage and not entry.Busy then
+			-- every stage is taken (ghost games and practice use them too): say so once, and keep
+			-- looking. The client offers Rapid Fire, which needs no stage.
+			entry.Busy = true
+			QueueRemote:Fire(player, { Message = "StagesBusy" })
+			Analytics.Event(player, "SearchStagesBusy", 1)
 		end
 	end
 end
 
-local function startSearch(player: Player)
+local function startSearch(player: Player, ranked: boolean?)
 	if not canSearch(player) or searching[player] then
 		return
 	end
@@ -1119,9 +1197,16 @@ local function startSearch(player: Player)
 		return
 	end
 	local wait = DuelConstants.SEARCH_GHOST_AFTER
-	searching[player] = { At = os.clock(), Wait = wait }
-	Analytics.Event(player, "SearchStarted", 1)
-	QueueRemote:Fire(player, { Message = "Searching", Ghost = wait })
+	if ranked and not (SeasonConstants.ENABLED and SeasonConstants.IsRated()) then
+		QueueRemote:Fire(player, { Message = "SearchStopped", Why = "NoSeason" })
+		return
+	end
+	-- one search at a time: a race search running in the background stops
+	require(script.Parent.RaceService).StopSearch(player)
+	searching[player] = { At = os.clock(), Wait = wait, GlobalAfter = GlobalQueue.After(player), Ranked = ranked or nil }
+	Analytics.Event(player, if ranked then "RankedSearchStarted" else "SearchStarted", 1)
+	-- (ranked: no ghost, so no ghost countdown)
+	QueueRemote:Fire(player, { Message = "Searching", Ghost = if ranked then nil else wait, Ranked = ranked or nil })
 	trySearch(player)
 end
 
@@ -1280,12 +1365,39 @@ local function hostParty(player: Player)
 	Analytics.Event(player, "PartyFromDuelStage", 1, stage.Name)
 end
 
+-- PLAY › Casual › Party: host a party from anywhere. On a stage alone: that stage becomes the
+-- party stage (hostParty); off one: onto a fully empty stage first, then the same.
+local function startParty(player: Player)
+	if DuelService.PlayerStage[player] then
+		hostParty(player)
+		return
+	end
+	if searching[player] or player:GetAttribute("PartyStage") or player:GetAttribute("Rapid") then
+		QueueRemote:Fire(player, { Message = "HostPartyFailed", Why = "Busy" })
+		return
+	end
+	local stage = freeStage()
+	if not stage then
+		QueueRemote:Fire(player, { Message = "HostPartyFailed", Why = "Full" })
+		return
+	end
+	join(stage, "A", player, "Party")
+	if DuelService.PlayerStage[player] == stage then
+		hostParty(player)
+	end
+end
+
 -- [[ Public ]]
 
 -- Puts a player on the free spot of a stage someone is already waiting on (an accepted
 -- duel invite). Returns whether they got on.
 -- Puts a player on spot A of a fully empty stage (inviting someone from their player card,
 -- InviteService "Challenge"). Returns whether they got on.
+-- stops a background duel search (a race search is starting: one search at a time)
+function DuelService.StopSearch(player: Player, why: string?)
+	stopSearch(player, why)
+end
+
 function DuelService.TakeEmptyStage(player: Player): boolean
 	if DuelService.PlayerStage[player] then
 		return false
@@ -1327,6 +1439,32 @@ function DuelService.Start()
 		picking[player] = nil
 		searching[player] = nil
 	end)
+	-- global matchmaking (Engine/GlobalQueue): matched in another server → the search here stops;
+	-- in the private match server, the two go onto a free stage together
+	for kind, ranked in { Duel = false, RankedDuel = true } do
+		local rules = DuelConstants.RANKED_SEARCH
+		GlobalQueue.Bind(kind, {
+			Rules = { Size = 2, Min = 2, FillAfter = 0, Ranked = ranked, Window = rules.WINDOW, Widen = rules.WIDEN },
+			OnClaimed = function(player)
+				searching[player] = nil
+			end,
+			OnStart = function(players, isRanked)
+				local a, b = players[1], players[2]
+				local stage = freeStage()
+				if not stage or not a or not b then
+					return
+				end
+				if isRanked then
+					stage.Ranked = { [a] = true, [b] = true }
+				end
+				join(stage, "A", a, "Global")
+				join(stage, "B", b, "Global")
+				if DuelService.PlayerStage[b] ~= stage then
+					stage.Ranked = nil
+				end
+			end,
+		})
+	end
 	-- the background search's clock (trySearch)
 	task.spawn(function()
 		while true do
@@ -1354,7 +1492,8 @@ function DuelService.Start()
 		elseif Request == "QuickPlay" then
 			quickPlay(Player)
 		elseif Request == "Search" then
-			startSearch(Player) -- PLAY › FIND A RIVAL: look for a duel in the background
+			-- PLAY › Casual / Ranked › Duel: look for a duel in the background
+			startSearch(Player, packet ~= nil and packet.Ranked == true)
 		elseif Request == "CancelSearch" then
 			stopSearch(Player, "Cancelled")
 		elseif Request == "Tutorial" then
@@ -1363,6 +1502,8 @@ function DuelService.Start()
 			practiseGroup(Player, packet)
 		elseif Request == "PracticeStage" then
 			practiceStage(Player) -- PLAY › Practice
+		elseif Request == "StartParty" then
+			startParty(Player) -- PLAY › Casual › Party
 		elseif Request == "HostParty" then
 			hostParty(Player) -- HOST A PARTY on the queue card: this stage becomes a party stage
 		elseif Request == "Picking" and packet then

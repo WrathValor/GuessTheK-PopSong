@@ -38,6 +38,8 @@
 -- AlbumRemote to everyone, { Message = "Pull", UserId, Name, Card, Member, Artist, Album,
 -- Rarity, Serial?, Level?, More? } – the best card of the open; More = other announced cards
 -- with it. Signed Polaroids and One of Ones go to every server too (Global = true there).
+-- Moment? = an unseal moment's id (Engine/MomentService: CHEER), and a first-time album is a
+-- moment too (MomentService.Album).
 --
 -- AlbumRemote request: { Action = "Open", Kind = "Free", Gen?, Count = 1 | "All" }
 --                      { Action = "Open", Kind = "Gen", Gen, Count = 1 | 5 | 10 }
@@ -89,6 +91,8 @@ local SerialService = require(script.Parent.SerialService)
 local RewardsService = require(script.Parent.RewardsService)
 local StreetScreens = require(script.Parent.StreetScreens)
 local PullFeed = require(script.Parent.PullFeed)
+local TopPulls = require(script.Parent.TopPulls)
+local MomentService = require(script.Parent.MomentService)
 local EventService = require(script.Parent.EventService)
 local TradeIns = require(ReplicatedStorage.Modules.Library.TradeIns)
 local CardUps = require(ReplicatedStorage.Modules.Library.CardUps)
@@ -124,6 +128,10 @@ local function announce(player: Player, pulls)
 				best, bestScore = pull, score
 			end
 		end
+		-- the best pulls across every server (Engine/TopPulls: new Fansigns and up)
+		if pull.New and AlbumConstants.TOP_PULLS.Rarities[pull.Rarity] then
+			TopPulls.Record(player, pull)
+		end
 	end
 	if not best then
 		return
@@ -140,6 +148,8 @@ local function announce(player: Player, pulls)
 		Serial = best.Serial,
 		Level = if best.Level ~= "Normal" then best.Level else nil,
 		More = if count > 1 then count - 1 else nil,
+		-- an unseal moment's id when its rarity takes cheers (Engine/MomentService)
+		Moment = if best.New then MomentService.Pull(player, best.Rarity) else nil,
 	}
 	AlbumRemote:Fire(Bridgenet.AllPlayers(), packet)
 	-- the Discord #rare-pulls feed (Engine/PullFeed: new Lucky Draws and up only)
@@ -616,6 +626,10 @@ local function open(player: Player, kind: string, packet, how: "Coins" | "Free" 
 	if #complete > 0 then
 		-- every member of these albums owned now: their one-time set bonus (Engine/BinderService)
 		extra.SetBonus, paidAlbums = BinderService.ClaimSets(player, data, complete)
+		-- a first-time album is an unseal moment for the server (Engine/MomentService)
+		for _, id in paidAlbums do
+			MomentService.Album(player, id, cards)
+		end
 	end
 
 	-- XP: first copies, albums filled for the first time, whole groups

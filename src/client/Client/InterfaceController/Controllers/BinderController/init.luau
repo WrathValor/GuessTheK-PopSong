@@ -18,6 +18,11 @@
 --            level, what it earns when pinned, Sell, PIN / UNPIN (with every slot used, PIN
 --            opens the swap sheet: pick a pin to swap out), and the member's other rarities to
 --            flip between. Grade and Trade are shown but say "coming soon".
+--   Wishlist (design board "113 · Wishlist"; Engine/WishlistService) tap a card you don't have:
+--            a popover under it (the card, its odds, how many are on the Market and from what
+--            price, ADD TO WISHLIST, SEE ON MARKET). A faint heart-with-a-plus in the corner marks
+--            the ones you can wishlist; wishlisted cards show a heart for "?", and
+--            the detail says "WANTED BY N" on a card other players want (counts only).
 --   All      every card you own, best first / by group / duplicates only
 --   Songs    how well you know each song (design board "46 · Binder · Songs tab"; ./Songs): the
 --            same group list (each group's % mastered), one group's songs or All songs, and the
@@ -121,6 +126,7 @@ local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
 local TierShine = require(ReplicatedStorage.Modules.UI.TierShine)
 local VirtualGrid = require(ReplicatedStorage.Modules.UI.VirtualGrid)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
+local MarketConstants = require(ReplicatedStorage.Constants.MarketConstants)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
@@ -136,6 +142,7 @@ local LiveEvents = require(ReplicatedStorage.Constants.LiveEvents)
 
 local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
 local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
+local MarketRemote = Bridgenet.ReferenceBridge("MarketRemote")
 
 local fmt = ShopCatalog.Format
 local C = Color3.fromHex
@@ -148,6 +155,7 @@ local WHITE = C("FFFFFF")
 local YELLOW = C("FFE07A")
 local MINT = C("A7E9B8")
 local GOLD = C("F2C94C")
+local PINK = C("FF9EC4")
 local HOLO = ColorSequence.new({
 	ColorSequenceKeypoint.new(0, C("C9D3E3")),
 	ColorSequenceKeypoint.new(0.3, C("EEF3FA")),
@@ -188,6 +196,11 @@ end
 
 local function cards(): { [string]: number }
 	return PlayerData.Inventory.Cards.Get() or {}
+end
+
+local function wishlist(): { [string]: number }
+	local ok, v = pcall(PlayerData.Inventory.Wishlist.Get)
+	return if ok and type(v) == "table" then v else {}
 end
 
 local function bias(): string
@@ -568,6 +581,8 @@ function BinderController.new()
 	self._allToken = 0
 	self._owners = {} -- album id → { [member key] = name }
 	self._asked = {} -- album id → os.clock() of the last Owners request
+	self._wanted = {} -- card id → players wanting it (MarketRemote "Wanted"; 0 while asking)
+	self._want = nil -- the card the Wishlist popover shows
 	self._preview = nil -- the card id being previewed
 	self._confirm = false -- the preview's next Sell confirms selling your bias's last copy
 	self._selling = false
@@ -1277,11 +1292,23 @@ function BinderController:_fillPage()
 					local slot = row:FindFirstChild("Slot" .. k)
 					if slot then
 						ButtonScale.Apply(slot)
+						-- (the "you can wishlist this" heart lights up under the mouse)
+						local add = slot:FindFirstChild("Empty") and slot.Empty:FindFirstChild("Add")
+						if add then
+							slot.MouseEnter:Connect(function()
+								add.ImageTransparency = 0
+							end)
+							slot.MouseLeave:Connect(function()
+								add.ImageTransparency = 0.55
+							end)
+						end
 						slot.Activated:Connect(function()
 							local id = slot:GetAttribute("Card")
 							if type(id) == "string" and (cards()[id] or 0) > 0 then
 								Sounds.Play("Click")
 								self:_showPreview(id)
+							elseif type(id) == "string" and slot.Empty.Visible then
+								self:_showWant(id, slot)
 							end
 						end)
 					end
@@ -1323,6 +1350,7 @@ function BinderController:_fillPage()
 	for _, id in pins() do
 		pinnedSet[id] = true
 	end
+	local wl = wishlist()
 	local asked = {}
 	for _, e in entries do
 		if e.Head then
@@ -1387,7 +1415,16 @@ function BinderController:_fillPage()
 				slot.Empty.Visible = unique == nil
 				-- an ended event's card nobody can get any more: locked, GONE
 				local lock, gone = slot.Empty:FindFirstChild("Lock"), slot.Empty:FindFirstChild("Gone")
-				slot.Empty.Mark.Visible = not ended
+				local heart = slot.Empty:FindFirstChild("Heart")
+				local wished = heart ~= nil and wl[id] ~= nil and not ended
+				slot.Empty.Mark.Visible = not ended and not wished
+				if heart then
+					heart.Visible = wished
+				end
+				local add = slot.Empty:FindFirstChild("Add")
+				if add then
+					add.Visible = not wished and not ended and MarketConstants.Tradeable(id)
+				end
 				if lock then
 					lock.Visible = ended
 				end
@@ -1644,6 +1681,158 @@ function BinderController:_showPreview(cardId: string)
 	end
 end
 
+-- [[ Wishlist ]]
+
+-- the popover for a card you don't have (Build.Wish), under the slot (over it near the bottom)
+function BinderController:_showWant(id: string, slot: GuiObject)
+	local f = self._frame
+	local want = f:FindFirstChild("Want")
+	local info = Albums.Card(id)
+	if not want or not info then
+		return
+	end
+	Sounds.Play("Click")
+	self._want = id
+	local body = want.Body
+	fillSlot(body.CardHolder.Card, id, 0)
+	body.CardHolder.Card.Copies.Visible = false
+	local rarity, album, member = info.Rarity, info.Album, info.Member
+	body.Rarity.Text = string.upper(rarity.Name)
+	body.Rarity.BackgroundColor3 = Color3.fromHex(MarketConstants.RARITY_COLOURS[rarity.Key] or "FFFFFF")
+	body.Member.Text = string.upper(member.Name)
+	body.Album.Text = `{album.Artist} · {album.Name}`
+	local odds = Albums.Odds(album, bias())
+	local p = odds[member.Key] and odds[member.Key][rarity.Key]
+	local inPacks = table.find(Albums.PullAlbums(album.Artist), album) ~= nil
+	body.Odds.Visible = p ~= nil and p > 0 and inPacks
+	if body.Odds.Visible then
+		body.Odds.Text = `1 in {fmt(math.max(1, math.round(1 / p)))} cards from {album.Name} packs`
+	end
+	local tradeable = MarketConstants.Tradeable(id)
+	body.Market.Value.Count.Text = if tradeable then "checking…" else "can't be traded"
+	body.Market.Value.Icon.Visible = false
+	body.Market.Value.Amount.Visible = false
+	body.SeeMarket.Visible, body.SeeMarketShadow.Visible = tradeable, tradeable
+	self:_paintWant()
+	if tradeable then
+		MarketRemote:Fire({ Action = "WishInfo", Cards = { id } })
+	end
+
+	-- place it (in the binder's own px: the screen is scaled)
+	local k = f.AbsoluteSize.X / math.max(f.Size.X.Offset, 1)
+	if k <= 0 then
+		return
+	end
+	local W, H = want.Size.X.Offset, want.Size.Y.Offset
+	local sx = (slot.AbsolutePosition.X - f.AbsolutePosition.X) / k
+	local sy = (slot.AbsolutePosition.Y - f.AbsolutePosition.Y) / k
+	local sw, sh = slot.AbsoluteSize.X / k, slot.AbsoluteSize.Y / k
+	local cx = sx + sw / 2
+	local x = math.clamp(cx - W / 2, 12, f.Size.X.Offset - W - 18)
+	local below = sy + sh + 14
+	local y = if below + H + 12 <= f.Size.Y.Offset then below else sy - 14 - H
+	want.Position = UDim2.fromOffset(x, y)
+	want.Nub.Position = UDim2.fromOffset(math.clamp(cx - x, 24, W - 24), if y == below then 0 else H)
+	if not want.Visible then
+		want.Visible = true
+		f.WantCatch.Visible = true
+		Juice.Pop(body, 0.05)
+	end
+end
+
+function BinderController:_hideWant()
+	self._want = nil
+	local want = self._frame and self._frame:FindFirstChild("Want")
+	if want then
+		want.Visible = false
+		self._frame.WantCatch.Visible = false
+	end
+end
+
+-- the wish button and the foot (from Inventory.Wishlist)
+function BinderController:_paintWant()
+	local want = self._frame:FindFirstChild("Want")
+	local id = self._want
+	if not want or not id then
+		return
+	end
+	local body = want.Body
+	local wl = wishlist()
+	local n = 0
+	for _ in wl do
+		n += 1
+	end
+	local on = wl[id] ~= nil
+	local tradeable = MarketConstants.Tradeable(id)
+	body.Wish.Text = if on then "ON YOUR WISHLIST" else "ADD TO WISHLIST"
+	body.Wish.BackgroundColor3 = if on then WHITE else PINK
+	body.Wish.Visible, body.WishShadow.Visible = tradeable, tradeable
+	body.Status.Text = if on then "On your wishlist" else "Not in your binder yet"
+	body.Foot.Text = if not tradeable then "This one can only be found in packs"
+		elseif on then `We'll tell you when one's listed · {n} of {MarketConstants.WISH_MAX} used`
+		else `Add it and we'll tell you when one's listed · {n} of {MarketConstants.WISH_MAX} used`
+end
+
+-- the hearts on the page's empty slots and the detail's strip (the wishlist changed)
+function BinderController:_paintHearts()
+	local wl = wishlist()
+	local function paint(holder: Instance?)
+		local empty = holder and holder:FindFirstChild("Empty")
+		local heart = empty and empty:FindFirstChild("Heart")
+		local id = holder and holder:GetAttribute("Card")
+		if not heart or type(id) ~= "string" then
+			return
+		end
+		local lock = empty:FindFirstChild("Lock")
+		local ended = lock ~= nil and lock.Visible
+		heart.Visible = wl[id] ~= nil and not ended
+		empty.Mark.Visible = not ended and not heart.Visible
+		local add = empty:FindFirstChild("Add")
+		if add then
+			add.Visible = not heart.Visible and not ended and MarketConstants.Tradeable(id)
+		end
+	end
+	for _, row in self._rows do
+		for k = 1, #RARITIES do
+			paint(row:FindFirstChild("Slot" .. k))
+		end
+	end
+	for _, item in self._frame.Detail.Window.Panel.Strip.Items:GetChildren() do
+		local holder = item:FindFirstChild("Holder")
+		if holder then
+			holder:SetAttribute("Card", item:GetAttribute("Card"))
+			paint(holder)
+		end
+	end
+end
+
+function BinderController:_onMarket(packet)
+	local m = packet.Message
+	if m == "WishInfo" and self._want and type(packet.Info) == "table" then
+		local e = packet.Info[self._want]
+		local want = self._frame:FindFirstChild("Want")
+		if e and want then
+			local v = want.Body.Market.Value
+			local count = e.Count or 0
+			v.Count.Text = if count > 0 then `{count} listed · from` else "none listed right now"
+			v.Icon.Visible = count > 0
+			v.Amount.Visible = count > 0
+			v.Amount.Text = fmt(e.Lowest or 0)
+		end
+	elseif m == "Wanted" and type(packet.Counts) == "table" then
+		for id, n in packet.Counts do
+			self._wanted[id] = n
+		end
+		if self._preview and (packet.Counts[self._preview] or 0) > 0 then
+			local chip = self._frame.Detail.Window.Panel.Info.Chips:FindFirstChild("Wanted")
+			if chip then
+				chip.Visible = true
+				chip.Text = `WANTED BY {packet.Counts[self._preview]}`
+			end
+		end
+	end
+end
+
 function BinderController:_hidePreview()
 	self._preview = nil
 	self._confirm = false
@@ -1651,6 +1840,7 @@ function BinderController:_hidePreview()
 	self._frame.Detail.Window.Panel.Swap.Visible = false
 	self._frame.Detail.Visible = false
 	self:_earnWhy(false)
+	self:_hideWant()
 end
 
 -- the card detail's earnings breakdown (Build.EarnWhy; design board "111"): the (i) by "Earns
@@ -1757,6 +1947,16 @@ function BinderController:_fillPreview()
 	panel.Copies.Text = `×{copies}`
 
 	local col = panel.Info
+	local wanted = col.Chips:FindFirstChild("Wanted")
+	if wanted then
+		local n = self._wanted[id]
+		wanted.Visible = (n or 0) > 0
+		wanted.Text = `WANTED BY {n or 0}`
+		if n == nil and MarketConstants.Tradeable(id) then
+			self._wanted[id] = 0 -- (asked: one request a card a session, the count changes slowly)
+			MarketRemote:Fire({ Action = "Wanted", Cards = { id } })
+		end
+	end
 	col.Chips.Rarity.Text = string.upper(rarity.Name)
 	col.Chips.Rarity.BackgroundColor3 = RARITY_CHIP[rarity.Key] or WHITE
 	local foil = CardDecor.FOILS[rarity.Key] -- (the card's own look: Lucky Draw is gold)
@@ -1995,6 +2195,11 @@ function BinderController:_fillPreview()
 		else
 			holder.Card.Visible = false
 			holder.Empty.Visible = unique == nil
+			local heart = holder.Empty:FindFirstChild("Heart")
+			if heart then
+				heart.Visible = wishlist()[cid] ~= nil
+				holder.Empty.Mark.Visible = not heart.Visible
+			end
 			if unique then
 				unique.Visible = true
 				local name = owners and owners[member.Key]
@@ -2320,10 +2525,14 @@ function BinderController:Initialize(interface)
 			if scale <= 0 then
 				return
 			end
-			local x = f.Coins.Position.X.Offset - f.Coins.AbsoluteSize.X / scale - 12
-			biasButton.Position = UDim2.fromOffset(x, f.Coins.Position.Y.Offset)
 			-- (from positions + sizes in design px: AbsolutePosition lags a frame behind)
+			local coinsW = f.Coins.AbsoluteSize.X / scale
+			local coinsLeft = f.Coins.Position.X.Offset - f.Coins.AnchorPoint.X * coinsW
 			local biasW = biasButton.AbsoluteSize.X / scale
+			-- its right edge 12 px left of the coins, whatever its AnchorPoint (ButtonScale
+			-- re-centres it: placed as if right-anchored, it sat half its width on the coins)
+			local x = coinsLeft - 12 - (1 - biasButton.AnchorPoint.X) * biasW
+			biasButton.Position = UDim2.fromOffset(x, f.Coins.Position.Y.Offset)
 			local biasLeft = x - biasButton.AnchorPoint.X * biasW
 			local tabsW = f.Tabs.AbsoluteSize.X / scale
 			local tabsRight = tabsHome.X.Offset + (1 - f.Tabs.AnchorPoint.X) * tabsW
@@ -2533,6 +2742,40 @@ function BinderController:Initialize(interface)
 				end
 			end))
 		end
+	end
+
+	-- the Wishlist popover (Build.Wish)
+	local want = f:FindFirstChild("Want")
+	if want then
+		j:Add(f.WantCatch.Activated:Connect(function()
+			self:_hideWant()
+		end))
+		j:Add(want.Body.Wish.Activated:Connect(function()
+			local id = self._want
+			if id then
+				Sounds.Play("Click")
+				MarketRemote:Fire({ Action = "Wish", Card = id, On = wishlist()[id] == nil })
+			end
+		end))
+		j:Add(want.Body.SeeMarket.Activated:Connect(function()
+			local id = self._want
+			if id then
+				Sounds.Play("Click")
+				self:_hideWant()
+				self._interface:Open("Market", { Card = id })
+			end
+		end))
+		j:Add(MarketRemote:Connect(function(packet)
+			if type(packet) == "table" then
+				self:_onMarket(packet)
+			end
+		end), "Disconnect")
+		j:Add(PlayerData.Inventory.Wishlist.Observe(function()
+			if self.State == "Active" then
+				self:_paintWant()
+				self:_paintHearts()
+			end
+		end))
 	end
 
 	-- live data

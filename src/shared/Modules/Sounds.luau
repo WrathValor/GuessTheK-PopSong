@@ -98,6 +98,7 @@ local LIBRARY = {
 	MarketList = { Id = 99461887771748, Volume = 1.3 }, -- listed a card on the Market: card slide + price-tag stamp
 	OfferPop = { Id = 75452195688319, Volume = 0.45 }, -- a limited / starter offer pops up: swoosh, bubble pop, twinkle
 	PullAnnounce = { Id = 112400282726831, Volume = 0.3 }, -- someone else in the server pulled a rare card: 3 soft bells
+	Pickup = { Id = 94314107915255, Volume = 1.2 }, -- a street pickup collected: the soft tick, played up a scale (Client/Pickups)
 	Upgrade = { Id = 79534811259250, Volume = 0.2 }, -- a coin upgrade bought (Shop › Upgrades): power-up zip + ding
 
 }

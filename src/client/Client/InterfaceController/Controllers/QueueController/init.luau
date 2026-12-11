@@ -275,10 +275,18 @@ function QueueController:_setCancel(visible: boolean)
 		cancelShadow.Size = cancel.Size
 		cancelShadow.Position = cancel.Position + UDim2.fromOffset(4, 4)
 	end
-	-- the panel and its shadow resize together
-	local height = if visible then PANEL_HEIGHT_COUNTDOWN else PANEL_HEIGHT
-	for _, frame in { panel, self._frame:FindFirstChild("PanelShadow") } do
-		TweenService:Create(frame, PANEL_TWEEN, { Size = UDim2.fromOffset(frame.Size.X.Offset, height) }):Play()
+	self:_resizePanel(if visible then PANEL_HEIGHT_COUNTDOWN else PANEL_HEIGHT)
+end
+
+-- The panel and its shadow resize together. Always plays, even when the size already matches:
+-- a new tween replaces one still running, so the last layout asked for is the one that sticks
+-- (skipping it let an earlier, still-running shrink win, e.g. on stepping back on with HOST A
+-- PARTY showing, which left Leave hanging below the card).
+function QueueController:_resizePanel(height: number)
+	for _, frame in { self._frame:FindFirstChild("Panel"), self._frame:FindFirstChild("PanelShadow") } do
+		if frame then
+			TweenService:Create(frame, PANEL_TWEEN, { Size = UDim2.fromOffset(frame.Size.X.Offset, height) }):Play()
+		end
 	end
 end
 
@@ -350,12 +358,7 @@ function QueueController:_soloLayout(on: boolean)
 	if leave then
 		leave.Position = UDim2.new(leave.Position.X, UDim.new(0, if on then LEAVE_Y_SOLO else LEAVE_Y))
 	end
-	local height = if on then PANEL_HEIGHT_SOLO else PANEL_HEIGHT
-	for _, frame in { panel, self._frame:FindFirstChild("PanelShadow") } do
-		if frame and frame.Size.Y.Offset ~= height then
-			TweenService:Create(frame, PANEL_TWEEN, { Size = UDim2.fromOffset(frame.Size.X.Offset, height) }):Play()
-		end
-	end
+	self:_resizePanel(if on then PANEL_HEIGHT_SOLO else PANEL_HEIGHT)
 	self._soloLayoutOn = on
 	self:_paintHost()
 end
@@ -487,25 +490,18 @@ function QueueController:_paintHost()
 	end
 	local baseY = if self._nudged then LEAVE_Y_NUDGE else LEAVE_Y
 	local baseHeight = if self._nudged then PANEL_HEIGHT_NUDGE else PANEL_HEIGHT
-	local function resize(height: number)
-		for _, frame in { panel, self._frame:FindFirstChild("PanelShadow") } do
-			if frame and frame.Size.Y.Offset ~= height then
-				TweenService:Create(frame, PANEL_TWEEN, { Size = UDim2.fromOffset(frame.Size.X.Offset, height) }):Play()
-			end
-		end
-	end
 	if on then
 		host.Position = UDim2.new(host.Position.X, UDim.new(0, baseY + 7))
 		if shadow then
 			shadow.Position = host.Position + UDim2.fromOffset(4, 4)
 		end
 		leave.Position = UDim2.new(leave.Position.X, UDim.new(0, baseY + HOST_ROW))
-		resize(baseHeight + HOST_ROW)
+		self:_resizePanel(baseHeight + HOST_ROW)
 	elseif was and not self._soloLayoutOn then
 		leave.Position = UDim2.new(leave.Position.X, UDim.new(0, baseY))
 		local cancel = panel:FindFirstChild("Cancel")
 		if not (self._countdown or (cancel and cancel.Visible)) then
-			resize(baseHeight)
+			self:_resizePanel(baseHeight)
 		end
 	end
 end
@@ -596,12 +592,7 @@ function QueueController:_nudge(on: boolean)
 		if leave then
 			leave.Position = UDim2.new(leave.Position.X, UDim.new(0, if on then LEAVE_Y_NUDGE else LEAVE_Y))
 		end
-		local height = if on then PANEL_HEIGHT_NUDGE else PANEL_HEIGHT
-		for _, frame in { panel, self._frame:FindFirstChild("PanelShadow") } do
-			if frame then
-				TweenService:Create(frame, PANEL_TWEEN, { Size = UDim2.fromOffset(frame.Size.X.Offset, height) }):Play()
-			end
-		end
+		self:_resizePanel(if on then PANEL_HEIGHT_NUDGE else PANEL_HEIGHT)
 	end
 	self:_paintHost() -- (Host follows Leave down and back up)
 	self:_pulse(on)

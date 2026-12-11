@@ -6,14 +6,14 @@
 --   • tabs: Showcase (below), Stats (every stat, with a rank tag while you're on that board's
 --     kept top 100) and Titles (the titles you own; Equip through ShopRemote, like the
 --     Inventory). TITLE opens the Titles tab; STYLE → banners
---   • the SHOWCASE: your pinned cards, which everyone sees (Inventory.Pins, Modules/UI/Photocard;
---     the slots you haven't unlocked yet show empty). The Edit button says PINS and opens the
---     Binder, where you pin. (The old separate showcase and its Picker aren't used any more.)
+--   • the SHOWCASE: 5 cards you pick to show everyone (Profile.Cards, Modules/UI/Photocard),
+--     apart from your pins (pins earn; the showcase shows off). EDIT shows the slots: tap one
+--     to pick its card (the Picker, your best cards first), ✕ empties it; DONE when finished
 --   • someone else's profile: Open("Profile", { Player = player }) (PlayerCardController opens
 --     it when you click / tap a player in the lobby). The same screen, read-only, from their
 --     attributes (DataService, BiasService, Engine/ProfileService): their card, title, bias and
 --     level; CHALLENGE TO A DUEL (InviteRemote "Challenge", like the old player card), ADD
---     FRIEND and GIFT in place of XP / TITLE / STYLE; what you have in common in place of EDIT;
+--     FRIEND, GIFT, VISIT ROOM (their fan room) and VISIT AGENCY (their 3D agency) in place of XP / TITLE / STYLE; what you have in common in place of EDIT;
 --     VS YOU (your record against them, Statistics.Rivals) in place of BINDER; no Titles tab.
 --   • five stat tiles and your SETS: albums with every member owned (✓), ALL-KILL when every
 --     member is Gold (Albums.AllKill)
@@ -54,6 +54,7 @@ local LOCAL_PLAYER = Players.LocalPlayer
 local ProfileRemote = Bridgenet.ReferenceBridge("ProfileRemote")
 local ShopRemote = Bridgenet.ReferenceBridge("ShopRemote")
 local InviteRemote = Bridgenet.ReferenceBridge("InviteRemote")
+local RoomRemote = Bridgenet.ReferenceBridge("RoomRemote")
 local GREY = Color3.fromHex("E3DCCD")
 local RED = Color3.fromHex("FF5A4E")
 -- their attributes that redraw their profile while it's open
@@ -425,13 +426,12 @@ end
 
 -- the showcase as saved, or the pick you just made while its save is on the way
 function Profile:_ids(): { string }
-	-- the showcase is your pins, in slot order
-	local pins = Albums.Pins(get(PlayerData.Inventory.Pins, ""))
-	local out = {}
-	for i = 1, SLOTS do
-		out[i] = pins[i] or ""
+	local pending = self._pending
+	if pending and os.clock() < pending.Until then
+		return pending.Ids
 	end
-	return out
+	self._pending = nil
+	return Albums.Showcase(get(PlayerData.Profile.Cards, ""))
 end
 
 function Profile:_paintShowcase()
@@ -471,19 +471,20 @@ function Profile:_paintShowcase()
 		count += if id ~= "" and (owned[id] or 0) > 0 then 1 else 0
 	end
 	panel.ShowcaseSub.Text = if viewing
-		then (if count == 0 then "nothing pinned yet" else `{count} pinned · their best pulls`)
-		elseif count == 0 then "pin cards in your binder to show them here"
-		else `your {count} pinned card{if count == 1 then "" else "s"}, for everyone to see`
+		then (if count == 0 then "nothing on show yet" else `{count} on show · their best pulls`)
+		elseif editing then "tap a slot to pick its card"
+		elseif count == 0 then "tap EDIT to pick cards to show everyone"
+		else `your {count} card{if count == 1 then "" else "s"} on show, for everyone to see`
 	panel.Edit.Visible = not viewing
 	panel.EditShadow.Visible = not viewing
 	self:_paintCommon()
 	local edit = panel.Edit
-	edit.Label.Text = "PINS"
+	edit.Label.Text = if editing then "DONE" else "EDIT"
 	edit.Icon.Visible = false
 	edit.Label.Position = UDim2.fromOffset(0, 0)
 	edit.Label.Size = UDim2.new(1, 0, 1, 0)
 	edit.Label.TextXAlignment = Enum.TextXAlignment.Center
-	edit.BackgroundColor3 = WHITE
+	edit.BackgroundColor3 = if editing then MINT else WHITE
 end
 
 -- someone else's profile: what you have in common (the same bias's group, else a group on both
@@ -1166,10 +1167,13 @@ function Profile:Initialize(interface)
 		end
 	end
 	-- Edit / Done
-	-- PINS: the showcase is your pins, so this opens the Binder to change them
 	j:Add(panel.Edit.Activated:Connect(function()
 		Sounds.Play("Click")
-		self._interface:Open("Binder")
+		self._editing = not self._editing
+		if not self._editing then
+			self:_closePicker()
+		end
+		self:_paintShowcase()
 	end))
 	for i = 1, SLOTS do
 		local holder = panel.Showcase["Card" .. i]
@@ -1227,6 +1231,15 @@ function Profile:Initialize(interface)
 		self._interface:Close(self.Name)
 		self._interface:Open("Shop")
 		shop:StartGift(p.UserId)
+	end))
+	-- their fan room (Engine/RoomService: they're in this server, so it's here)
+	j:Add(actions.Visit.Activated:Connect(function()
+		local p = self._viewing
+		if not p or not p.Parent then
+			return
+		end
+		self._interface:Close(self.Name)
+		RoomRemote:Fire({ Action = "Enter", Owner = p.UserId })
 	end))
 	j:Add(Players.PlayerRemoving:Connect(function(player: Player)
 		if player == self._viewing and self.State ~= "Inactive" then

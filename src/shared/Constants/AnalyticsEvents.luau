@@ -24,6 +24,8 @@ AnalyticsEvents.Custom = {
 	CardUpgraded = { Fields = { "Kind", "Rarity" } }, -- value: the level it reached (Engine/CardUpService)
 	CardUpRolled = { Fields = { "Kind1", "Kind2", "How" } }, -- value: card points spent (How = First | Reroll)
 	CardsMelted = { Fields = { "Points" } }, -- value: copies melted into card points
+	ScheduleSent = { Fields = { "Job", "Coins" } }, -- value: the job's minutes (Engine/ScheduleService)
+	Wishlisted = { Fields = { "Card" } }, -- value: 1 (Engine/WishlistService, a card added to the wishlist)
 	BadgeRung = { Fields = { "Ladder", "Group" } }, -- value: the rung reached (1 Bronze … 5 Diamond, 6 Legend; Engine/LadderService)
 	GameFinished = { Fields = { "Outcome", "Mode", "Packs" } }, -- value: correct answers (0-7)
 	PerfectGame = { Fields = { "Mode" } },
@@ -32,6 +34,9 @@ AnalyticsEvents.Custom = {
 	-- daily cap cut its coins)
 	RapidStarted = { Fields = {} },
 	RapidFinished = { Fields = { "Capped" } },
+	-- Encore Run (RapidService "Encore" mode): a run started; a run ended (value: gates cleared)
+	EncoreStarted = { Fields = {} },
+	EncoreFinished = { Fields = { "Capped" } },
 	StreakReached = { Fields = { "Streak" } }, -- value: new win streak
 	StreakLost = { Fields = { "Streak" } }, -- value: the streak that was lost
 	LevelUp = { Fields = { "Title" } }, -- value: new level
@@ -53,6 +58,18 @@ AnalyticsEvents.Custom = {
 	-- (DuelService.scheduleGhost). value: seconds waited; To Waiting (someone alone) / Practice (open practice or a ghost game's results)
 	RivalMoved = { Fields = { "To" } },
 	SearchStarted = { Fields = {} }, -- PLAY › FIND A RIVAL: a background search began (Engine/DuelService)
+	GlobalSearch = { Fields = { "Kind" } }, -- a search went global (Engine/GlobalQueue; Kind = Duel | RankedDuel | Race | RankedRace)
+	GlobalMoved = { Fields = { "Kind" } }, -- matched across servers: teleported to the private match server
+	SearchStagesBusy = { Fields = {} }, -- a search's ghost was due but every duel stage was taken (Engine/DuelService)
+	RankedSearchStarted = { Fields = {} }, -- PLAY › Ranked › Ranked Duel: a ranked background search began
+	-- Encore races (Engine/RaceService), casual and Ranked Encore. Found: value = runners;
+	-- Finished: value = place, Runners = how many raced
+	RaceSearch = { Fields = {} },
+	RankedRaceSearch = { Fields = {} },
+	RaceFound = { Fields = {} },
+	RankedRaceFound = { Fields = {} },
+	RaceFinished = { Fields = { "Runners" } },
+	RankedRaceFinished = { Fields = { "Runners" } },
 	-- the onboarding in detail (Analytics.OnboardStep / OnboardSkipped). value: seconds
 	OnboardStepTime = { Fields = { "Step" } }, -- seconds from the step before to this one
 	OnboardSkipped = { Fields = { "Step" } }, -- Skip pressed: the screen they were on, seconds into the onboarding
@@ -77,6 +94,7 @@ AnalyticsEvents.Custom = {
 	DailyPremium = { Fields = { "Pack" } }, -- a premium pack from the daily login (Day 7 / 14; RewardsCatalog.DAILY)
 	QuestClaimed = { Fields = { "Quest" } }, -- value: coins
 	SeasonClaim = { Fields = { "Kind" } }, -- value: milestone number
+	SeasonMission = { Fields = { "Mission" } }, -- value: Stars paid
 	CardUpgrade = { Fields = { "Song" } }, -- value: copies after
 	TicketRoll = { Fields = { "Group", "Result" } }, -- Result New / Duplicate
 	FirstRoll = {}, -- the tutorial's free first card was rolled (Engine/RollService)
@@ -117,7 +135,7 @@ AnalyticsEvents.Custom = {
 	ScreenOpened = { Fields = { "Screen" }, Client = true, Allowed = {
 		Screen = { "Shop", "Roll", "Inventory", "Index", "Rewards", "News", "Settings", "Queue", "Results", "SaveStreak", "Tutorial", "Party", "Profile", "PlayerCard", "Invite", "Market",
 			-- K-POPPED! screens (controller names: Albums is the Packs screen)
-			"Albums", "Binder", "Events", "Gifts", "DailyLogin", "DailySong", "Season", "Discord", "Play", "Rapid" },
+			"Albums", "Binder", "Events", "Gifts", "DailyLogin", "DailySong", "Season", "Discord", "Play", "Rapid", "Encore" },
 	} },
 	ShopTabOpened = { Fields = { "Tab" }, Client = true, Allowed = {
 		-- the sidebar's tabs (ShopController TABS); the old ones stay so past data still reads
@@ -187,10 +205,15 @@ AnalyticsEvents.Transactions = {
 	Onboard = "Onboarding", -- the onboarding's gifts: 500 for the first upgrade, the All set rewards
 	MarketSale = "MarketSale", -- a card sold on the Market, collected (sku: its rarity)
 	MarketBuy = "MarketBuy", -- (a sink) a card bought on the Market (sku: its rarity)
+	Agency = "Agency", -- an Agency event's coins (sku: the event key)
 	-- sinks
 	ShopSet = "ShopSet",
 	Gift = "Gift", -- a coin item gifted to someone (sku: Set / Stage / Mic / StyleSet / Banner / Photocard)
 	ShopStage = "ShopStage",
+	RoomFurniture = "RoomFurniture", -- furniture bought for a fan room, paid on SAVE (sku: the piece's id, or "mixed")
+	RoomSize = "RoomSize", -- a bigger fan room (sku: the size)
+	AgencyRoom = "AgencyRoom", -- an agency room bought or made bigger (sku: "<room>:<size>")
+	AgencyFurniture = "AgencyFurniture", -- furniture + Build options for an agency room, paid on SAVE
 	ShopMic = "ShopMic",
 	SeasonTrack = "SeasonTrack", -- (a source: milestone coins)
 	Achievement = "Achievement", -- source: an achievement claimed (sku: its id, "T:PackOpener:3" for a track tier)
@@ -211,6 +234,7 @@ AnalyticsEvents.Transactions = {
 	EventShop = "EventShop", -- sink: Snowflakes spent in the event's shop (sku: the item's Kind)
 	EventPack = "EventPack", -- sink: an event pack opened (EventPacks)
 	Upgrade = "Upgrade", -- sink: a coin upgrade level (sku Upgrade<Key>)
+	GuessDrop = "GuessDrop", -- source: a pack ticket for every DuelConstants.GUESS_DROP.EVERY right answers (sku: the mode)
 }
 
 -- What Roblox is actually sent. It keeps only 20 transaction types, and the names above (plus
@@ -220,7 +244,7 @@ AnalyticsEvents.Transactions = {
 -- is sent as it is (Engine/Analytics warns in Studio, so add it).
 AnalyticsEvents.TransactionTypes = {
 	-- playing: every game's coins + XP (sku: the outcome, PerfectBonus, or the mode for XP)
-	DuelWin = "Game", DuelLoss = "Game", DuelDraw = "Game", PerfectBonus = "Game", Solo = "Game", PartyMatch = "Game",
+	DuelWin = "Game", DuelLoss = "Game", DuelDraw = "Game", PerfectBonus = "Game", Solo = "Game", PartyMatch = "Game", GuessDrop = "Game",
 	-- daily things
 	DailyReward = "DailyReward", VIPDaily = "DailyReward",
 	-- quests + progression
@@ -243,6 +267,9 @@ AnalyticsEvents.TransactionTypes = {
 	CardSell = "CardSell", RollRefund = "CardSell",
 	ShopSong = { Type = "ShopCosmetic", Shop = true },
 	Binder = "Binder",
+	-- fan rooms: furniture + Build-mode options (paid on SAVE), bigger rooms
+	RoomFurniture = "FanRoom", RoomSize = "FanRoom",
+	AgencyRoom = "Agency", AgencyFurniture = "Agency",
 	-- the live event
 	EventMission = "Event", EventShop = "Event", EventPack = "Event", Advent = "Event", WinterRound = "Event",
 }
@@ -276,9 +303,11 @@ AnalyticsEvents.Funnels = {
 	-- the first-join tutorial, one session per player (their UserId). Skipping it is the
 	-- "Tutorial" "Skipped" setting event (SettingsService).
 	Tutorial = { "Started", "Finished" },
-	-- the K-POPPED! onboarding (TutorialController/Flow), one session per player (their UserId).
-	-- Returning players skip Practice and Collect. Skipping it is the "Onboard" "Skipped" setting event.
-	Onboard = { "Welcome", "Bias", "FirstPack", "Pin", "Upgrade", "Practice", "FreePacks", "Collect", "Done" },
+	-- the onboarding (TutorialController/Flow), one session per player (their UserId). Since 11 Dec
+	-- 2026 the Seoul Passport (boards 141a–i): the cold-open guess, then a step per stamp. Stops a
+	-- player already has (a resumed run) are missing. Skipping it is the "Onboard" "Skipped" setting
+	-- event. (Was Welcome, Bias, FirstPack, Pin, Upgrade, Practice, FreePacks, Collect, Done.)
+	Onboard = { "Guess", "Packs", "FirstPack", "Binder", "Stages", "Play", "Encore", "Events", "Done" },
 	-- the same onboarding in detail (Analytics.OnboardStep, one session per player): each screen
 	-- shown, then the thing it asks for done, so the gap shows which instruction loses people.
 	-- Logged only while the onboarding runs; steps a player skips past (a bias already picked,
@@ -286,9 +315,10 @@ AnalyticsEvents.Funnels = {
 	-- Each step also sends OnboardStepTime (seconds since the step before); Skip sends
 	-- OnboardSkipped (the screen they were on, seconds into the onboarding). Added 2 Dec 2026.
 	OnboardSteps = {
-		"Welcome", "Started", "BiasShown", "GroupPicked", "FirstPackOpened", "PinShown", "Pinned",
-		"UpgradeShown", "UpgradeBought", "FreePacksShown", "FreePackOpened", "CollectShown",
-		"Collected", "Done",
+		"GuessShown", "Started", "PacksShown", "GroupPicked", "FirstPackOpened", "BinderShown", "Pinned",
+		"StagesShown", "PlayShown", "EncoreShown", "EventsShown", "Done",
+		-- (Seoul Passport, 11 Dec 2026; was Welcome … UpgradeShown, UpgradeBought, FreePacksShown,
+		-- FreePackOpened, CollectShown, Collected, Done)
 		-- (no Practice steps: the practice game left the onboarding the day this was added; since
 		-- board 98b the player picks a group for the free pack, then maybe their bias, which the
 		-- BiasPicked event counts with "First")

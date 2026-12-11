@@ -50,9 +50,9 @@ return {
 		{
 			Name = "Oh my god",
 			Year = 2020,
-			MusicId = "rbxassetid://134738288629239",
+			MusicId = "rbxassetid://103190768759028",
 			Volume = 1.1,
-			PlaybackSpeed = 0.56,
+			PlaybackSpeed = 0.57,
 			TimePosition = 1,
 			ChorusPosition = 58.8,
 		},

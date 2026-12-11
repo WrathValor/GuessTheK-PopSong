@@ -4,7 +4,9 @@
 --   • Jumbotron (Map.Landmarks.BigScreen.SurfaceGui.Jumbotron): one white panel in the frames'
 --     style (ink title tag, heading, subtitle) on a neon gradient that changes with the slide
 --     (design board "102b"), a ticker of highlights along its foot; its content takes turns every
---     SLIDE_SECONDS: LIVE NOW · IN THE SHOP NOW · SERVER HIGHLIGHTS · TOP ON THIS SERVER.
+--     SLIDE_SECONDS: LIVE NOW · IN THE SHOP NOW · SERVER HIGHLIGHTS · TOP ON THIS SERVER ·
+--     DAILY SONG · SHOWCASE · TOP PULLS THIS HOUR (design board "112": the hour's best Fansigns
+--     and up from every server, ReplicatedStorage "TopPulls" from Engine/TopPulls).
 --     IN THE SHOP NOW flips through the shop's 6-hour rotation a page at a time
 --     (SHOP_PAGE_SECONDS each): stage sets → photocards → mics → stages, each card showing the
 --     real thing (CosmeticView 3D models, the photocard skin with your avatar). DAILY SONG
@@ -30,6 +32,9 @@
 --       Daily Song (Map.DailySongBooth, the listening booth on the south paving by the spawn)
 --                  the jukebox Screen: today's number, % solved and YOUR squares
 --                  (from DailySongRemote's State)                              → DailySong
+-- The NPCs' name signs (their "Tag" BillboardGui, DialogueController/Build.NpcTag) are drawn in
+-- screen pixels, so a short screen (a phone) shrinks them with the screen height like the
+-- player name tags (Client/NameTags: SIZE_BASE, never under SIZE_MIN; TOUCH_SCALE at most).
 -- All the UI is built in Studio; this only fills it in, switches slides and adds the prompts.
 
 local Players = game:GetService("Players")
@@ -72,7 +77,10 @@ local SLIDES = {
 	{ Frame = "SlideTop", Tag = "TOP ON THIS SERVER", Heading = "Most wins on this server", Sub = "Win duels to get your card up here", Sheen = sheen("8B6CFF", "5B3CE0", "2F7DFF") },
 	{ Frame = "SlideDaily", Tag = "DAILY SONG", Sheen = sheen("C24BFF", "E04BC8", "FF6FB5") }, -- heading + subtitle from the feed (_titles)
 	{ Frame = "SlideShowcase", Tag = "SHOWCASE", Heading = "Rarest cards on this server", Sub = "Everyone here's best photocard · pin your best card to show it here", Sheen = sheen("5B3CE0", "C24BFF", "FF3D9A") },
+	{ Frame = "SlideTopPulls", Tag = "EVERY SERVER", Heading = "Top pulls this hour", Sheen = sheen("FFC400", "FF8A3D", "FF4FA3") }, -- (design board "112": Engine/TopPulls)
 }
+local TOP_PULLS = 7 -- (its place in SLIDES)
+local NO_TICKER = { [4] = true, [TOP_PULLS] = true } -- (slides whose cards run to the panel's foot)
 local TICKER_SPEED = 46 -- the ticker's scroll, in panel pixels a second
 local TAKEOVER_SECONDS = 12 -- a big pull holds the screen this long
 local TAKEOVER_FRESH = 20 -- a big pull older than this (you joined after it) never plays
@@ -152,6 +160,8 @@ function Jumbo:_has(i: number): boolean
 		return f.Daily ~= nil
 	elseif i == 6 then
 		return f.Showcase ~= nil and #f.Showcase > 0
+	elseif i == TOP_PULLS then
+		return self.Pulls ~= nil and #(self.Pulls.Hour or {}) > 0 and self.Content:FindFirstChild("SlideTopPulls") ~= nil
 	end
 	return f.Top ~= nil and #f.Top > 0
 end
@@ -196,6 +206,10 @@ function Jumbo:_titles(i: number): (string, string)
 			sub ..= ` · yesterday's was {d.Yesterday}`
 		end
 		return heading, sub
+	elseif i == TOP_PULLS then
+		local ends = self.Pulls and self.Pulls.HourEnds or 0
+		local mins = math.max(1, math.ceil((ends - os.time()) / 60))
+		return SLIDES[i].Heading, `Fansigns and up, from every server · a new hour in {mins} min`
 	end
 	return SLIDES[i].Heading, SLIDES[i].Sub
 end
@@ -315,7 +329,7 @@ function Jumbo:_fillTicker(list)
 	end
 	local line = table.concat(parts, "      ")
 	self.TickerOn = #parts > 0
-	ticker.Visible = self.TickerOn and self.Index ~= 4 -- (the podium runs to the panel's foot)
+	ticker.Visible = self.TickerOn and not NO_TICKER[self.Index] -- (the cards run to the panel's foot)
 	if line == self.TickerLine then
 		return
 	end
@@ -470,7 +484,56 @@ function Jumbo:_takeover()
 	end)
 end
 
+-- TOP PULLS THIS HOUR (design board "112"): the hour's best pulls from every server
+-- (ReplicatedStorage "TopPulls", Engine/TopPulls), then a dare on the first empty place
+local PULL_CHIP = {
+	oneofone = { "1 OF 1", C("B9A6FF") },
+	polaroid = { "POLAROID", C("FFE07A") },
+	fansign = { "FANSIGN", C("FF9EC4") },
+}
+function Jumbo:_fillTopPulls()
+	local slide = self.Content:FindFirstChild("SlideTopPulls")
+	if not slide then
+		return
+	end
+	local list = self.Pulls and self.Pulls.Hour or {}
+	for i = 1, 5 do
+		local slot = slide:FindFirstChild("Slot" .. i)
+		if not slot then
+			continue
+		end
+		local e = list[i]
+		local card = e and Albums.Card(e.Card)
+		for _, n in { "Card", "Rank", "PlayerName", "Line", "Chip", "Where" } do
+			slot[n].Visible = card ~= nil
+		end
+		slot.Open.Visible = card == nil and i == #list + 1
+		if card then
+			Photocard.Paint(slot.Card, e.Card, 1, e.Serial)
+			slot.PlayerName.Text = e.Name
+			slot.Line.Text = `{card.Member.Name} · {card.Album.Artist}`
+			local look = PULL_CHIP[card.Rarity.Key] or { string.upper(card.Rarity.Name), C("FFFFFF") }
+			slot.Chip.Text = if e.Serial and card.Rarity.Key ~= "oneofone" then `{look[1]} #{e.Serial}` else look[1]
+			slot.Chip.BackgroundColor3 = look[2]
+			slot.Where.Text = if e.Job == game.JobId then "on this server" else "another server"
+		end
+	end
+end
+
+function Jumbo:SetPulls(pulls)
+	self.Pulls = pulls
+	self:_fillTopPulls()
+	if self.Index == TOP_PULLS then
+		if self:_has(TOP_PULLS) then
+			self.Heading.Text, self.Subtitle.Text = self:_titles(TOP_PULLS)
+		else
+			self:Next()
+		end
+	end
+end
+
 function Jumbo:Refresh()
+	self:_fillTopPulls()
 	self:_fillShowcase()
 	self:_fillDaily()
 	self:_fillLive()
@@ -503,7 +566,7 @@ function Jumbo:Show(i: number)
 	end
 	local ticker = self.Content:FindFirstChild("Ticker")
 	if ticker then
-		ticker.Visible = self.TickerOn == true and i ~= 4
+		ticker.Visible = self.TickerOn == true and not NO_TICKER[i]
 	end
 end
 
@@ -553,6 +616,37 @@ local function commas(n: number): string
 end
 
 -- a "press E" prompt on `part` that runs `onTrigger`
+-- an NPC's name sign at this screen's size (see the header); UIScale doesn't thin outlines, so
+-- its UIStrokes are scaled too
+local SIZE_BASE, SIZE_MIN, TOUCH_SCALE = 720, 0.45, 0.7
+local function fitNpcTag(npc: Model)
+	local bb = npc:WaitForChild("Tag", 10)
+	local tag = bb and bb:IsA("BillboardGui") and bb:FindFirstChild("Tag")
+	if not tag or tag:FindFirstChild("Fit") then
+		return
+	end
+	local camera = workspace.CurrentCamera
+	local screen = math.clamp((if camera then camera.ViewportSize.Y else SIZE_BASE) / SIZE_BASE, SIZE_MIN, 1)
+	local UserInputService = game:GetService("UserInputService")
+	local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+	local scale = math.min(screen, if touch then TOUCH_SCALE else 1)
+	if scale >= 1 then
+		return
+	end
+	-- smaller around the middle of the sign, so it stays where the full-size one was
+	tag.AnchorPoint = Vector2.new(0.5, 0.5)
+	tag.Position = UDim2.fromScale(0.5, 0.5)
+	local fit = Instance.new("UIScale")
+	fit.Name = "Fit"
+	fit.Scale = scale
+	fit.Parent = tag
+	for _, stroke in tag:GetDescendants() do
+		if stroke:IsA("UIStroke") then
+			stroke.Thickness *= scale
+		end
+	end
+end
+
 local function promptDo(part: BasePart, action: string, object: string, onTrigger: () -> ()): ProximityPrompt
 	local p = part:FindFirstChild("StreetPrompt") or Instance.new("ProximityPrompt")
 	p.Name = "StreetPrompt"
@@ -816,6 +910,16 @@ function StreetScreens.Start()
 		end
 		screen:GetAttributeChangedSignal("Feed"):Connect(read)
 		read()
+		-- the best pulls across every server (Engine/TopPulls)
+		local function readPulls()
+			local raw = ReplicatedStorage:GetAttribute("TopPulls")
+			local ok, pulls = pcall(HttpService.JSONDecode, HttpService, if type(raw) == "string" then raw else "{}")
+			if ok and type(pulls) == "table" then
+				jumbo:SetPulls(pulls)
+			end
+		end
+		ReplicatedStorage:GetAttributeChangedSignal("TopPulls"):Connect(readPulls)
+		readPulls()
 
 		task.spawn(dailyBooth, map, jumbo)
 
@@ -847,6 +951,7 @@ function StreetScreens.Start()
 				if root then
 					local n = NpcConstants[key]
 					prompt(root, "Talk", `{n.Name} · {n.Job}`, "Dialogue", { Npc = key, Model = npc })
+					task.spawn(fitNpcTag, npc)
 					-- their idle, looped here on each client (the root stays anchored; the
 					-- limbs move on their Motor6Ds)
 					local humanoid = npc:FindFirstChildOfClass("Humanoid")
@@ -858,7 +963,7 @@ function StreetScreens.Start()
 						if ok and track then
 							track.Looped = true
 							track.Priority = Enum.AnimationPriority.Idle
-							track:Play()
+							track:Play(0.4) -- (eases in; the idles loop seamlessly)
 						end
 					end
 				end

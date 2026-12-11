@@ -37,6 +37,7 @@ local CardDecor = require(game:GetService("ReplicatedStorage").Modules.UI.CardDe
 local Photocard = require(game:GetService("ReplicatedStorage").Modules.UI.Photocard)
 local COIN = Currencies.Coins.Icon
 local TICKET = Currencies.Tickets.Icon
+local POINTS = require(game:GetService("ReplicatedStorage").Constants.CardUpConstants).POINTS_ICON
 
 -- text on the dark backdrop
 local DIM = 0.35 -- TextTransparency for quiet cream text
@@ -181,7 +182,7 @@ end
 -- coins (and tickets) at the top right
 local function balance(parent: Instance, rightX: number, y: number, withTickets: boolean)
 	local row = new("Frame", { Name = "Balance", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(rightX, y), Size = UDim2.fromOffset(320, 38), BackgroundTransparency = 1 }, parent)
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, row)
 	for i, spec in { { "Tickets", TICKET }, { "Coins", COIN } } do
 		if spec[1] == "Tickets" and not withTickets then
 			continue
@@ -2069,11 +2070,11 @@ function Build.TradeIn(frames: Instance): Frame
 	corner(ring, 15)
 	stroke(ring, 4, RED)
 	Photocard.Build(cell, "Card", TRADE_CARD.X, TRADE_CARD.Y).Position = UDim2.fromOffset(6, 6)
-	local tick = new("TextLabel", { Name = "Picked", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(TRADE_CARD.X + 6, 6), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = RED, FontFace = HEAD, TextSize = 12, TextColor3 = WHITE, Text = "×1", Visible = false, ZIndex = 6 }, cell)
+	local tick = new("TextLabel", { Name = "Picked", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(TRADE_CARD.X, 8), Size = UDim2.fromOffset(46, 26), BackgroundColor3 = RED, FontFace = HEAD, TextSize = 14, TextColor3 = WHITE, Text = "1/2", Visible = false, ZIndex = 6 }, cell)
 	corner(tick, 15)
 	stroke(tick, 3)
-	soft(cell, "Info", { Position = UDim2.fromOffset(6, TRADE_CARD.Y + 16), Size = UDim2.fromOffset(TRADE_CARD.X - 54, 16), TextSize = 12, TextTransparency = 0.4, Text = "Butter · ×4", TextTruncate = Enum.TextTruncate.AtEnd })
-	text(cell, "Spare", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(TRADE_CARD.X + 6, TRADE_CARD.Y + 16), Size = UDim2.fromOffset(60, 16), TextSize = 12, TextColor3 = MINT, Text = "1 spare", TextXAlignment = Enum.TextXAlignment.Right })
+	soft(cell, "Info", { Position = UDim2.fromOffset(6, TRADE_CARD.Y + 16), Size = UDim2.fromOffset(TRADE_CARD.X - 46, 16), TextSize = 13, TextTransparency = 0.2, Text = "Own 4", TextTruncate = Enum.TextTruncate.AtEnd })
+	text(cell, "Spare", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(TRADE_CARD.X + 6, TRADE_CARD.Y + 16), Size = UDim2.fromOffset(60, 16), TextSize = 13, TextColor3 = MINT, Text = "1 spare", TextXAlignment = Enum.TextXAlignment.Right })
 	chip(cell, "Warn", "Gold → Normal", RED, 10, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cellW / 2, TRADE_CARD.Y + 6), TextColor3 = WHITE, Visible = false, ZIndex = 6 })
 	soft(main, "Empty", { Position = UDim2.fromOffset(276, 260), Size = UDim2.fromOffset(560, 90), TextSize = 16, TextWrapped = true, Text = "", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
 
@@ -2141,17 +2142,16 @@ function Build.Upgrades(frames: Instance): Frame
 	text(page, "Title", { Position = UDim2.fromOffset(40, 60), Size = UDim2.fromOffset(200, 34), FontFace = HEAD, TextSize = 28, TextColor3 = CREAM, Text = "Upgrades" })
 	balance(page, 1176, 60, false)
 	-- card points, left of the coins, with + (melt spares)
-	local pts = new("Frame", { Name = "Points", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), BackgroundColor3 = CREAM, BackgroundTransparency = 0.9, LayoutOrder = 0 }, page.Balance)
-	corner(pts, 12)
+	-- (a size up from the coins beside it: it's what this page spends)
+	local pts = new("Frame", { Name = "Points", AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 48), BackgroundColor3 = CREAM, BackgroundTransparency = 0.9, LayoutOrder = 0 }, page.Balance)
+	corner(pts, 14)
 	stroke(pts, 2, CREAM, 0.75)
-	pad(pts, 10, 6)
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, pts)
-	local dot = new("Frame", { Name = "Icon", Size = UDim2.fromOffset(18, 18), BackgroundColor3 = PURPLE, LayoutOrder = 1 }, pts)
-	corner(dot, 5)
-	stroke(dot, 3)
-	text(pts, "Amount", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), TextSize = 16, TextColor3 = CREAM, Text = "0", LayoutOrder = 2 })
-	local add = new("TextButton", { Name = "Add", LayoutOrder = 3, Size = UDim2.fromOffset(26, 26), BackgroundColor3 = MINT, FontFace = HEAD, TextSize = 16, TextColor3 = INK, Text = "+", AutoButtonColor = false }, pts)
-	corner(add, 8)
+	pad(pts, 8, 7)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, pts)
+	new("ImageLabel", { Name = "Icon", Size = UDim2.fromOffset(34, 34), BackgroundTransparency = 1, Image = POINTS, ScaleType = Enum.ScaleType.Fit, LayoutOrder = 1 }, pts)
+	text(pts, "Amount", { AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 48), TextSize = 19, TextColor3 = CREAM, Text = "0", LayoutOrder = 2 })
+	local add = new("TextButton", { Name = "Add", LayoutOrder = 3, Size = UDim2.fromOffset(32, 32), BackgroundColor3 = MINT, FontFace = HEAD, TextSize = 18, TextColor3 = INK, Text = "+", AutoButtonColor = false }, pts)
+	corner(add, 9)
 	stroke(add, 2)
 	closeButton(page, 1214, 79)
 
@@ -2290,7 +2290,7 @@ function Build.Upgrades(frames: Instance): Frame
 
 	-- Roll: the reroll moment
 	local roll = new("Frame", { Name = "Roll", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 30 }, page)
-	new("TextButton", { Name = "Scrim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4000, 4000), BackgroundColor3 = C("14102A"), BackgroundTransparency = 0.2, Text = "", AutoButtonColor = false, ZIndex = 30 }, roll)
+	new("TextButton", { Name = "Scrim", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(4000, 4000), BackgroundColor3 = C("14102A"), BackgroundTransparency = 0.04, Text = "", AutoButtonColor = false, ZIndex = 30 }, roll) -- (near solid: the grid showed through)
 	text(roll, "Title", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 112), Size = UDim2.fromOffset(700, 22), FontFace = HEAD, TextSize = 15, TextColor3 = CREAM, TextTransparency = 0.25, Text = "REROLLING JIMIN'S UPGRADES", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 31 })
 	local rcard = new("Frame", { Name = "CardHolder", Position = UDim2.fromOffset(392, 170), Size = UDim2.fromOffset(150, 210), BackgroundTransparency = 1, ZIndex = 31 }, roll)
 	Photocard.Build(rcard, "Card", 150, 210)

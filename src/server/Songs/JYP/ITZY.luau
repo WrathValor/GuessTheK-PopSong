@@ -88,10 +88,10 @@ return {
         {
             Name = "Cheshire",
             Year = 2022,
-            MusicId = "rbxassetid://90028216753624",
+            MusicId = "rbxassetid://134505578897459",
             Volume = 1.3,
             AnimationId = "rbxassetid://11858304211",
-            PlaybackSpeed = 0.62,
+            PlaybackSpeed = 0.57,
             TimePosition = 1,
             ChorusPosition = 28.9,
         },
@@ -127,9 +127,9 @@ return {
         {
             Name = "CAKE",
             Year = 2023,
-            MusicId = "rbxassetid://140365374321543",
+            MusicId = "rbxassetid://105434937248016",
             AnimationId = "rbxassetid://14891128094",
-            PlaybackSpeed = 0.55,
+            PlaybackSpeed = 0.60,
             TimePosition = 2,
             ChorusPosition = 49.6,
         },
@@ -176,8 +176,8 @@ return {
 		{
 			Name = "GOLD",
 			Year = 2024,
-			MusicId = "rbxassetid://92106699544309",
-			PlaybackSpeed = 0.74,
+			MusicId = "rbxassetid://85263763128888",
+			PlaybackSpeed = 0.86,
 			TimePosition = 0.3,-- TODO: tune (Song Tuner)
 			ChorusPosition = 47.3,
 		},

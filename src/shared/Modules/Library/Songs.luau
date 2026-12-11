@@ -200,6 +200,15 @@ if #Winter == 0 and RunService:IsStudio() and RunService:IsRunning() then
 		table.insert(Winter, All[i])
 	end
 end
+-- the normal pool: every song but the seasonal ones. Winter songs only play in seasonal rounds
+-- (a duel's winter round, the Winter Songs theme, the advent song), never in a normal duel
+-- round, Encore Run or Rapid Fire, and never as a wrong option for a normal song
+local Regular = {}
+for _, song in All do
+	if not song.Winter then
+		table.insert(Regular, song)
+	end
+end
 
 --| Functions
 
@@ -241,9 +250,10 @@ function Songs.Pick(pool: { any }, weight: ((any) -> number)?)
 	return pool[#pool]
 end
 
+-- (never a seasonal song: see Regular above)
 function Songs.GetRandomSong(exclude: { [string]: boolean }?, weight: ((any) -> number)?)
 	local pool = {}
-	for _, song in All do
+	for _, song in Regular do
 		if not (exclude and exclude[song.Id]) then
 			table.insert(pool, song)
 		end
@@ -255,7 +265,7 @@ end
 function Songs.GetRandomSongOfGeneration(generation: string?, exclude: { [string]: boolean }?, weight: ((any) -> number)?)
 	if generation then
 		local pool = {}
-		for _, song in All do
+		for _, song in Regular do
 			if song.Generation == generation and not (exclude and exclude[song.Id]) then
 				table.insert(pool, song)
 			end
@@ -361,8 +371,10 @@ function Songs.GetWrongOptions(answer, count: number, within: { any }?)
 		fill(within, true)
 		fill(within, false)
 	end
-	fill(All, true)
-	fill(All, false)
+	-- a normal song's options never include a seasonal song
+	local rest = if answer.Winter then All else Regular
+	fill(rest, true)
+	fill(rest, false)
 	return picked
 end
 

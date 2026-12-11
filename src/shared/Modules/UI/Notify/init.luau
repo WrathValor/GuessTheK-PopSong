@@ -9,6 +9,11 @@
 --   Notify.OnGetCoins(fn)                   – what "Get coins" does (the HUD opens the Shop's
 --                                             coins); a "Not enough coins" toast then becomes a
 --                                             card with that button
+--   Notify.Push(px)                        – moves the stack down while a moment's banner is above it
+--   Notify.Dock(where)                     – "Below" while a screen whose tabs sit under the Roblox
+--                                             bar is open (Market, Albums: the stack covered the
+--                                             tabs): the stack drops under them. "Board" during a duel:
+--                                             it drops under the Game scoreboard. "Top" when it closes
 -- opts: Kind (Toast only), Duration (s), OnTap (tapping the face; Notify kind shows it can be
 -- tapped), Action + OnAction (one button on a card, e.g. "Get coins"), Silent (no cue).
 -- The same text already showing just restarts its timer instead of stacking twice. A mouse
@@ -78,6 +83,9 @@ local live: { Entry } = {} -- newest first
 local getCoins: (() -> ())? = nil
 local order = 0
 local beat: RBXScriptConnection? = nil
+local push = 0 -- px the stack moves down (an unseal moment's banner is above it: Notify.Push)
+local dock = "Top" -- or "Below" / "Board" (Notify.Dock)
+local DROPS = { Top = 0, Below = 92, Board = 92 } -- canvas px the stack drops: clear of a screen's tab bar (54 still sat on it) / the duel scoreboard
 
 -- [[ Placement ]]
 
@@ -100,7 +108,8 @@ local function place(notify: Frame)
 	-- 58px up some moments and 0 at others, which dropped the stack a whole bar too low)
 	local gui = notify:FindFirstAncestorOfClass("ScreenGui")
 	local top = notify.AbsolutePosition.Y - (if gui then gui.AbsolutePosition.Y else 0)
-	stack.Position = UDim2.new(0.5, 0, 0, bar + GAP - top)
+	local drop = DROPS[dock] or 0
+	stack.Position = UDim2.new(0.5, 0, 0, bar + GAP + (push + drop) * scale - top)
 	local uiScale = stack:FindFirstChild("Scale") :: UIScale
 	uiScale.Scale = scale
 end
@@ -315,6 +324,26 @@ function Notify.Toast(text: string?, opts: Opts?): ()
 		})
 	end
 	Notify.Show(kind, text, nil, opts)
+end
+
+-- moves the stack down by `px` (on the 1280×720 canvas) while something sits above it (an unseal
+-- moment's banner, MomentsController); 0 puts it back
+function Notify.Push(px: number)
+	push = px
+	local notify = root()
+	if notify then
+		place(notify)
+	end
+end
+
+-- "Below": the stack drops under a screen's tab bar (it sits under the Roblox bar); "Board":
+-- under the duel scoreboard (GameController); "Top" puts it back
+function Notify.Dock(where: "Top" | "Below" | "Board")
+	dock = where
+	local notify = root()
+	if notify then
+		place(notify)
+	end
 end
 
 function Notify.OnGetCoins(fn: () -> ())

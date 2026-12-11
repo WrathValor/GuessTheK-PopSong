@@ -14,8 +14,8 @@ return {
 		{
 			Name = "Shock",
 			Year = 2010,
-			MusicId = "rbxassetid://82871602462313",
-			PlaybackSpeed = 0.62,
+			MusicId = "rbxassetid://90821456090751",
+			PlaybackSpeed = 0.43,
 			TimePosition = 9,
 			ChorusPosition = 94.2,
 		},

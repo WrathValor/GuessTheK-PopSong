@@ -7,6 +7,8 @@
 --   MarketConstants.Payout(price) → number       (what the seller gets, after the fee)
 --   MarketConstants.Cap(cardId) → number         (the highest price a card can be listed for)
 --   MarketConstants.Decode(json) → listing?      (an Inventory.Listings entry)
+--   MarketConstants.TakesOffers(listing) / Buyable(listing) → boolean
+--   MarketConstants.Worth(cardId, sales?) → number (an offer's "Worth about")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
@@ -35,11 +37,52 @@ MarketConstants.MAX_PRICE = 10000000
 -- Guardrails (26 Nov 2026): so a junk card listed for millions can't move coins from one account
 -- to another (an alt), each rarity has a price cap, and selling needs SELL_LEVEL (buying doesn't).
 MarketConstants.CAPS = { standard = 1000, selca = 2500, store = 5000, luckydraw = 20000, fansign = 100000, polaroid = 500000, oneofone = 10000000 }
-MarketConstants.SELL_LEVEL = 10
+MarketConstants.SELL_LEVEL = 5
 MarketConstants.PER_PAGE = 8 -- Browse tiles a page
 MarketConstants.SALES_KEPT = 5
 MarketConstants.REFRESH = 20 -- seconds between each server's reads of the whole map
 MarketConstants.SORTS = { "Price", "Newest", "Rarest", "Serial" }
+-- the Wishlist (Engine/WishlistService; design board "113"): cards a player wants, told the
+-- moment one is listed in any server. Owners see how many players want a card (counts only).
+MarketConstants.WISH_MAX = 20
+MarketConstants.WISH_STORE = "WishCounts_v1" -- DataStore: album id → { [card id] = players wanting it }
+MarketConstants.WISH_TTL = 300 -- seconds a server keeps an album's counts before reading them again
+
+-- Offers (Market v2, design board "104b · Market v2 · offers"; Engine/OfferService): cards,
+-- coins or both offered on a listing, held until the seller answers. A listing is Buy now
+-- (K = nil; takes offers unless O = false) or Offers only (K = "Offers": P is an asking guide).
+MarketConstants.OFFER_MAP = "MarketOffers_v1" -- MemoryStore SortedMap: "<listing id>|<offer id>" → the offer
+MarketConstants.OFFER_CLAIMS = "MarketOfferClaims_v1" -- DataStore: each offer's fate, first write wins
+MarketConstants.OFFER_CARDS = 5 -- cards in one offer, at most
+MarketConstants.OFFER_LIVE = 3 -- offers one player can have waiting
+MarketConstants.OFFER_IN = 10 -- offers one listing can hold
+MarketConstants.OFFER_MAX_COINS = 10000000
+MarketConstants.OFFER_GRACE = 600 -- seconds after a listing ends before its offers give up on the seller
+MarketConstants.KINDS = { "Buy", "Offers" } -- the Sell form's "how to sell"
+
+-- whether a listing (map entry or Inventory.Listings entry) takes offers / can be bought
+function MarketConstants.TakesOffers(l: { [string]: any }): boolean
+	return l.K == "Offers" or l.O ~= false
+end
+function MarketConstants.Buyable(l: { [string]: any }): boolean
+	return l.K ~= "Offers"
+end
+
+-- what a card's worth for an offer's "Worth about": the middle of its last sales, else its floor
+function MarketConstants.Worth(cardId: string, sales: { any }?): number
+	local prices = {}
+	for _, s in sales or {} do
+		if type(s) == "table" and type(s.P) == "number" then
+			table.insert(prices, s.P)
+		end
+	end
+	if #prices == 0 then
+		local floor = MarketConstants.Floor(cardId)
+		return if floor >= MarketConstants.MAX_PRICE then 0 else floor
+	end
+	table.sort(prices)
+	return prices[math.ceil(#prices / 2)]
+end
 
 local tradeable = {}
 for _, key in MarketConstants.RARITIES do

@@ -8,6 +8,11 @@
 --   • Market: listings that sold before you joined (Inventory.Listings, W) and aren't collected
 --     yet, or ran out unsold since you last looked (Inventory.MarketLog "Ended" after
 --     MarketSeen): up to 3 cards (+N more)
+--   • Wishlist: cards you want that were listed since you last looked at the Market
+--     (Engine/WishlistService puts the count on the player as "AwayWish"): VIEW opens the
+--     Market's Wishlist tab
+--   • Next: the top thing to do now (Modules/UI/WaitList, design board "123 · While you wait"),
+--     e.g. "NEXT · J-HOPE IS BACK" with COLLECT, so coming back starts with an action
 -- The sections there's news for stack up and the panel's height follows. Then the coins
 -- waiting (the binder's whole bank + the Market's), SEE MY LISTINGS (OPEN BINDER with no
 -- listings), and COLLECT ALL (BinderRemote "Collect" + MarketRemote "CollectAll";
@@ -26,6 +31,7 @@ local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)
 local MarketConstants = require(ReplicatedStorage.Constants.MarketConstants)
+local WaitList = require(ReplicatedStorage.Modules.UI.WaitList)
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local FrameTransition = require(ReplicatedStorage.Modules.UI.Animations.FrameTransition)
 local ButtonScale = require(ReplicatedStorage.Modules.UI.Animations.ButtonScale)
@@ -38,6 +44,7 @@ local Build = require(script.Build)
 -- -------------------------------- Variables ------------------------------- --
 local MarketRemote = Bridgenet.ReferenceBridge("MarketRemote")
 local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
+local ScheduleRemote = Bridgenet.ReferenceBridge("ScheduleRemote")
 local LOCAL_PLAYER = Players.LocalPlayer
 
 local C = Color3.fromHex
@@ -52,6 +59,8 @@ local GIVE_UP = 600 -- stop waiting for the lobby after this long
 local MIN_AWAY_SECONDS = 300 -- the binder line needs at least this long away
 local MIN_AWAY_COINS = 1
 local PAD, GAP = 28, 16
+local ROW_GAP = 10 -- between the pins / wishlist / next rows (was GAP + 4: too airy, and with every
+-- section showing the panel ran past the screen)
 
 -- --------------------------------- Helpers -------------------------------- --
 local function get(path, fallback)
@@ -87,6 +96,12 @@ local function binder(): (number, number, number)
 	local seconds = LOCAL_PLAYER:GetAttribute("AwaySeconds")
 	local earned = if type(away) == "number" and type(seconds) == "number" and seconds >= MIN_AWAY_SECONDS and away >= MIN_AWAY_COINS then away else 0
 	return earned, waiting, rate
+end
+
+-- wishlisted cards listed while you were away (0 when none)
+local function wished(): number
+	local n = LOCAL_PLAYER:GetAttribute("AwayWish")
+	return if type(n) == "number" then n else 0
 end
 
 -- what to show: { { C, R?, Sold, Coins? } } (sold first), and the coins waiting
@@ -156,6 +171,40 @@ function MarketAway:Initialize(interface)
 			end
 		end)
 	end))
+	local wishRow = panel:FindFirstChild("Wish")
+	if wishRow then
+		j:Add(wishRow.View.Activated:Connect(function()
+			Sounds.Play("Click")
+			LOCAL_PLAYER:SetAttribute("AwayWish", nil)
+			self._interface:Close(self.Name)
+			task.delay(0.25, function()
+				if self._interface.Mode == "Gameplay" then
+					self._interface:Open("Market", "Wishlist")
+				end
+			end)
+		end))
+	end
+	local nextRow = panel:FindFirstChild("Next")
+	if nextRow then
+		j:Add(nextRow.Go.Activated:Connect(function()
+			local it = self._next
+			if not it then
+				return
+			end
+			if it.Collect == "Schedules" then
+				ScheduleRemote:Fire({ Action = "CollectAll" })
+				nextRow.Visible = false
+				return
+			end
+			Sounds.Play("Click")
+			self._interface:Close(self.Name)
+			task.delay(0.25, function()
+				if self._interface.Mode == "Gameplay" and it.Open then
+					self._interface:Open(table.unpack(it.Open))
+				end
+			end)
+		end))
+	end
 	j:Add(panel.CollectAll.Activated:Connect(function()
 		if self._coins > 0 then
 			MarketRemote:Fire({ Action = "CollectAll" })
@@ -180,10 +229,16 @@ function MarketAway:Initialize(interface)
 				and not LOCAL_PLAYER:GetAttribute("Stage")
 			if ready then
 				local items = gather()
-				if #items > 0 or binder() > 0 then
-					self._interface:Open(self.Name)
+				local back = false
+				for _, it in WaitList.Items() do
+					back = back or it.Key == "ScheduleBack"
 				end
-				return
+				if #items > 0 or binder() > 0 or wished() > 0 or back then
+					self._interface:Open(self.Name)
+					return
+				elseif os.clock() - started > DELAY + 20 then
+					return -- (nothing: the wishlist's count can take a moment to arrive, so it waits that long)
+				end
 			end
 			task.wait(POLL)
 		end
@@ -215,7 +270,43 @@ function MarketAway:_paint()
 		panel.Binder.Detail.Text = if LOCAL_PLAYER:GetAttribute("AwayCapped") == true
 			then "Your binder filled up. Upgrade Storage to hold more"
 			else `{pinned} pinned · {rateText} an hour · half rate while away`
-		y += panel.Binder.Size.Y.Offset + GAP + 4
+		y += panel.Binder.Size.Y.Offset + ROW_GAP
+	end
+
+	-- the wishlist
+	local wish = wished()
+	local wishRow = panel:FindFirstChild("Wish")
+	if wishRow then
+		local show = wish > 0
+		wishRow.Visible, panel.WishShadow.Visible = show, show
+		if show then
+			wishRow.Position = UDim2.fromOffset(PAD, y)
+			panel.WishShadow.Position = UDim2.fromOffset(PAD + 4, y + 4)
+			wishRow.Detail.Text = if wish == 1 then "A card you want was listed" else `{wish} cards you want were listed`
+			y += wishRow.Size.Y.Offset + ROW_GAP
+		end
+	end
+
+	-- the top thing to do next (never the fallback: there's always something better to say), in
+	-- the stack with the pins and wishlist rows, above the Market
+	local nextRow = panel:FindFirstChild("Next")
+	if nextRow then
+		local top = WaitList.Items()[1]
+		if top and top.Key == "Room" then
+			top = nil
+		end
+		self._next = top
+		nextRow.Visible, panel.NextShadow.Visible = top ~= nil, top ~= nil
+		if top then
+			nextRow.Position = UDim2.fromOffset(PAD, y)
+			panel.NextShadow.Position = UDim2.fromOffset(PAD + 4, y + 4)
+			nextRow.IconBox.BackgroundColor3 = C(top.Colour)
+			nextRow.IconBox.Icon.Image = top.Icon or ""
+			nextRow.Label.Text = string.upper(`Next · {top.Title}`)
+			nextRow.Detail.Text = if top.Chip then `{top.Sub} · {string.lower(top.Chip)}` else top.Sub
+			nextRow.Go.Text = top.Button
+			y += nextRow.Size.Y.Offset + ROW_GAP
+		end
 	end
 
 	-- the Market
@@ -247,7 +338,9 @@ function MarketAway:_paint()
 	panel.More.Visible = showMarket and more > 0
 	panel.More.Text = `+{more} more in My listings`
 	panel.More.Position = UDim2.fromOffset(0, y + 2)
-	y += if panel.More.Visible then 22 + GAP else GAP
+	if showMarket then -- (only under the cards: with no Market section it left an empty gap)
+		y += if panel.More.Visible then 22 + GAP else GAP
+	end
 
 	-- the coins waiting, then the buttons; the panel's height follows
 	local total = coins + waiting

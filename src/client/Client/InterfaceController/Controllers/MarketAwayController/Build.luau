@@ -14,6 +14,7 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local PIN_ICON = "rbxassetid://103300285748511" -- a red pushpin (assets/UI/HUD/Pin.png)
+local WISH_ICON = "rbxassetid://128561196101904" -- a pink heart (assets/UI/HUD/Wishlist.png)
 local Photocard = require(ReplicatedStorage.Modules.UI.Photocard)
 local CardDecor = require(ReplicatedStorage.Modules.UI.CardDecor)
 
@@ -139,7 +140,68 @@ function Build.Build(frames: Instance)
 	button(panel, "CollectAll", 28 + bw + 14, H - 28 - 52, bw, 52, MINT, "COLLECT ALL")
 
 	root.Parent = frames
+	Build.Wish(frames)
 	return root
+end
+
+-- The Wishlist row (design board "113 · Wishlist", C): "YOUR WISHLIST · 3 cards you want were
+-- listed" with VIEW (the Market's Wishlist tab), a copy of the Binder row with the heart icon.
+-- Added to a built pop-up (safe to run again):
+--   require(c).Wish(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
+function Build.Wish(frames: Instance)
+	local panel = frames.MarketAway.Panel
+	for _, n in { "Wish", "WishShadow" } do
+		local o = panel:FindFirstChild(n)
+		if o then
+			o:Destroy()
+		end
+	end
+	local shadow = panel.BinderShadow:Clone()
+	shadow.Name = "WishShadow"
+	shadow.Visible = false
+	shadow.Parent = panel
+	local row = panel.Binder:Clone()
+	row.Name = "Wish"
+	row.Visible = false
+	row.IconBox.BackgroundColor3 = C("B9A6FF")
+	row.IconBox.Icon.Image = WISH_ICON
+	row.Label.Text = "YOUR WISHLIST"
+	row.Detail.Text = "3 cards you want were listed"
+	row.Earned:Destroy()
+	local view = button(row, "View", row.Size.X.Offset - 16 - 96, 13, 96, 38, MINT, "VIEW")
+	view.ZIndex = 2 -- (above its shadow: same-ZIndex siblings can swap order when cloned)
+	row.Label.Size = UDim2.fromOffset(row.Size.X.Offset - 66 - 124, 20)
+	row.Detail.Size = UDim2.fromOffset(row.Size.X.Offset - 66 - 124, 18)
+	row.Parent = panel
+	return row
+end
+
+-- The Next row (design board "123 · While you wait"): the top thing to do now
+-- (Modules/UI/WaitList), e.g. "NEXT · J-HOPE is back" with COLLECT. A copy of the Wish row.
+-- Added to a built pop-up (safe to run again):
+--   require(c).Next(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames)
+function Build.Next(frames: Instance)
+	local panel = frames.MarketAway.Panel
+	for _, n in { "Next", "NextShadow" } do
+		local o = panel:FindFirstChild(n)
+		if o then
+			o:Destroy()
+		end
+	end
+	local shadow = panel.WishShadow:Clone()
+	shadow.Name = "NextShadow"
+	shadow.Parent = panel
+	local row = panel.Wish:Clone()
+	row.Name = "Next"
+	row.IconBox.BackgroundColor3 = MINT
+	row.IconBox.Icon.Image = ""
+	row.Label.Text = "NEXT · J-HOPE IS BACK"
+	row.Detail.Text = "from a schedule · +180"
+	row.View.Text = "COLLECT"
+	row.View.Name = "Go"
+	row.ViewShadow.Name = "GoShadow"
+	row.Parent = panel
+	return row
 end
 
 return Build

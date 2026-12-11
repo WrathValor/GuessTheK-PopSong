@@ -86,6 +86,10 @@ end
 -- Does this song fit the theme? ("Pack" is decided by the songs the player owns, not here.)
 function Themes.Matches(id: string, song): boolean
 	local theme = Themes.Get(id)
+	-- seasonal songs only belong to the seasonal theme (Songs.luau, Regular)
+	if song.Winter then
+		return theme ~= nil and theme.Winter == true
+	end
 	if not theme or theme.Id == "All" then
 		return true
 	end

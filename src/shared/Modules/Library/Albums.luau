@@ -162,6 +162,19 @@ function Albums.RarityOdds(closed: { [string]: boolean }?, minKey: string?, luck
 					end
 				end
 			end
+			-- FLOOR_CAPS: a rarity above the floor is never more likely than its cap; the
+			-- excess goes to the floor rarity (the first kept, worst to best)
+			local caps, over = AlbumConstants.FLOOR_CAPS or {}, 0
+			for _, entry in kept do
+				local cap = caps[entry.Rarity.Key]
+				if cap and rarityRank[entry.Rarity.Key] > min and entry.Odds > cap then
+					over += entry.Odds - cap
+					entry.Odds = cap
+				end
+			end
+			if over > 0 then
+				kept[1].Odds += over
+			end
 			return kept
 		end
 	end

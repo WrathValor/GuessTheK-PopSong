@@ -173,6 +173,27 @@ function Scoring.RapidPay(coins: number, before: number): (number, boolean)
 	return full + math.floor(over * DuelConstants.RAPID.OVER_SCALE + 0.5), over > 0
 end
 
+-- Rapid Fire XP under its daily cap: the same split as RapidPay, on RAPID.XP_DAILY_FULL
+function Scoring.RapidXP(xp: number, before: number): (number, boolean)
+	local full = math.max(0, math.min(xp, DuelConstants.RAPID.XP_DAILY_FULL - before))
+	local over = xp - full
+	return full + math.floor(over * DuelConstants.RAPID.OVER_SCALE + 0.5), over > 0
+end
+
+-- guess drops (Engine/GuessDrops): (progress before, right answers now, tickets dropped today) →
+-- tickets to give, new progress. Past DuelConstants.GUESS_DROP.DAILY the progress fills to EVERY
+-- and waits there until the next day.
+function Scoring.GuessDrop(progress: number, right: number, dropsToday: number): (number, number)
+	local drop = DuelConstants.GUESS_DROP
+	local total = math.max(0, progress) + math.max(0, right)
+	local tickets = math.min(total // drop.EVERY, math.max(0, drop.DAILY - dropsToday))
+	local left = total - tickets * drop.EVERY
+	if dropsToday + tickets >= drop.DAILY then
+		left = math.min(left, drop.EVERY)
+	end
+	return tickets, left
+end
+
 -- a game's answers that look like a modified client (DuelConstants.SUSPECT_*): "Instant" or
 -- "Slow" and how many rounds fit, or nil. picks = one player's { Correct, Tier, Time } per round.
 function Scoring.Suspect(picks: { { Correct: boolean, Tier: number, Time: number? } }): (string?, number)

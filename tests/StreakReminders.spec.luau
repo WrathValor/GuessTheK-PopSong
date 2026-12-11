@@ -36,13 +36,16 @@ describe("streak reminder", function()
 		expect(StreakReminders.Next(5, MORNING - DAY, TODAY * DAY + 21 * 3600)).toBeNil()
 	end)
 
-	it("uses the Big Day message when the next claim is a day 7", function()
-		local r = StreakReminders.Next(6, MORNING, MORNING) -- claimed day 6 today
+	it("uses the Big Day message when the next claim is a day 7 (a premium pack)", function()
+		local r = StreakReminders.Next(6, MORNING, MORNING, nil, true) -- claimed day 6 today
 		expect(r.Kind).toBe("BigDay")
-		expect(r.Coins).toBe(500)
-		local week2 = StreakReminders.Next(13, MORNING, MORNING)
+		expect(r.Days).toBe(6)
+		expect(Catalog.DAILY[7].Premium).toBeDefined()
+		local week2 = StreakReminders.Next(13, MORNING, MORNING, nil, true)
 		expect(week2.Kind).toBe("BigDay")
-		expect(week2.Coins).toBe(750)
+		expect(Catalog.DAILY[14].Premium).toBeDefined()
+		-- no "Big Day!" string: the plain streak message
+		expect(StreakReminders.Next(6, MORNING, MORNING, nil, false).Kind).toBe("Streak")
 	end)
 
 	it("nudges a day-1 claim about day 2, the next UTC day", function()
@@ -63,23 +66,22 @@ describe("streak reminder", function()
 		expect(fallback.Due).toBe((TODAY + 1) * DAY + 20 * 3600)
 	end)
 
-	it("matches the Day 2 message's wording: day 2 is always Week 1's 1 roll ticket", function()
+	it("matches the Day 2 message's wording: day 2 is always Week 1's 300 coins", function()
 		-- the ladder step is the streak (RewardsCatalog.DailyState), so a day-1 claimer's next
 		-- claim is step 2 whatever week came before. Change DAILY[2]? Change the message too.
 		local _, nextStreak, index = Catalog.DailyState(1, MORNING - DAY, MORNING)
 		expect(nextStreak).toBe(2)
 		expect(index).toBe(2)
-		expect(Catalog.DAILY[2].Tickets).toBe(1)
-		expect(Catalog.DAILY[2].Coins).toBeNil()
+		expect(Catalog.DAILY[2].Coins).toBe(300)
+		expect(Catalog.DAILY[2].Tickets).toBeNil()
 	end)
 
 	it("builds the request with the right parameter", function()
 		local streak = StreakReminders.Payload({ Kind = "Streak", Days = 9, Coins = 0 })
 		expect(streak.payload.type).toBe("MOMENT")
 		expect(streak.payload.parameters.days.int64Value).toBe(9)
-		local big = StreakReminders.Payload({ Kind = "BigDay", Days = 6, Coins = 500 })
-		expect(big.payload.parameters.coins.int64Value).toBe(500)
-		expect(big.payload.messageId).never.toBe(streak.payload.messageId)
+		local big = StreakReminders.Payload({ Kind = "BigDay", Days = 6, Coins = 0 }) -- claimed day 6
+		expect(big.payload.parameters.days.int64Value).toBe(7)
 		local dayTwo = StreakReminders.Payload({ Kind = "DayTwo", Days = 1, Coins = 0 })
 		expect(dayTwo.payload.parameters).toBeNil()
 		expect(dayTwo.payload.type).toBe("MOMENT")

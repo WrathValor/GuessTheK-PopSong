@@ -83,9 +83,9 @@ describe("Rarities", function()
 		end
 	end)
 
-	it("earn 6 an hour for a Standard up to 1,500 for a One of One", function()
+	it("earn 12 an hour for a Standard up to 1,000 for a One of One", function()
 		expect(Albums.Rarity("standard").Earn).toBe(12)
-		expect(Albums.Rarity("oneofone").Earn).toBe(1500)
+		expect(Albums.Rarity("oneofone").Earn).toBe(1000)
 	end)
 end)
 
@@ -118,7 +118,7 @@ describe("Pins", function()
 		end
 		local expected = 0
 		for i = 1, AlbumConstants.PIN_SLOTS do
-			expected += Albums.EarnPerHour(list[i], 1, nil)
+			expected += Albums.EarnPerHour(list[i], 1, nil, cards) -- (with the owned cards: set bonuses count)
 		end
 		expect(Albums.Rate(cards, nil, Albums.PinValue(list))).toBe(expected)
 	end)

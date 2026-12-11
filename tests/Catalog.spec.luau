@@ -135,15 +135,18 @@ describe("potions + passes", function()
 end)
 
 describe("daily login", function()
-	local KNOWN = { Coins = true, Tickets = true, Upgrades = true, CoinsBoost = true, XPBoost = true }
+	local KNOWN = { Coins = true, Tickets = true, Upgrades = true, GenPacks = true, CoinsBoost = true, XPBoost = true, LuckBoost = true }
 
 	it("only gives things the claim knows how to pay", function()
 		for i, reward in RewardsCatalog.DAILY do
 			for key, value in reward do
-				if not KNOWN[key] then
+				if key == "Premium" then
+					expect(RewardsCatalog.DAILY_PREMIUM[value]).toBeDefined() -- a premium pack's key
+				elseif not KNOWN[key] then
 					error(`day {i} has an unknown reward {key}`)
+				else
+					expect(type(value) == "number" and value > 0).toBe(true)
 				end
-				expect(type(value) == "number" and value > 0).toBe(true)
 			end
 		end
 	end)
@@ -156,14 +159,12 @@ describe("daily login", function()
 		end
 	end)
 
-	it("labels every day, and day 7 of each week pays the most coins", function()
+	it("labels every day, and day 7 of each week is a premium pack", function()
 		local days = RewardsCatalog.DAILY_DAYS
 		for i, reward in RewardsCatalog.DAILY do
 			local big, small = RewardsCatalog.DailyLabel(reward)
 			expect(#big > 0 and #small > 0).toBe(true)
-			local first = i - ((i - 1) % days)
-			local seventh = RewardsCatalog.DAILY[first + days - 1]
-			expect((reward.Coins or 0) <= (seventh.Coins or 0)).toBe(true)
+			expect(reward.Premium ~= nil).toBe(i % days == 0)
 		end
 	end)
 end)

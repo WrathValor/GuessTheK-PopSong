@@ -8,7 +8,9 @@
 --     (straight into the Packs page's reveal)
 -- Everything repaints from your data (PlayerData.Events) as it changes.
 -- The HUD's event button opens it while an event is live (HUDController._bindEvent).
---   Interface:Open("Events", "Shop"?)
+-- The list's Ranked Season entry (List.Ranked) swaps the panel for the season's ranked missions
+-- and Season Pass (Panel.Ranked, ./Ranked); it's the page shown while no event is live.
+--   Interface:Open("Events", "Shop" | "Ranked" | "Pass" | "Board" | "BoardEncore"?)
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -36,6 +38,8 @@ local Juice = require(ReplicatedStorage.Modules.UI.Animations.Juice)
 local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
+local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
+local Ranked = require(script.Ranked)
 
 -- -------------------------------- Variables ------------------------------- --
 local LOCAL_PLAYER = Players.LocalPlayer
@@ -160,6 +164,8 @@ function Events.new()
 	self._frame = nil :: any
 	self._janitor = Janitor.new()
 	self._tab = "Missions"
+	self._view = "Event" -- or "Ranked": which list entry the panel shows
+	self._ranked = nil :: any
 	self._pending = {} :: { [string]: boolean } -- claims / buys sent, waiting on the server
 	self._rows = {} :: { Instance }
 	self._items = {} :: { [string]: Instance }
@@ -728,12 +734,86 @@ function Events:_paint()
 	local event = live()
 	if not event then
 		self:_paintUpcoming(LiveEvents.Next(os.time()))
+	else
+		local st = state(event)
+		self:_paintTop(event)
+		self:_paintMissions(event, st)
+		self:_paintShop(event, st)
+	end
+	self:_paintView()
+end
+
+-- [[ Event / Ranked Season ]]
+
+-- a list card picked or not (Live and Ranked are built picked: Build listCard)
+local function pickCard(card: GuiObject?, on: boolean)
+	if not card then
 		return
 	end
-	local st = state(event)
-	self:_paintTop(event)
-	self:_paintMissions(event, st)
-	self:_paintShop(event, st)
+	card.BackgroundTransparency = if on then 0 else 1
+	card.UIStroke.Color = if on then INK else CREAM
+	card.UIStroke.Transparency = if on then 0 else 0.82
+	card.Title.TextColor3 = if on then INK else CREAM
+	local shadow = card.Parent:FindFirstChild(card.Name .. "Shadow")
+	if shadow then
+		shadow.Visible = on
+	end
+end
+
+function Events:_select(view: string)
+	if view == "Ranked" and not self._ranked then
+		view = "Event"
+	end
+	if self._view ~= view then
+		Sounds.Play("Click")
+	end
+	self._view = view
+	self:_hideOdds()
+	self:_paintView()
+end
+
+-- which page the panel shows, the list's picked card, and the header's balance
+function Events:_paintView()
+	local f = self._frame
+	local ranked = self._view == "Ranked" and self._ranked ~= nil
+	pickCard(f.List.Live, not ranked)
+	pickCard(f.List:FindFirstChild("Ranked"), ranked)
+	local root = f.Panel:FindFirstChild("Ranked")
+	if root then
+		root.Visible = ranked
+	end
+	if not self._ranked then
+		return
+	end
+	self._ranked:PaintList(f.List.Ranked)
+	local ready = self._ranked:Paint()
+	-- the season's red count on its list card's chip colour: ready rewards turn it yellow
+	f.List.Ranked.Chip.BackgroundColor3 = if ready > 0 then C("FFE07A") else MINT
+	if ranked then
+		f.Header.Balance.Visible = true
+		f.Header.Balance.Icon.Image = SeasonConstants.ICONS.Stars
+		f.Header.Balance.Amount.Text = fmt(LOCAL_PLAYER:GetAttribute("SeasonStars") or 0)
+	else
+		local event = live()
+		f.Header.Balance.Visible = event ~= nil
+		if event then
+			f.Header.Balance.Icon.Image = event.Currency.Icon
+		end
+	end
+end
+
+-- repaint soon (one repaint a frame at most), while it's open
+function Events:_changed()
+	if self._queued or self.State == "Inactive" then
+		return
+	end
+	self._queued = true
+	task.defer(function()
+		self._queued = false
+		if self.State ~= "Inactive" then
+			self:_paint()
+		end
+	end)
 end
 
 -- [[ Snow ]]
@@ -801,20 +881,30 @@ function Events:Initialize(interface)
 		Sounds.Play("Wrong")
 		self:_toast("Coming soon: keep an eye on this page", "Neutral")
 	end))
+	-- the live event and the Ranked Season: which one the panel shows
+	ButtonScale.Apply(f.List.Live)
+	j:Add(f.List.Live.Activated:Connect(function()
+		self:_select("Event")
+	end))
+	local rankedCard, rankedRoot = f.List:FindFirstChild("Ranked"), f.Panel:FindFirstChild("Ranked")
+	if rankedCard and rankedRoot and SeasonConstants.ENABLED then
+		self._ranked = Ranked.new(self, rankedRoot, j)
+		ButtonScale.Apply(rankedCard)
+		j:Add(rankedCard.Activated:Connect(function()
+			self:_select("Ranked")
+		end))
+	elseif rankedCard then
+		-- seasons off (or not built): no entry
+		rankedCard.Visible = false
+		local shadow = f.List:FindFirstChild("RankedShadow")
+		if shadow then
+			shadow.Visible = false
+		end
+	end
 
 	-- repaint whenever the event's save or the balances move (one repaint a frame at most)
-	local queued = false
 	local function changed()
-		if queued or self.State == "Inactive" then
-			return
-		end
-		queued = true
-		task.defer(function()
-			queued = false
-			if self.State ~= "Inactive" then
-				self:_paint()
-			end
-		end)
+		self:_changed()
 	end
 	local ev = PlayerData.Events
 	for _, key in { "Id", "Day", "Daily", "Total", "DailyClaimed", "Claimed", "Bought", "BoughtToday" } do
@@ -967,11 +1057,24 @@ end
 
 function Events:Activate(tab: string?)
 	self._frame.Visible = true
+	-- the Ranked Season when asked for, or when no event is live
+	local wantsRanked = tab == "Ranked" or tab == "Pass" or tab == "Board" or tab == "BoardEncore" or (live() == nil and tab == nil)
+	self._view = if wantsRanked and self._ranked then "Ranked" else "Event"
+	if self._ranked then
+		if tab == "Board" or tab == "BoardEncore" then
+			self._ranked:SetMode(if tab == "BoardEncore" then "Encore" else "Duel")
+		end
+		self._ranked:Show(if tab == "Pass" then "Pass" elseif tab == "Board" or tab == "BoardEncore" then "Board" else "Missions")
+	end
 	self._tab = if tab == "Shop" then "Shop" else "Missions"
 	self:_show(self._tab)
 	self:_paint()
 	self._frame.Panel.Missions.CanvasPosition = Vector2.zero
 	self._frame.Panel.Shop.CanvasPosition = Vector2.zero
+	local rankedRoot = self._frame.Panel:FindFirstChild("Ranked")
+	if rankedRoot then
+		rankedRoot.Missions.CanvasPosition = Vector2.zero
+	end
 	self:_stopSnow()
 	self:_startSnow()
 	if self.State == "Active" or self.State == "Activating" then

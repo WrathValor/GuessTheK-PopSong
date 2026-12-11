@@ -82,8 +82,9 @@ Build.QUEST_ICONS = {
 	Albums = { "rbxassetid://95357474702369" }, -- QAlbum: an album page with a tick
 	Lucky = { "rbxassetid://121040016252721" },
 	Gold = { Currencies.Upgrades.Icon }, -- the card upgrade icon
+	Encore = { "rbxassetid://110237861151365" }, -- QEncore: a running sneaker with a note
 }
-Build.QUEST_TILE = { Correct = "9ED8F5", Wins = "FFB38A", BestRun = "FFD2CE", Duels = "B9A6FF", Solo = "A7E9B8", Perfect = "FFE07A", NewSongs = "DCD3FF", DailySong = "FF9EC4", Packs = "FFE07A", Collects = "FF9EC4", BinderCoins = "A7E9B8", Pins = "FFE07A", Sold = "FFF3B8", Albums = "FFD2E5", Lucky = "A7E9B8", Gold = "FFE07A" }
+Build.QUEST_TILE = { Correct = "9ED8F5", Wins = "FFB38A", BestRun = "FFD2CE", Duels = "B9A6FF", Solo = "A7E9B8", Perfect = "FFE07A", NewSongs = "DCD3FF", DailySong = "FF9EC4", Packs = "FFE07A", Collects = "FF9EC4", BinderCoins = "A7E9B8", Pins = "FFE07A", Sold = "FFF3B8", Albums = "FFD2E5", Lucky = "A7E9B8", Gold = "FFE07A", Encore = "9ED8F5" }
 Build.REWARD_CHIP = { Coins = "FFE07A", Tickets = "FF9EC4", Upgrades = "A7E9B8", XP = "DCD3FF" }
 Build.ART_BG = { Coins = "FFE07A", Tickets = "DCD3FF", Upgrades = "9ED8F5", Title = "CDEBFA" }
 -- each day card shows one pile of coins, one coin taller per day (2 on day 1 … 8 on day 7),

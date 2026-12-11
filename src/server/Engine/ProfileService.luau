@@ -7,9 +7,11 @@
 --               (song id, "" = none)
 --   Wins, Duels, BestStreak, Perfect, SongsOwned
 --   CardShowcase  K-POPPED!: the photocard showcase, "<cardId>*<copies>" per slot, "|" between
---                 ("" = empty; cards you no longer own show empty). The showcase is your pinned
---                 cards (Inventory.Pins, in slot order): what you pin is what everyone sees.
---                 (Profile.Cards, the old separate showcase, isn't shown any more.)
+--                 ("" = empty; cards you no longer own show empty). Your own picks (Profile.Cards,
+--                 SetCards), apart from your pins: pinning is for earning, the showcase for
+--                 showing off. A player who never picked starts from their pins (once).
+--   PinnedCards   the same format for your pins (Inventory.Pins, in slot order): the cards that
+--                 float behind you on the street (FlexController)
 --   CardsOwned    different photocards owned
 --   Sets          completed albums, "<albumId>" ("<albumId>!" = ALL-KILL), "," between, ALL-KILLs
 --                 first, at most MAX_SETS of them; SetsDone / AllKills = the full counts
@@ -62,14 +64,19 @@ local function showShowcase(player: Player, data)
 end
 
 -- the photocard showcase as other players see it (only cards still owned)
-local function showCards(player: Player, data)
-	local owned = data.Inventory.Cards.Get() or {}
+local function encodeCards(ids: { string }, owned: { [string]: number }): string
 	local out = {}
-	for i, id in Albums.Pins(data.Inventory.Pins.Get()) do
+	for i, id in ids do
 		local copies = owned[id] or 0
 		out[i] = if id ~= "" and copies > 0 then `{id}*{copies}` else ""
 	end
-	player:SetAttribute("CardShowcase", table.concat(out, "|"))
+	return table.concat(out, "|")
+end
+
+local function showCards(player: Player, data)
+	local owned = data.Inventory.Cards.Get() or {}
+	player:SetAttribute("CardShowcase", encodeCards(Albums.Showcase(data.Profile.Cards.Get()), owned))
+	player:SetAttribute("PinnedCards", encodeCards(Albums.Pins(data.Inventory.Pins.Get()), owned))
 	-- how many of them float behind you on the street (FlexController): more with Flex +2
 	player:SetAttribute("FlexCount", if data.GamePasses.Has("FlexCards") == true then AlbumConstants.FLEX_PASS_CARDS else AlbumConstants.FLEX_CARDS)
 
@@ -190,8 +197,19 @@ local function onPlayerAdded(player: Player)
 			end
 		end)
 	end
+	-- (never picked a showcase: it starts as your pins, the way it used to work. Emptying every
+	-- slot saves "||||", so this happens once)
+	if (data.Profile.Cards.Get() or "") == "" then
+		local pins = Albums.Pins(data.Inventory.Pins.Get())
+		local start = {}
+		for i = 1, AlbumConstants.SHOWCASE_SLOTS do
+			start[i] = pins[i] or ""
+		end
+		data.Profile.Cards.Set(Albums.ShowcaseValue(start))
+	end
 	data.Inventory.Cards.Observe(refreshCards)
 	data.Inventory.Pins.Observe(refreshCards)
+	data.Profile.Cards.Observe(refreshCards)
 	data.GamePasses.Observe(refreshCards)
 	refreshCards()
 end

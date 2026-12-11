@@ -74,7 +74,7 @@ Config.Building = {
 	Glow = { 0.4, 0.7 }, -- lit windows get a transparency in this range (higher = dimmer)
 	ShopLight = { Range = 20, Brightness = 0.45 }, -- inside each ordinary shop
 	LandmarkLight = { Range = 26, Brightness = 1.3 }, -- inside each landmark shop (brighter, so they stand out)
-	Canopy = { Depth = 5.5, Thickness = 1.3, Light = 1.4 }, -- the landmark marquee
+	Canopy = { Depth = 4, Thickness = 1.3, Light = 1.4, Drop = 1.2 }, -- the landmark marquee (Drop: how far under the sign it hangs, so the sign shows over it from the pavement)
 	Badge = { Diameter = 5.2, Height = 4.2 }, -- the landmark badge: size, and how far above the shop floor line
 	SoffitLight = { Range = 17, Brightness = 1.1 }, -- warm wash from under the shop sign onto the pavement
 	SignLight = { Range = 9, Brightness = 0.5 }, -- the sign's own colour, glowing outward
@@ -167,18 +167,25 @@ Config.Lots = {
 		Roof = { Deck = "RoofGreen", Items = { "tank", "hvac", "duct", "antenna" } },
 	},
 	{
-		Name = "N6_PopUpC", Side = "N", X = 50, Width = 26, Depth = 26, Floors = 3,
-		Material = "Concrete", Wall = "8D88A3", Trim = "ECE8F4", Windows = "ribbon",
-		Ground = { Type = "shutter", Accent = "B9A6FF" },
-		Fascia = { Ko = "팝업 준비중", En = "NEXT POP-UP SOON", Bg = "2E2A44", Fg = "B9A6FF", Font = "Tech", Dim = true },
-		Upper = {
-			{ Floor = 2, Ko = "사진관", En = "PHOTO STUDIO", Bg = "FBF7F0", Fg = "1E1B2E" },
-			{ Floor = 3, Ko = "헤어살롱", En = "HAIR SALON", Bg = "FF9EC4", Fg = "1E1B2E" },
+		-- the fan room apartments (design board 119): the flats the players' fan rooms are in. The
+		-- lobby door is the way in (Apartments: its FanRoomDoor prompt opens the Rooms screen), every
+		-- window is a flat (curtains, some LED strips) that the client lights by how many players
+		-- are in their rooms (RoomController)
+		Name = "N6_FanRooms", Side = "N", X = 50, Width = 26, Depth = 26, Floors = 6,
+		Material = "Brick", Wall = "8E7CC3", Trim = "ECE8F4", Balcony = true, Apartments = true,
+		Ground = { Type = "glass", Interior = "lobby", Accent = "FF9EC4", Frame = "1E1B2E", Floor = "D9CFE8", BackWall = "F3E3D3" },
+		Fascia = { Ko = "팬룸 맨션", En = "FAN ROOM APARTMENTS", Bg = "1E1B2E", Fg = "FF9EC4", Font = "Heavy" },
+		Landmark = { Icon = "home", Colour = "FF9EC4", Side = "R" },
+		-- what it is, from the pavement: a display board behind each window and a chalk board
+		Displays = {
+			{ Title = "YOUR OWN FAN ROOM", Line = "decorate it your way", Colour = "FFB8D6" },
+			{ Title = "SHOW OFF YOUR CARDS", Line = "visit your friends' rooms", Colour = "C9BCFF", Art = "cards" },
 		},
-		Front = { "bins", "vending" },
+		Front = { "aboard" },
+		Board = { Title = "FAN ROOMS", Lines = { "your own room ♡", "show off cards", "visit friends" } },
 		Roof = {
-			Deck = "RoofGrey", Items = { "hvac", "garden", "bulkhead" },
-			Sign = { Ko = "월드 투어", En = "WORLD TOUR · SEOUL", From = "9ED8F5", To = "A7E9B8", Fg = "1E1B2E" },
+			Deck = "RoofGreen", Items = { "tank", "antenna", "garden" },
+			Sign = { Ko = "팬룸", En = "FAN ROOMS · 팬룸 맨션", From = "FF9EC4", To = "B9A6FF", Fg = "1E1B2E" },
 		},
 	},
 	{
@@ -203,11 +210,11 @@ Config.Lots = {
 	---- south side, west to east
 	{
 		Name = "S1_SwapSpot", Side = "S", X = -80, Width = 40, Depth = 20, Floors = 4, Setback = 26,
-		Landmark = { Icon = "swap", Colour = "9ED8F5", Side = "L" },
+		Landmark = { Icon = "market", Colour = "9ED8F5", Side = "L" },
 		Material = "Brick", Wall = "74608C", Trim = "F1E7D6", Balcony = true,
 		Ground = { Type = "glass", Interior = "shelves", Accent = "9ED8F5", Frame = "F1E7D6" },
-		Fascia = { Ko = "교환 광장", En = "SWAP SPOT", Bg = "9ED8F5", Fg = "1E1B2E", Font = "Round" },
-		Vertical = { { Ko = "카드교환", En = "SWAP", Bg = "9ED8F5", Fg = "1E1B2E", From = 2, To = 3, Bay = "R" } },
+		Fascia = { Ko = "카드 마켓", En = "MARKET", Bg = "9ED8F5", Fg = "1E1B2E", Font = "Round" },
+		Vertical = { { Ko = "사고팔기", En = "BUY · SELL", Bg = "9ED8F5", Fg = "1E1B2E", From = 2, To = 3, Bay = "R" } },
 		Upper = {
 			{ Floor = 2, Ko = "보드게임 카페", En = "BOARD GAMES", Bg = "FFE07A", Fg = "1E1B2E" },
 			{ Floor = 4, Ko = "화실", En = "ART STUDIO", Bg = "FBF7F0", Fg = "74608C" },
@@ -232,11 +239,12 @@ Config.Lots = {
 	},
 	{
 		Name = "S3_StageShop", Side = "S", X = -9, Width = 46, Depth = 28, Floors = 3,
-		Landmark = { Icon = "mic", Colour = "B9A6FF", Side = "R" },
-		Material = "Smooth", Wall = "2A2540", Trim = "B9A6FF", Windows = "ribbon",
-		Ground = { Type = "glass", Interior = "stage", Accent = "B9A6FF", Frame = "1E1B2E", Floor = "3A3550" },
-		Fascia = { Ko = "스테이지 숍", En = "STAGE SHOP", Bg = "1E1B2E", Fg = "FFE07A", Font = "Heavy" },
-		Screen = { From = 2, To = 3, Width = 26, Ko = "무대를 꾸며봐", En = "NEW STAGE SETS", ColorFrom = "B9A6FF", ColorTo = "9ED8F5", Fg = "1E1B2E" },
+		-- the entertainment agency (was the Stage Shop): Jae the Idol Manager outside runs idol schedules
+		Landmark = { Icon = "star", Colour = "9ED8F5", Side = "R" },
+		Material = "Smooth", Wall = "2A2540", Trim = "9ED8F5", Windows = "ribbon",
+		Ground = { Type = "glass", Interior = "agency", Accent = "9ED8F5", Frame = "1E1B2E", Floor = "E9E4F2" },
+		Fascia = { Ko = "스타라이트 엔터", En = "STARLIGHT ENT.", Bg = "1E1B2E", Fg = "9ED8F5", Font = "Heavy" },
+		Screen = { From = 2, To = 3, Width = 26, Ko = "오늘의 스케줄", En = "TODAY'S SCHEDULES · ASK JAE", ColorFrom = "9ED8F5", ColorTo = "FF9EC4", Fg = "1E1B2E" },
 		Front = { "planter", "rack", "planter", "bench" },
 		Roof = { Deck = "RoofGrey", Items = { "hvac", "hvac", "duct", "bulkhead", "dish" } },
 	},
@@ -527,7 +535,21 @@ Config.Welcome = {
 	},
 }
 
---| Swap Spot pocket park (in front of S1)
+--| Landmark badge art (assets/ui/Map/Badge_<icon>.png, uploaded to the group): the whole badge
+-- face (ring, cream disc, icon). An icon without one here is drawn from shapes (Signs DRAW).
+
+Config.BadgeImages = {
+	cards = "rbxassetid://76968882408316",
+	swap = "rbxassetid://97525249665278",
+	star = "rbxassetid://109501086776943",
+	home = "rbxassetid://78468210045054",
+	market = "rbxassetid://72590394734561",
+	mic = "rbxassetid://105432130621568",
+	note = "rbxassetid://105310844319339",
+	camera = "rbxassetid://72343706497284",
+}
+
+--| Market pocket park (in front of S1; was the Swap Spot)
 
 Config.SwapPark = { X0 = -100, X1 = -60, Z0 = 20, Z1 = 46, Deck = "8A5A3C" }
 
