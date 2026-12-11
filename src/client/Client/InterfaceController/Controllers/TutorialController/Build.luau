@@ -5,6 +5,7 @@
 -- (Build.Build(frames)); safe to run twice. (DoneRoll, "Tutorial 5", went with the song roll.)
 -- TutorialController finds everything by name. The in-round tips are drawn by ./Tips.
 -- Build.Onboarding (below) adds the K-POPPED! onboarding's cards and coach marks (boards 62–62e).
+-- Build.Passport (below) adds the "First day in Seoul" tutorial with Jae (v3, boards 142a–l).
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -323,6 +324,350 @@ function Build.Onboarding(frames: Instance)
 	local center = require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons)
 	center.Apply(root)
 	center.Apply(frames.Coach)
+end
+
+-- ------------------------------ Seoul Passport ------------------------------ --
+-- The first-join tutorial "First day in Seoul" with Jae (v3, boards 142a–l, ./Flow). Run once in
+-- Edit (again = rebuilt), then save the place:
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("TutorialController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Passport(); c:Destroy()
+--   • Interface.Coach    – Jae's bubble and the spotlight, ABOVE the HUD (a sibling of Frames and
+--                          HUD with a higher ZIndex; ./Flow keeps it on the Frames canvas): Dim (Top /
+--                          Bottom / Left / Right), Ring, Block, Bubble (Fit, Shadow, Card, Pointer, Tag, Skip,
+--                          Photo.Face, Copy (Title, Body), Foot (Dots: Dot1–4, Count; Next + NextShadow))
+--   • Tutorial.Arrival   – 142b: Top / Bottom letterbox bars, Panel (Tag, Line, Dots: Dot1–3, Played, Next)
+--   • Tutorial.Guess     – 142c: Sticker, Result, Disc (Bar1–4), Timer.Fill, Coins (Amount),
+--                          Option1–4 (+Shadow: Art, Title, Artist)
+--   • Tutorial.Passport  – 142d / 142l: the booklet (Cover, Left: Title, Sub, Photo.Avatar, Name,
+--                          Prize, Rewards (Coins / Ticket / Title); Right: Slot1–6 (Word), Name1–6);
+--                          FindRival + Explore under it (the finale)
+--   • Tutorial.Duel      – 142h: Card1–4 (+Shadow: Art.Num, Title, Line)
+--   • Frames.TutorialStamp – a stamp landing: Disc (Ring, Seoul, Word, Star), Coins (Amount)
+--   • HUD.TopCenter.Passport – the passport bar: Label, Dot1–6, Next, Go
+--   • Assets.TrailDot    – one dot of the trail on the ground (./Flow lays them)
+--   • Assets.Waypoint.Pin.NextTag – the NEXT chip on the waypoint the trail leads to
+local PASSPORT_Z = 320
+local JAE_Z = 50 -- Interface.Coach over Frames and HUD (both 1), under Notify (60)
+Build.BUBBLE_W = 470 -- Jae's bubble width, design px (./Flow sizes its height to the words)
+local BUBBLE_W = Build.BUBBLE_W
+local SLOT = C("F1ECF6")
+local DOT = C("E9E3F2")
+
+local function chip(parent: Instance, name: string, cx: number, cy: number, size: number): Frame
+	local c = new("Frame", { Name = name, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx, cy), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, size + 16), BackgroundColor3 = CREAM, Visible = false }, parent)
+	corner(c, 12)
+	stroke(c, 3)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 12) }, c)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, c)
+	new("ImageLabel", { Name = "Icon", LayoutOrder = 1, Size = UDim2.fromOffset(size, size), BackgroundTransparency = 1, Image = COIN }, c)
+	text(c, "Amount", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, size), FontFace = HEAD, TextSize = size, Text = "+25" })
+	return c
+end
+
+local function clearOld(parent: Instance, names: { string })
+	for _, n in names do
+		local old = parent:FindFirstChild(n)
+		if old then
+			old:Destroy()
+		end
+	end
+end
+
+-- a copy of Jae's street rig, still, for a ViewportFrame (head and shoulders)
+local function jae(view: ViewportFrame, distance: number)
+	local world = new("WorldModel", { Name = "World" }, view)
+	local rig = workspace:FindFirstChild("Map") and workspace.Map:FindFirstChild("StreetMachines") and workspace.Map.StreetMachines:FindFirstChild("Agency")
+	if not rig then
+		return
+	end
+	local was = rig.Archivable
+	rig.Archivable = true
+	local copy = rig:Clone()
+	rig.Archivable = was
+	for _, d in copy:GetDescendants() do
+		if d:IsA("BaseScript") or d:IsA("ProximityPrompt") or d:IsA("BillboardGui") then
+			d:Destroy()
+		end
+	end
+	copy.Name = "Jae"
+	copy:PivotTo(CFrame.new())
+	copy.Parent = world
+	local head = copy:FindFirstChild("Head") :: BasePart
+	if head then
+		local cam = new("Camera", { Name = "Camera", FieldOfView = 30 }, view)
+		local look = head.CFrame.LookVector
+		cam.CFrame = CFrame.lookAt(head.Position + look * distance + Vector3.new(0, 0.1, 0), head.Position - Vector3.new(0, 0.45, 0))
+		view.CurrentCamera = cam
+	end
+end
+
+-- 142a rule 3: Jae's bubble, always the same parts. Lives on Interface (not Frames) so it draws over
+-- the HUD buttons it points at.
+local function jaeCoach(interface: Instance)
+	clearOld(interface, { "Coach" })
+	clearOld(interface.Frames, { "Coach" }) -- (the v2 coach)
+	local z = JAE_Z
+	local root = new("Frame", { Name = "Coach", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false, ZIndex = z })
+	new("UIScale", { Name = "Scale" }, root)
+	local dim = new("Frame", { Name = "Dim", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = z }, root)
+	for _, n in { "Top", "Bottom", "Left", "Right" } do
+		-- (Active: taps outside the lit part do nothing while Jae is showing something)
+		new("Frame", { Name = n, BackgroundColor3 = C("120E22"), BackgroundTransparency = 0.34, BorderSizePixel = 0, Active = true, ZIndex = z }, dim)
+	end
+	local ring = new("Frame", { Name = "Ring", BackgroundTransparency = 1, ZIndex = z + 1 }, root)
+	corner(ring, 20)
+	new("UIStroke", { Color = YELLOW, Thickness = 6, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ring)
+	-- Block: swallows taps on the lit part too, on steps that are only for looking (a tour)
+	new("Frame", { Name = "Block", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 360), Size = UDim2.fromOffset(4000, 4000), BackgroundTransparency = 1, Active = true, Visible = false, ZIndex = z + 1 }, root)
+
+	local b = new("Frame", { Name = "Bubble", Size = UDim2.fromOffset(BUBBLE_W, 200), BackgroundTransparency = 1, Active = true, ZIndex = z + 2 }, root)
+	new("UIScale", { Name = "Fit" }, b)
+	local sh = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(8, 8), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, ZIndex = z + 2 }, b)
+	corner(sh, 22)
+	-- the pointer: a cream square turned 45°, half under the card's edge (./Flow moves it)
+	local ptr = new("Frame", { Name = "Pointer", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), Rotation = 45, BackgroundColor3 = CREAM, ZIndex = z + 3 }, b)
+	stroke(ptr, 5)
+	local card = new("Frame", { Name = "Card", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, ZIndex = z + 4 }, b)
+	corner(card, 22)
+	stroke(card, 5)
+	local tagl = text(b, "Tag", { Position = UDim2.fromOffset(18, -15), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), BackgroundTransparency = 0, BackgroundColor3 = PINK, FontFace = HEAD, TextSize = 14, Text = "JAE · YOUR MANAGER", Rotation = -2, ZIndex = z + 6 })
+	corner(tagl, 10)
+	stroke(tagl, 4)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, tagl)
+	local skip = new("TextButton", { Name = "Skip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BUBBLE_W - 14, 6), Size = UDim2.fromOffset(150, 32), BackgroundTransparency = 1, FontFace = BODY, TextSize = 15, TextColor3 = C("6B6480"), TextXAlignment = Enum.TextXAlignment.Right, RichText = true, Text = "<u>Skip tour</u>", AutoButtonColor = false, ZIndex = z + 6 }, b)
+	skip:SetAttribute("NoButtonScale", true)
+	-- Jae's photocard (142a: "portrait")
+	local photo = new("Frame", { Name = "Photo", Position = UDim2.fromOffset(18, 30), Size = UDim2.fromOffset(86, 106), Rotation = -5, BackgroundColor3 = CREAM, ZIndex = z + 5 }, b)
+	corner(photo, 8)
+	stroke(photo, 4)
+	local face = new("ViewportFrame", { Name = "Face", Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -24), BackgroundColor3 = PINK, Ambient = C("C8C0D8"), LightColor = WHITE, LightDirection = Vector3.new(-1, -1, -1), ZIndex = z + 6 }, photo)
+	corner(face, 4)
+	new("UIStroke", { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, face)
+	jae(face, 5.6)
+	-- the words: a 6-word headline and one line, the bubble grows to fit them
+	local copy = new("Frame", { Name = "Copy", Position = UDim2.fromOffset(122, 34), Size = UDim2.fromOffset(BUBBLE_W - 140, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = z + 5 }, b)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, copy)
+	text(copy, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = HEAD, TextSize = 24, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Text = "Free packs, every day", ZIndex = z + 5 })
+	text(copy, "Body", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = BODY_BOLD, TextSize = 18, TextColor3 = C("4A4458"), TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, Text = "You get free packs that refill over time. Each one gives you a card.", ZIndex = z + 5 })
+	-- the step dots and the one button, along the bottom
+	local foot = new("Frame", { Name = "Foot", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, -14), Size = UDim2.new(1, 0, 0, 54), BackgroundTransparency = 1, ZIndex = z + 5 }, b)
+	local dots = new("Frame", { Name = "Dots", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 122, 0.5, 0), Size = UDim2.fromOffset(170, 20), BackgroundTransparency = 1, ZIndex = z + 5 }, foot)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, dots)
+	for i = 1, 4 do
+		local d = new("Frame", { Name = "Dot" .. i, LayoutOrder = i, Size = UDim2.fromOffset(14, 14), BackgroundColor3 = DOT, ZIndex = z + 5 }, dots)
+		corner(d, 7)
+		new("UIStroke", { Color = INK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, d)
+	end
+	text(dots, "Count", { LayoutOrder = 9, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), FontFace = BODY, TextSize = 15, TextColor3 = MUTED, Text = " 1 of 3", ZIndex = z + 5 })
+	local nx = button(foot, "Next", BUBBLE_W - 18 - 85, 27, 170, 52, YELLOW, "NEXT", 20, HEAD, 5)
+	nx.ZIndex = z + 6
+	foot.NextShadow.ZIndex = z + 5
+	root.Parent = interface
+end
+
+-- 142b: the arrival, Jae talking at the bottom between letterbox bars
+local function arrival(root: Frame)
+	clearOld(root, { "Arrival" })
+	local a = new("Frame", { Name = "Arrival", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	new("Frame", { Name = "Top", AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(640, 62), Size = UDim2.fromOffset(4000, 1200), BackgroundColor3 = C("000000"), BorderSizePixel = 0 }, a)
+	new("Frame", { Name = "Bottom", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 664), Size = UDim2.fromOffset(4000, 1200), BackgroundColor3 = C("000000"), BorderSizePixel = 0 }, a)
+	local p = slab(a, "Panel", 150, 452, 980, 186, CREAM, 26, 9, 6)
+	local t = text(p, "Tag", { Position = UDim2.fromOffset(28, -20), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 38), BackgroundTransparency = 0, BackgroundColor3 = PINK, FontFace = HEAD, TextSize = 20, RichText = true, Text = "JAE <font size=\"14\" transparency=\"0.3\">· IDOL MANAGER, STARLIGHT ENT.</font>", Rotation = -2, ZIndex = 3 })
+	corner(t, 12)
+	stroke(t, 4)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14) }, t)
+	text(p, "Line", { Position = UDim2.fromOffset(30, 34), Size = UDim2.fromOffset(920, 76), FontFace = HEAD, TextSize = 28, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "Welcome to Seoul! I'm Jae, and I'll be your manager." })
+	local dots = new("Frame", { Name = "Dots", Position = UDim2.fromOffset(30, 132), Size = UDim2.fromOffset(200, 24), BackgroundTransparency = 1 }, p)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, dots)
+	for i = 1, 3 do
+		local d = new("Frame", { Name = "Dot" .. i, LayoutOrder = i, Size = UDim2.fromOffset(18, 18), BackgroundColor3 = DOT }, dots)
+		corner(d, 9)
+		new("UIStroke", { Color = INK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, d)
+	end
+	local played = new("TextButton", { Name = "Played", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.fromOffset(730, 144), Size = UDim2.fromOffset(220, 40), BackgroundTransparency = 1, FontFace = BODY, TextSize = 18, TextColor3 = C("6B6480"), TextXAlignment = Enum.TextXAlignment.Right, RichText = true, Text = "<u>I've played before</u>", AutoButtonColor = false }, p)
+	played:SetAttribute("NoButtonScale", true)
+	button(p, "Next", 852, 144, 200, 58, YELLOW, "NEXT", 24, HEAD, 6)
+end
+
+-- 142c: the first song, real album art on the four answers
+local function guess(root: Frame)
+	clearOld(root, { "Guess" })
+	local g = new("Frame", { Name = "Guess", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	for _, spec in { { "Sticker", "NAME THAT SONG!", YELLOW, -3, true }, { "Result", "CORRECT!", MINT, -4, false } } do
+		local s = text(g, spec[1], { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 84), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 74), BackgroundTransparency = 0, BackgroundColor3 = spec[3], FontFace = HEAD, TextSize = 40, Text = spec[2], Rotation = spec[4], Visible = spec[5], ZIndex = 3 })
+		corner(s, 18)
+		stroke(s, 5)
+		new("UIPadding", { PaddingLeft = UDim.new(0, 28), PaddingRight = UDim.new(0, 28) }, s)
+	end
+	local dsh = new("Frame", { Name = "DiscShadow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(647, 237), Size = UDim2.fromOffset(150, 150), BackgroundColor3 = INK }, g)
+	corner(dsh, 75)
+	local disc = new("Frame", { Name = "Disc", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 230), Size = UDim2.fromOffset(150, 150), BackgroundColor3 = CREAM }, g)
+	corner(disc, 75)
+	stroke(disc, 6)
+	for i, h in { 34, 58, 46, 26 } do
+		local bar = new("Frame", { Name = "Bar" .. i, AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.fromOffset(39 + i * 15, 104), Size = UDim2.fromOffset(12, h), BackgroundColor3 = LILAC }, disc)
+		corner(bar, 4)
+		stroke(bar, 3)
+	end
+	local track = new("Frame", { Name = "Timer", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 338), Size = UDim2.fromOffset(280, 18), BackgroundColor3 = CREAM }, g)
+	corner(track, 9)
+	stroke(track, 4)
+	local fill = new("Frame", { Name = "Fill", Size = UDim2.fromScale(1, 1), BackgroundColor3 = PINK }, track)
+	corner(fill, 9)
+	chip(g, "Coins", 640, 338, 26)
+	for i = 1, 4 do
+		local cx = 640 + (i - 2.5) * 276
+		local sh = new("Frame", { Name = "Option" .. i .. "Shadow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx + 7, 540 + 7), Size = UDim2.fromOffset(252, 272), BackgroundColor3 = INK }, g)
+		corner(sh, 20)
+		local o = new("TextButton", { Name = "Option" .. i, AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(cx, 540), Size = UDim2.fromOffset(252, 272), BackgroundColor3 = CREAM, Text = "", AutoButtonColor = false }, g)
+		corner(o, 20)
+		stroke(o, 5)
+		local art = new("ImageLabel", { Name = "Art", Position = UDim2.fromOffset(12, 12), Size = UDim2.fromOffset(228, 166), BackgroundColor3 = ({ PINK, BLUE, MINT, YELLOW })[i], ScaleType = Enum.ScaleType.Crop, Image = "" }, o)
+		corner(art, 10)
+		stroke(art, 4)
+		text(o, "Title", { Position = UDim2.fromOffset(16, 188), Size = UDim2.fromOffset(220, 30), FontFace = HEAD, TextSize = 21, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Text = "Song title" })
+		text(o, "Artist", { Position = UDim2.fromOffset(16, 220), Size = UDim2.fromOffset(220, 24), FontFace = BODY, TextSize = 17, TextColor3 = MUTED, TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Text = "Artist" })
+	end
+end
+
+-- 142d / 142l: an actual passport, an ID page and a stamp page
+Build.STAMP_TILT = { -10, 6, -4, 8, -8, 4 }
+local function passport(root: Frame)
+	clearOld(root, { "Passport", "PassportShadow", "FindRival", "FindRivalShadow", "Explore", "ExploreShadow" })
+	local book = new("Frame", { Name = "Passport", Position = UDim2.fromOffset(514, 96), Size = UDim2.fromOffset(740, 470), BackgroundTransparency = 1, Visible = false }, root)
+	local cover = slab(book, "Cover", 0, 0, 740, 470, LILAC, 26, 10, 6)
+	local left = new("Frame", { Name = "Left", Position = UDim2.fromOffset(16, 16), Size = UDim2.fromOffset(350, 438), BackgroundColor3 = CREAM }, cover)
+	corner(left, 16)
+	stroke(left, 4)
+	local right = new("Frame", { Name = "Right", Position = UDim2.fromOffset(374, 16), Size = UDim2.fromOffset(350, 438), BackgroundColor3 = CREAM }, cover)
+	corner(right, 16)
+	stroke(right, 4)
+	text(left, "Title", { Position = UDim2.fromOffset(22, 20), Size = UDim2.fromOffset(310, 32), FontFace = HEAD, TextSize = 26, TextXAlignment = Enum.TextXAlignment.Left, Text = "SEOUL PASSPORT" })
+	text(left, "Sub", { Position = UDim2.fromOffset(22, 52), Size = UDim2.fromOffset(310, 20), FontFace = BODY, TextSize = 15, TextColor3 = MUTED, TextXAlignment = Enum.TextXAlignment.Left, Text = "서울 여권 · ROOKIE" })
+	local photo = new("Frame", { Name = "Photo", Position = UDim2.fromOffset(24, 92), Size = UDim2.fromOffset(116, 146), Rotation = -3, BackgroundColor3 = CREAM }, left)
+	corner(photo, 10)
+	stroke(photo, 4)
+	local av = new("ImageLabel", { Name = "Avatar", Position = UDim2.fromOffset(7, 7), Size = UDim2.new(1, -14, 1, -32), BackgroundColor3 = BLUE, ScaleType = Enum.ScaleType.Crop, Image = "" }, photo)
+	corner(av, 5)
+	new("UIStroke", { Color = INK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, av)
+	for _, spec in { { "NameKey", "NAME", 100, BODY, 14, MUTED }, { "Name", "Player", 120, HEAD, 19, INK }, { "AgencyKey", "AGENCY", 160, BODY, 14, MUTED }, { "Agency", "Starlight Ent.", 180, HEAD, 17, INK } } do
+		text(left, spec[1], { Position = UDim2.fromOffset(158, spec[3]), Size = UDim2.fromOffset(176, 24), FontFace = spec[4], TextSize = spec[5], TextColor3 = spec[6], TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left, Text = spec[2] })
+	end
+	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(22, 262), Size = UDim2.fromOffset(306, 4), BackgroundColor3 = INK, BackgroundTransparency = 0.78, BorderSizePixel = 0 }, left)
+	text(left, "Prize", { Position = UDim2.fromOffset(22, 280), Size = UDim2.fromOffset(306, 130), FontFace = BODY, TextSize = 18, TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = "All 6 stamps:\n<font size=\"21\"><b>500 coins + a pack ticket + the Seoul Rookie title</b></font>" })
+	local rewards = new("Frame", { Name = "Rewards", Position = UDim2.fromOffset(16, 284), Size = UDim2.fromOffset(318, 140), BackgroundTransparency = 1, Visible = false }, left)
+	for i, spec in { { "Coins", "500", "COINS", YELLOW }, { "Ticket", "×1", "PACK TICKET", PINK }, { "Title", "★", "TITLE", LILAC } } do
+		local x = 6 + (i - 1) * 106
+		local t = slab(rewards, spec[1], x, 0, 88, 88, spec[4], 16, 4, 4)
+		text(t, "Amount", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 24, Text = spec[2] })
+		text(rewards, spec[1] .. "Label", { Position = UDim2.fromOffset(x - 10, 100), Size = UDim2.fromOffset(108, 20), FontFace = HEAD, TextSize = 13, Text = spec[3] })
+	end
+	for i = 1, 6 do
+		local col, row = (i - 1) % 3, (i - 1) // 3
+		local x, y = 24 + col * 110, 44 + row * 184
+		local s = new("Frame", { Name = "Slot" .. i, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(92, 92), BackgroundColor3 = SLOT }, right)
+		corner(s, 46)
+		new("UIStroke", { Color = INK, Thickness = 4, Transparency = 0.55, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, s)
+		text(s, "Word", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 13, Text = "?" })
+		text(right, "Name" .. i, { Position = UDim2.fromOffset(x - 8, y + 100), Size = UDim2.fromOffset(108, 22), FontFace = BODY, TextSize = 15, TextColor3 = MUTED, Text = "PACKS" })
+	end
+	local fr = button(root, "FindRival", 736, 636, 300, 66, RED, "FIND A RIVAL", 24, HEAD, 6)
+	fr.TextColor3 = WHITE
+	button(root, "Explore", 1062, 636, 280, 66, CREAM, "EXPLORE SEOUL", 20, HEAD, 6)
+	for _, n in { "FindRival", "FindRivalShadow", "Explore", "ExploreShadow" } do
+		root[n].Visible = false
+	end
+end
+
+-- 142h: how a duel works, four photocards revealed one per NEXT
+local function duel(root: Frame)
+	clearOld(root, { "Duel" })
+	local d = new("Frame", { Name = "Duel", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false }, root)
+	for i, spec in { { "The stake", "A reel rolls the coins you both put in.", YELLOW }, { "The vote", "Both pick Song or Choreography.", LILAC }, { "7 rounds", "Name it first for +1. Longer clips are worth less.", BLUE }, { "Win it all", "The winner takes the stake. The loser still gets 10.", MINT } } do
+		local x = math.floor(640 + (i - 2.5) * 290 - 127)
+		local c = slab(d, "Card" .. i, x, 330, 254, 300, CREAM, 22, 8, 5)
+		local art = new("Frame", { Name = "Art", Position = UDim2.fromOffset(14, 14), Size = UDim2.fromOffset(226, 112), BackgroundColor3 = spec[3] }, c)
+		corner(art, 14)
+		stroke(art, 4)
+		text(art, "Num", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 56, Text = tostring(i) })
+		text(c, "Title", { Position = UDim2.fromOffset(18, 138), Size = UDim2.fromOffset(218, 30), FontFace = HEAD, TextSize = 23, TextXAlignment = Enum.TextXAlignment.Left, Text = spec[1] })
+		text(c, "Line", { Position = UDim2.fromOffset(18, 174), Size = UDim2.fromOffset(218, 110), FontFace = BODY, TextSize = 18, TextColor3 = C("4A4458"), TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top, Text = spec[2] })
+	end
+end
+
+local function stampPop(frames: Instance)
+	clearOld(frames, { "TutorialStamp" })
+	local root = new("Frame", { Name = "TutorialStamp", Size = UDim2.fromOffset(1280, 720), BackgroundTransparency = 1, Visible = false, ZIndex = PASSPORT_Z })
+	local sh = new("Frame", { Name = "DiscShadow", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(648, 328), Size = UDim2.fromOffset(180, 180), BackgroundColor3 = INK, ZIndex = PASSPORT_Z }, root)
+	corner(sh, 90)
+	local disc = new("Frame", { Name = "Disc", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(640, 320), Size = UDim2.fromOffset(180, 180), Rotation = -12, BackgroundColor3 = PINK, ZIndex = PASSPORT_Z + 1 }, root)
+	corner(disc, 90)
+	stroke(disc, 6)
+	local ring = new("Frame", { Name = "Ring", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.new(1, -22, 1, -22), BackgroundTransparency = 1, ZIndex = PASSPORT_Z + 2 }, disc)
+	corner(ring, 80)
+	new("UIStroke", { Color = INK, Thickness = 3, Transparency = 0.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, ring)
+	text(disc, "Seoul", { Position = UDim2.fromOffset(0, 44), Size = UDim2.new(1, 0, 0, 16), FontFace = BODY, TextSize = 14, Text = "SEOUL", ZIndex = PASSPORT_Z + 2 })
+	text(disc, "Word", { Position = UDim2.fromOffset(10, 62), Size = UDim2.new(1, -20, 0, 34), FontFace = HEAD, TextSize = 26, Text = "PACKS", ZIndex = PASSPORT_Z + 2 })
+	local star = text(disc, "Star", { Position = UDim2.fromOffset(0, 100), Size = UDim2.new(1, 0, 0, 34), FontFace = HEAD, TextSize = 30, TextColor3 = CREAM, Text = "★", ZIndex = PASSPORT_Z + 2 })
+	new("UIStroke", { Color = INK, Thickness = 2 }, star)
+	local coins = chip(root, "Coins", 640, 450, 24)
+	coins.ZIndex = PASSPORT_Z + 1
+	for _, d in coins:GetDescendants() do
+		if d:IsA("GuiObject") then
+			d.ZIndex = PASSPORT_Z + 2
+		end
+	end
+	root.Parent = frames
+end
+
+local function bar(hud: Instance)
+	local tc = hud:FindFirstChild("TopCenter")
+	clearOld(tc, { "Passport", "PassportShadow" })
+	local w, h = 560, 54
+	local sh = new("Frame", { Name = "PassportShadow", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(645, 15), Size = UDim2.fromOffset(w, h), BackgroundColor3 = INK, Visible = false }, tc)
+	corner(sh, 18)
+	local b = new("Frame", { Name = "Passport", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(640, 10), Size = UDim2.fromOffset(w, h), BackgroundColor3 = CREAM, Visible = false }, tc)
+	corner(b, 18)
+	stroke(b, 5)
+	text(b, "Label", { Position = UDim2.fromOffset(16, 0), Size = UDim2.fromOffset(150, h), FontFace = HEAD, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, Text = "SEOUL PASSPORT" })
+	for i = 1, 6 do
+		local d = new("Frame", { Name = "Dot" .. i, AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 166 + (i - 1) * 27, 0.5, 0), Size = UDim2.fromOffset(22, 22), BackgroundColor3 = DOT }, b)
+		corner(d, 11)
+		stroke(d, 3)
+		text(d, "Mark", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 12, Text = "✓", Visible = false })
+	end
+	text(b, "Next", { Position = UDim2.fromOffset(336, 0), Size = UDim2.fromOffset(146, h), FontFace = BODY, TextSize = 16, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Next: <b>PACKS</b> 12m" })
+	local go = new("TextButton", { Name = "Go", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.fromOffset(60, 40), BackgroundColor3 = MINT, FontFace = HEAD, TextSize = 16, TextColor3 = INK, Text = "GO", AutoButtonColor = false }, b)
+	corner(go, 12)
+	stroke(go, 4)
+end
+
+local function kit()
+	local assets = game:GetService("ReplicatedStorage"):WaitForChild("Assets")
+	clearOld(assets, { "TrailDot" })
+	new("Part", { Name = "TrailDot", Shape = Enum.PartType.Cylinder, Size = Vector3.new(0.2, 1.5, 1.5), Material = Enum.Material.Neon, Color = YELLOW, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Transparency = 0.1 }, assets)
+	local pin = assets.Waypoint.Pin
+	clearOld(pin, { "NextTag" })
+	local t = text(pin, "NextTag", { AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.5, 22, 0, 8), Size = UDim2.fromOffset(58, 24), BackgroundTransparency = 0, BackgroundColor3 = YELLOW, FontFace = HEAD, TextSize = 13, Text = "NEXT", Rotation = 8, Visible = false, ZIndex = 3 })
+	corner(t, 8)
+	stroke(t, 3)
+end
+
+function Build.Passport()
+	local interface = game:GetService("ReplicatedStorage").Assets.ClientGui.Interface
+	local frames = interface.Frames
+	local root = frames:FindFirstChild("Tutorial") or Build.Build(frames)
+	arrival(root)
+	guess(root)
+	passport(root)
+	duel(root)
+	stampPop(frames)
+	bar(interface.HUD)
+	jaeCoach(interface)
+	kit()
+	local center = require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons)
+	center.Apply(root)
+	center.Apply(interface.Coach)
 end
 
 function Build.Build(frames: Instance): Frame

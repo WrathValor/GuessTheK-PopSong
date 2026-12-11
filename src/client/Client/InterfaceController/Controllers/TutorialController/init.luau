@@ -11,11 +11,11 @@
 -- DoneRoll card's free first song card went with the song roll: the first free photocard pack
 -- comes after picking a bias instead, AlbumConstants.FIRST_ALBUM_KEY.)
 -- Settings → "Replay tutorial" opens the Welcome card again.
--- The K-POPPED! onboarding (./Flow) now runs first join instead: its Hello and All set cards
--- are views here too, the practice round is one of its steps (its "You're ready!" card is
--- skipped then), and it resumes at the saved step (Settings.Onboard) until it's "Done".
--- Replay tutorial restarts it (SettingsService "OnboardReplay").
---   Interface:Open("Tutorial", "Welcome" | "Done" | "Hello" | "AllSet" | "None", endPacket | opts?)
+-- Since 11 Dec 2026 "First day in Seoul" with Jae (./Flow, v3 boards 142a–l) runs first join
+-- instead: its Arrival, Guess, Passport booklet and Duel cards are views here, and it carries on
+-- after a rejoin (stamps already earned are passed by) until Settings.Onboard is "Done".
+-- Replay tutorial restarts it (SettingsService "OnboardReplay"; no coins the second time).
+--   Interface:Open("Tutorial", "Welcome" | "Done" | "Arrival" | "Guess" | "Passport" | "Duel" | "None", endPacket?)
 
 -- -------------------------------- Services -------------------------------- --
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -43,12 +43,6 @@ local DuelRemote = Bridgenet.ReferenceBridge("DuelRemote")
 local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
 local ME = tostring(LOCAL_PLAYER.UserId)
 
--- 12345 → "12,345"
-local function commas(n: number): string
-	local s = tostring(math.floor(n))
-	local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
-	return (out:gsub("^,", ""))
-end
 local WELCOME_DELAY = 0.6 -- seconds after the loading screen goes before the Welcome card
 
 -- the coach marks, in the order they show
@@ -82,11 +76,6 @@ local function markDone()
 	SettingsRemote:Fire({ Action = "TutorialDone" })
 end
 
-local function tutorialDone(): boolean
-	local ok, v = pcall(PlayerData.Settings.TutorialDone.Get)
-	return ok and v == true
-end
-
 -- the onboarding's saved step ("" = not started, "Done" = finished or skipped)
 local function onboard(): string?
 	local ok, v = pcall(PlayerData.Settings.Onboard.Get)
@@ -113,26 +102,10 @@ function Tutorial:Initialize(interface)
 	local welcome, done = self._frame.Welcome, self._frame.Done
 	self._flow = Flow.new(self, interface, frames)
 	j:Add(self._flow, "Destroy")
-	local hello, allSet = self._frame.Hello, self._frame.AllSet
-	j:Add(hello.Go.Activated:Connect(function()
-		Sounds.Play("Click")
-		self._flow:Hello("Go")
-	end))
-	j:Add(hello.Skip.Activated:Connect(function()
-		self._flow:Hello("Skip")
-		self._flow:Skip()
-	end))
-	j:Add(allSet.QuickPlay.Activated:Connect(function()
-		Sounds.Play("Click")
-		self._interface:Close(self.Name)
-		task.delay(0.4, function()
-			QueueRemote:Fire("Search") -- a background duel search (HUDController/Search's pill)
-		end)
-	end))
-	j:Add(allSet.Lobby.Activated:Connect(function()
-		Sounds.Play("Click")
-		self._interface:Close(self.Name)
-	end))
+	-- (the Seoul Passport's views wire their own buttons: ./Flow)
+	if not self._frame:FindFirstChild("Arrival") then
+		warn("[Tutorial] Frames.Tutorial has no Arrival: run TutorialController/Build.Passport in Studio")
+	end
 
 	j:Add(welcome.Play.Activated:Connect(function()
 		Sounds.Play("Click")
@@ -165,7 +138,10 @@ function Tutorial:Initialize(interface)
 				return
 			end
 			SettingsRemote:Fire({ Action = "OnboardReplay" })
-			self._flow:Start(nil, true)
+			task.delay(0.5, function() -- (the step reset reaches this client first)
+				self._interface:Close("Settings")
+				self._flow:Start(true)
+			end)
 		end))
 	end
 
@@ -191,13 +167,6 @@ function Tutorial:Initialize(interface)
 	j:Add(QueueRemote:Connect(function(packet)
 		if type(packet) == "table" and packet.Message == "LeftQueue" then
 			self._tips:Hide()
-			if self._flow:Practising() then
-				task.delay(1, function() -- (the End packet comes first when the game finished)
-					if self._flow:Practising() then
-						self._flow:Practised(nil)
-					end
-				end)
-			end
 		end
 	end), "Disconnect")
 
@@ -226,8 +195,7 @@ function Tutorial:Initialize(interface)
 		end
 		local step = onboard()
 		if step and step ~= "Done" and not LOCAL_PLAYER:GetAttribute("Stage") and self._interface.ActiveController == nil then
-			-- a returning player (done the old tutorial) gets the short version
-			self._flow:Start(if step == "" or step == "Welcome" then nil else step, tutorialDone())
+			self._flow:Start()
 		end
 	end)
 end
@@ -242,45 +210,28 @@ function Tutorial:_show(view: string, packet: any?)
 	self._frame.Done.Visible = view == "Done"
 	self._frame.DoneShadow.Visible = view == "Done"
 	for _, name in { "Hello", "AllSet" } do
-		self._frame[name].Visible = view == name
-		self._frame[name .. "Shadow"].Visible = view == name
-	end
-	local opts = if type(packet) == "table" then packet else {}
-	if view == "Hello" then
-		local hello = self._frame.Hello
-		hello.Badge.Text = if opts.Returning then "WELCOME BACK TO" else "WELCOME TO"
-		hello.Steps.Step4.Visible = not opts.Returning
-		-- a returning player's song collection became coins + tickets (Modules/KPoppedMigration)
-		local okC, welcomeCoins = pcall(PlayerData.Rewards.WelcomeCoins.Get)
-		local okT, welcomeTickets = pcall(PlayerData.Rewards.WelcomeTickets.Get)
-		welcomeCoins = if okC and type(welcomeCoins) == "number" then welcomeCoins else 0
-		welcomeTickets = if okT and type(welcomeTickets) == "number" then welcomeTickets else 0
-		local gift = if welcomeCoins > 0 and welcomeTickets > 0 then `{commas(welcomeCoins)} coins and {welcomeTickets} {if welcomeTickets == 1 then "ticket" else "tickets"}`
-			elseif welcomeCoins > 0 then `{commas(welcomeCoins)} coins`
-			else nil
-		hello.Sub.Text = if opts.Returning and gift
-			then `Your songs became {gift}. Now collect photocards, pin them and earn.`
-			elseif opts.Returning then "There's a new way to play: collect photocards, pin them and earn."
-			else "Collect K-pop photocards. Guess the songs. Build your binder."
-	elseif view == "AllSet" then
-		local card = self._frame.AllSet
-		for _, name in { "Coins", "Ticket", "XP" } do
-			card[name].Visible = opts.Paid == true
-			card[name .. "Shadow"].Visible = opts.Paid == true
+		local card = self._frame:FindFirstChild(name)
+		if card then
+			card.Visible = view == name
+			self._frame[name .. "Shadow"].Visible = view == name
 		end
-		card.Sub.Text = if opts.Paid then "Your binder is earning. Here's something for the road:" else "Your binder is earning. Have fun out there!"
-		for i, line in opts.Lines or {} do
-			local l = card:FindFirstChild("Line" .. i)
-			if l then
-				l.Text.Text = line
+	end
+	-- the Seoul Passport's views (./Flow); the arrival shows the street, with no scrim
+	for _, name in { "Arrival", "Guess", "Passport", "Duel" } do
+		local card = self._frame:FindFirstChild(name)
+		if card then
+			card.Visible = view == name
+		end
+	end
+	if view ~= "Passport" then
+		for _, name in { "FindRival", "FindRivalShadow", "Explore", "ExploreShadow" } do
+			local b = self._frame:FindFirstChild(name)
+			if b then
+				b.Visible = false
 			end
 		end
-		Sounds.Play("Win")
-		if opts.Paid then
-			Sounds.Play("Success")
-			Juice.Pop(card.Coins, 0.15)
-		end
 	end
+	self._frame.Scrim.Visible = view ~= "Arrival"
 	local done = self._frame.Done
 	if view == "Done" then
 		self._tips:Hide()
@@ -306,11 +257,6 @@ function Tutorial:_show(view: string, packet: any?)
 end
 
 function Tutorial:Activate(view: string?, packet: any?)
-	-- the onboarding's practice round: its End (or "no free stage") goes back to the flow
-	if self._flow:Practising() and (view == "Done" or view == "Welcome") then
-		self._flow:Practised(if view == "Done" then packet else nil)
-		view = "None"
-	end
 	self:_show(view or "Welcome", packet)
 	-- a cheerful sting as the card pops in (the Done card's coins chime follows on its own)
 	-- the Welcome card uses the shared frame "Open" sound (Interface:Open); Done adds the win jingle
