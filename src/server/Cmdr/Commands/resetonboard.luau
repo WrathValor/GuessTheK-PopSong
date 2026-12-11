@@ -1,7 +1,7 @@
 --| resetonboard
--- Makes a player new to the K-POPPED! onboarding (TutorialController/Flow) again: no saved step,
--- the old tutorial not done (so the full version with the practice round), and the All set
--- rewards and the 500-coin Payout gift claimable again. Tells you what was there first.
+-- Makes a player new to the onboarding (TutorialController/Flow, the Seoul Passport) again: no
+-- saved step, no stamps, the finale's rewards claimable again, no bias and the free first pack
+-- unused (so the Packs stop runs group → pack → bias). Tells you what was there first.
 -- Rejoin after (the onboarding starts on join).
 
 return {
