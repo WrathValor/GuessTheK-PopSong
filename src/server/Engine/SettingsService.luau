@@ -69,7 +69,7 @@ local ONBOARD_DETAIL = {
 	Binder = "BinderShown",
 	Stages = "StagesShown",
 	Play = "PlayShown",
-	Encore = "EncoreShown",
+	Rooms = "RoomsShown",
 	Events = "EventsShown",
 }
 local Upgrades = require(ReplicatedStorage.Modules.Library.Upgrades)

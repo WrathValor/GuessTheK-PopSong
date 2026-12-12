@@ -280,7 +280,7 @@ AnalyticsEvents.Funnels = {
 	-- 2026 the Seoul Passport (boards 141a–i): the cold-open guess, then a step per stamp. Stops a
 	-- player already has (a resumed run) are missing. Skipping it is the "Onboard" "Skipped" setting
 	-- event. (Was Welcome, Bias, FirstPack, Pin, Upgrade, Practice, FreePacks, Collect, Done.)
-	Onboard = { "Guess", "Packs", "FirstPack", "Binder", "Stages", "Play", "Encore", "Events", "Done" },
+	Onboard = { "Guess", "Packs", "FirstPack", "Binder", "Stages", "Play", "Rooms", "Events", "Done" },
 	-- the same onboarding in detail (Analytics.OnboardStep, one session per player): each screen
 	-- shown, then the thing it asks for done, so the gap shows which instruction loses people.
 	-- Logged only while the onboarding runs; steps a player skips past (a bias already picked,
@@ -289,7 +289,8 @@ AnalyticsEvents.Funnels = {
 	-- OnboardSkipped (the screen they were on, seconds into the onboarding). Added 2 Dec 2026.
 	OnboardSteps = {
 		"GuessShown", "Started", "PacksShown", "GroupPicked", "FirstPackOpened", "BinderShown", "Pinned",
-		"StagesShown", "PlayShown", "EncoreShown", "EventsShown", "Done",
+		"StagesShown", "PlayShown", "RoomsShown", "EventsShown", "Done",
+		-- (RoomsShown took EncoreShown's place 12 Dec 2026)
 		-- (Seoul Passport, 11 Dec 2026; was Welcome … UpgradeShown, UpgradeBought, FreePacksShown,
 		-- FreePackOpened, CollectShown, Collected, Done)
 		-- (no Practice steps: the practice game left the onboarding the day this was added; since

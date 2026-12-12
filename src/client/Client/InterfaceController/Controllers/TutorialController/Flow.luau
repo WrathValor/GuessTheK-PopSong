@@ -20,7 +20,8 @@
 --     Binder  142g: the Binder button pops in; tour (pins / sets / groups), pin the new card
 --     Stages  142h: walk to a duel stage; four "how a duel works" cards; keep going or wait there
 --     Play    142i: the PLAY button pops in; tour (tabs / a mode card / matchmaking)
---     Encore  142j: Encore Run in the Solo tab: RUN, or Maybe later (the stamp stays empty)
+--     Rooms   walk to the fan room apartments, WALK IN, EDIT ROOM with a short tour, then free play
+--             in it until they say they're done (or walk out)
 --     Events  142k: the Events button pops in; tour (what's on / missions / the shop)
 --   Each stamp lands the same way (Frames.TutorialStamp: thump, +25, a dot fills).
 --   Done     – 142l: the booklet in gold, the rewards (SettingsService "OnboardDone": 500 coins, a
@@ -63,6 +64,7 @@ local Build = require(script.Parent.Build)
 local LOCAL_PLAYER = Players.LocalPlayer
 local QueueRemote = Bridgenet.ReferenceBridge("QueueRemote")
 local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
+local RoomRemote = Bridgenet.ReferenceBridge("RoomRemote")
 
 local PAD = 10 -- design px of lit space around the part
 local GAP = 26 -- design px between the bubble and the lit part
@@ -220,7 +222,6 @@ function Flow.new(tutorial: any, interface: any, frames: Frame)
 	self._pressed = nil :: string? -- "Next" | "Alt" | "Tour" (the bubble's buttons)
 	self._pick = nil :: number? -- the Guess card's answer
 	self._choice = nil :: string? -- the arrival / finale buttons
-	self._later = {} :: { [string]: boolean } -- stops put off this run (Encore's Maybe later)
 	self._visited = {} :: { [string]: boolean } -- stops done this run
 	self._replay = false
 	self._target3d = nil :: (() -> Vector3?)? -- where the trail leads
@@ -652,7 +653,7 @@ end
 -- the calm HUD on (all not taught yet hidden) or off (everything back)
 function Flow:_calm(on: boolean)
 	if on then
-		local taught = { Packs = self:_has("Packs"), Binder = self:_has("Packs"), Play = self:_has("Stages"), Events = self:_has("Encore") or self._later.Encore == true }
+		local taught = { Packs = self:_has("Packs"), Binder = self:_has("Packs"), Play = self:_has("Stages"), Events = self:_has("Rooms") }
 		for key, paths in CALM do
 			if not taught[key] then
 				for _, path in paths do
@@ -836,7 +837,7 @@ end
 -- the first stamp not on the passport yet
 function Flow:_nextStop(): string?
 	for _, s in Constants.STAMPS do
-		if not self:_has(s.Key) and not self._later[s.Key] then
+		if not self:_has(s.Key) then
 			return s.Key
 		end
 	end
@@ -1037,7 +1038,7 @@ function Flow:_passport(complete: boolean): string?
 	for _, s in Constants.STAMPS do
 		all = all and self:_has(s.Key)
 	end
-	-- (a stop put off with Maybe later leaves its slot open: the finale is a welcome, not "complete")
+	-- (a stop left undone keeps its slot open: the finale is a welcome, not "complete")
 	left.Title.Text = if complete and all then "PASSPORT COMPLETE!" elseif complete then "WELCOME TO SEOUL!" else "SEOUL PASSPORT"
 	left.Sub.Text = if complete then "SEOUL ROOKIE · DAY 1" else "서울 여권 · ROOKIE"
 	left.PlayerName.Text = LOCAL_PLAYER.DisplayName
@@ -1072,7 +1073,7 @@ function Flow:_passport(complete: boolean): string?
 	if complete then
 		Sounds.Play("Win")
 		Juice.Stagger({ left.Rewards.Coins, left.Rewards.Ticket, left.Rewards.GenPack }, 0.2)
-		self:_say(book, { Title = "You're a natural!", Body = if all then "Everything's unlocked now. Ready for a real duel?" else "Everything's unlocked now. Try an Encore Run from PLAY any time!", Side = "Left", Ring = false })
+		self:_say(book, { Title = "You're a natural!", Body = "Everything's unlocked now. Ready for a real duel?", Side = "Left", Ring = false })
 		self:_wait(function()
 			return self._choice ~= nil
 		end)
@@ -1335,53 +1336,118 @@ function Flow:_play()
 	if not self._running or play.State ~= "Active" then
 		return
 	end
+	self._interface:Close("Play") -- (the next stop is out on the street)
+	task.wait(0.45)
 	self:_stamp("Play")
 end
 
--- 142j: one Encore Run, offered (RUN) and not forced (Maybe later)
-function Flow:_encore()
-	send("Encore")
-	local play = self._interface:GetController("Play")
-	local encore = self._interface:GetController("Encore")
-	while self._running and encore.State ~= "Active" do
-		if play.State ~= "Active" then
-			-- PLAY was closed: back to its button
-			self:_say(self._hud.Menu.QuickPlay, { Title = "Try an Encore Run", Body = "Tap PLAY, then Encore Run.", Dim = true, Side = "Above", Alt = "Maybe later" })
-			local pressed = self:_press(function()
-				return play.State == "Active"
-			end)
-			if pressed == "Alt" then
-				self._later.Encore = true
-				self:_hide()
-				return
+-- their fan room: the walk to the apartments, WALK IN, Jae shows the editor once, then it's theirs
+-- to play with for as long as they like (the stamp when they say they're done, or walk out)
+function Flow:_rooms()
+	send("Rooms")
+	local rooms = self._interface:GetController("Rooms")
+	local decorate = self._interface:GetController("Decorate")
+	local function inRoom(): number?
+		return LOCAL_PLAYER:GetAttribute("InRoom")
+	end
+	local function home(): boolean
+		return inRoom() == LOCAL_PLAYER.UserId
+	end
+	if not inRoom() then
+		self:_walk("Rooms", function()
+			return placeAt("FanRooms")
+		end, function()
+			return rooms.State == "Active" or decorate.State == "Active" or inRoom() ~= nil
+		end, "You've got your own room", "Every fan gets one, up in the apartments. Follow the trail!")
+		if not self._running then
+			return
+		end
+	end
+	if not inRoom() and decorate.State == "Inactive" then
+		if rooms.State ~= "Active" then
+			self._interface:Open("Rooms")
+			self:_opened("Rooms")
+		end
+		self:_say(rooms._frame.Mine.WalkIn, { Title = "This one's yours", Body = "Tap WALK IN to see it.", Dim = true, Side = "Right", Skip = "Tutorial" })
+		-- (closed for a whole second: one screen closes before the next opens, or the room is loading)
+		local closedAt = nil
+		self:_wait(function()
+			if rooms.State ~= "Inactive" or decorate.State ~= "Inactive" then
+				closedAt = nil
+			else
+				closedAt = closedAt or os.clock()
 			end
-			self:_opened("Play")
-		else
-			play:_showTab("Solo")
-			self:_say(play._frame.Pages.Solo.Encore, { Title = "Try an Encore Run", Body = "Run down the street through song gates. Three hearts, no waiting!", Button = "RUN", Alt = "Maybe later", Dim = true, Side = "Right" })
-			local pressed = self:_press(function()
-				return play.State ~= "Active" or encore.State == "Active"
+			return inRoom() ~= nil or (closedAt ~= nil and os.clock() - closedAt > 1)
+		end)
+		self:_hide()
+	end
+	if not self._running or not inRoom() then
+		return -- closed early: the passport keeps Rooms as the next stop
+	end
+	local bar = self._hud.Room.Bar
+	if not home() then
+		-- visiting someone else's: theirs comes after
+		self:_say(bar.Leave, { Title = "Nice place!", Body = "Now let's see yours. Tap LEAVE.", Side = "Above", Skip = "Tutorial" })
+		self:_wait(function()
+			return inRoom() == nil or home()
+		end)
+		self:_hide()
+		return
+	end
+	local toured, tried = false, false
+	while self._running and home() do
+		if decorate._session then
+			tried = true
+			self:_opened("Decorate")
+			if not toured then
+				toured = true
+				local f = decorate._frame
+				self:_tour(decorate, {
+					{ Target = f.Catalog, Title = "Furniture for your room", Body = "Tap a piece to add it. New ones cost coins when you save.", Side = "Right" },
+					{ Target = f.Hint, Title = "Moving and painting is free", Body = "Drag a piece to move it. Tap it to paint it, or to put your cards on show.", Side = "Above" },
+					{ Target = f.Save, Title = "SAVE keeps it", Body = "Have a play! Take as long as you like.", Side = "Above", Button = "LET ME TRY" },
+				})
+			end
+			-- all theirs, until the editor closes (the card picker over it keeps the session)
+			self:_wait(function()
+				return decorate._session == nil
 			end)
-			if pressed == "Alt" then
-				self._later.Encore = true
-				self:_hide()
-				self._interface:Close("Play")
-				task.wait(0.45)
-				return
-			elseif pressed == "Next" then
-				self:_hide()
-				play:Start("Encore")
-				self:_opened("Encore")
+			task.wait(0.4)
+		elseif not tried then
+			self:_say(bar.Edit, { Title = "Welcome home!", Body = "Friends can visit you here. Tap EDIT ROOM to make it yours.", Dim = true, Side = "Above", Skip = "Tutorial" })
+			self:_wait(function()
+				return decorate._session ~= nil or not home()
+			end)
+			self:_hide()
+		else
+			self:_say(nil, { Title = "Now it feels like home", Body = "Come back any time: the apartments are on the street.", Button = "I'M DONE", Alt = "Keep editing", At = "Top" })
+			local pressed = self:_press(function()
+				return decorate._session ~= nil or not home()
+			end)
+			self:_hide()
+			if pressed == "Next" then
+				break
+			elseif pressed == "Alt" then
+				self._interface:Open("Decorate")
+				self:_wait(function()
+					return decorate._session ~= nil or not home()
+				end, 8)
 			end
 		end
 	end
-	self:_hide()
-	-- one run, then back on the street
-	self:_wait(function()
-		return encore.State ~= "Active" and self._interface.ActiveController == nil
-	end, 900)
-	if self._running then
-		self:_stamp("Encore")
+	if not self._running then
+		return
+	end
+	self:_stamp("Rooms")
+	-- back on the street for the next stop (asked again if the server's ENTER_GAP dropped it)
+	for _ = 1, 3 do
+		if not self._running or not inRoom() then
+			break
+		end
+		RoomRemote:Fire({ Action = "Leave" })
+		self:_wait(function()
+			return inRoom() == nil
+		end, 2.5)
 	end
 end
 
@@ -1441,7 +1507,7 @@ local STEPS = {
 	Binder = Flow._binder,
 	Stages = Flow._stages,
 	Play = Flow._play,
-	Encore = Flow._encore,
+	Rooms = Flow._rooms,
 	Events = Flow._events,
 }
 
@@ -1453,7 +1519,6 @@ function Flow:Start(replay: boolean?)
 	self._running = true
 	self._token += 1
 	local token = self._token
-	self._later = {}
 	self._visited = {}
 	self._replay = replay == true
 	LOCAL_PLAYER:SetAttribute("Onboarding", true)

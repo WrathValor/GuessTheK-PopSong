@@ -6,7 +6,7 @@
 --     Key       the stamp's id (saved as Rewards.Claimed "Stamp_<Key>", the Onboard step name)
 --     Word      on the stamp and the passport slot
 --     Icon      the stamp's icon (Packs, Binder, Events: their HUD buttons' art; Stages, Play,
---               Encore: assets/ui/Passport, made 11 Dec 2026 in the same style)
+--               Rooms: assets/ui/Passport, made Dec 2026 in the same style)
 --     Colour    the stamp's ink
 --     Waypoint  the street waypoint the trail leads to (WaypointConstants key), if it's a place
 --   GUESS_SONGS the cold open's song: one of these mega hits, so nobody's stumped (the three
@@ -26,7 +26,7 @@ return table.freeze({
 		table.freeze({ Key = "Binder", Word = "BINDER", Colour = "FFE07A", Icon = "rbxassetid://117698097103164" }),
 		table.freeze({ Key = "Stages", Word = "STAGES", Colour = "B9A6FF", Icon = "rbxassetid://84493641789521", Waypoint = "Stages" }),
 		table.freeze({ Key = "Play", Word = "PLAY", Colour = "FF5A4E", Icon = "rbxassetid://125692258884563" }),
-		table.freeze({ Key = "Encore", Word = "ENCORE", Colour = "9ED8F5", Icon = "rbxassetid://108220848803565" }),
+		table.freeze({ Key = "Rooms", Word = "ROOMS", Colour = "9ED8F5", Icon = "rbxassetid://116385992342323", Waypoint = "FanRooms" }),
 		table.freeze({ Key = "Events", Word = "EVENTS", Colour = "A7E9B8", Icon = "rbxassetid://100605564771296" }),
 	}),
 	GUESS_SONGS = DuelConstants.TUTORIAL_SONGS,
