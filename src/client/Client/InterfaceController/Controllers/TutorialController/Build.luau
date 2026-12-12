@@ -348,7 +348,7 @@ end
 --   • Assets.Waypoint.Pin.NextTag – the NEXT chip on the waypoint the trail leads to
 local PASSPORT_Z = 320
 local JAE_Z = 50 -- Interface.Coach over Frames and HUD (both 1), under Notify (60)
-Build.BUBBLE_W = 470 -- Jae's bubble width, design px (./Flow sizes its height to the words)
+Build.BUBBLE_W = 360 -- Jae's bubble width, design px (./Flow sizes its height to the words)
 local BUBBLE_W = Build.BUBBLE_W
 local SLOT = C("F1ECF6")
 local DOT = C("E9E3F2")
@@ -422,44 +422,44 @@ local function jaeCoach(interface: Instance)
 
 	local b = new("Frame", { Name = "Bubble", Size = UDim2.fromOffset(BUBBLE_W, 200), BackgroundTransparency = 1, Active = true, ZIndex = z + 2 }, root)
 	new("UIScale", { Name = "Fit" }, b)
-	local sh = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(8, 8), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, ZIndex = z + 2 }, b)
-	corner(sh, 22)
+	local sh = new("Frame", { Name = "Shadow", Position = UDim2.fromOffset(5, 5), Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, ZIndex = z + 2 }, b)
+	corner(sh, 16)
 	-- the pointer: a cream square turned 45°, half under the card's edge (./Flow moves it)
-	local ptr = new("Frame", { Name = "Pointer", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), Rotation = 45, BackgroundColor3 = CREAM, ZIndex = z + 3 }, b)
-	stroke(ptr, 5)
+	local ptr = new("Frame", { Name = "Pointer", AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(20, 20), Rotation = 45, BackgroundColor3 = CREAM, ZIndex = z + 3 }, b)
+	stroke(ptr, 4)
 	local card = new("Frame", { Name = "Card", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, ZIndex = z + 4 }, b)
-	corner(card, 22)
-	stroke(card, 5)
-	local tagl = text(b, "Tag", { Position = UDim2.fromOffset(18, -15), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30), BackgroundTransparency = 0, BackgroundColor3 = PINK, FontFace = HEAD, TextSize = 14, Text = "JAE · YOUR MANAGER", Rotation = -2, ZIndex = z + 6 })
-	corner(tagl, 10)
-	stroke(tagl, 4)
-	new("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12) }, tagl)
-	local skip = new("TextButton", { Name = "Skip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BUBBLE_W - 14, 6), Size = UDim2.fromOffset(150, 32), BackgroundTransparency = 1, FontFace = BODY, TextSize = 15, TextColor3 = C("6B6480"), TextXAlignment = Enum.TextXAlignment.Right, RichText = true, Text = "<u>Skip tour</u>", AutoButtonColor = false, ZIndex = z + 6 }, b)
+	corner(card, 16)
+	stroke(card, 4)
+	local tagl = text(b, "Tag", { Position = UDim2.fromOffset(12, -12), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 22), BackgroundTransparency = 0, BackgroundColor3 = PINK, FontFace = HEAD, TextSize = 11, Text = "JAE · YOUR MANAGER", Rotation = -2, ZIndex = z + 6 })
+	corner(tagl, 8)
+	stroke(tagl, 3)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 9), PaddingRight = UDim.new(0, 9) }, tagl)
+	local skip = new("TextButton", { Name = "Skip", AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromOffset(BUBBLE_W - 12, 2), Size = UDim2.fromOffset(120, 24), BackgroundTransparency = 1, FontFace = BODY, TextSize = 13, TextColor3 = C("6B6480"), TextXAlignment = Enum.TextXAlignment.Right, RichText = true, Text = "<u>Skip tour</u>", AutoButtonColor = false, ZIndex = z + 6 }, b)
 	skip:SetAttribute("NoButtonScale", true)
 	-- Jae's photocard (142a: "portrait")
-	local photo = new("Frame", { Name = "Photo", Position = UDim2.fromOffset(18, 30), Size = UDim2.fromOffset(86, 106), Rotation = -5, BackgroundColor3 = CREAM, ZIndex = z + 5 }, b)
-	corner(photo, 8)
-	stroke(photo, 4)
-	local face = new("ViewportFrame", { Name = "Face", Position = UDim2.fromOffset(5, 5), Size = UDim2.new(1, -10, 1, -24), BackgroundColor3 = PINK, Ambient = C("C8C0D8"), LightColor = WHITE, LightDirection = Vector3.new(-1, -1, -1), ZIndex = z + 6 }, photo)
+	local photo = new("Frame", { Name = "Photo", Position = UDim2.fromOffset(14, 20), Size = UDim2.fromOffset(54, 66), Rotation = -5, BackgroundColor3 = CREAM, ZIndex = z + 5 }, b)
+	corner(photo, 6)
+	stroke(photo, 3)
+	local face = new("ViewportFrame", { Name = "Face", Position = UDim2.fromOffset(4, 4), Size = UDim2.new(1, -8, 1, -16), BackgroundColor3 = PINK, Ambient = C("C8C0D8"), LightColor = WHITE, LightDirection = Vector3.new(-1, -1, -1), ZIndex = z + 6 }, photo)
 	corner(face, 4)
-	new("UIStroke", { Color = INK, Thickness = 2.5, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, face)
+	new("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, face)
 	jae(face, 5.6)
 	-- the words: a 6-word headline and one line, the bubble grows to fit them
-	local copy = new("Frame", { Name = "Copy", Position = UDim2.fromOffset(122, 34), Size = UDim2.fromOffset(BUBBLE_W - 140, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = z + 5 }, b)
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, copy)
-	text(copy, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = HEAD, TextSize = 24, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Text = "Free packs, every day", ZIndex = z + 5 })
-	text(copy, "Body", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = BODY_BOLD, TextSize = 18, TextColor3 = C("4A4458"), TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, Text = "You get free packs that refill over time. Each one gives you a card.", ZIndex = z + 5 })
+	local copy = new("Frame", { Name = "Copy", Position = UDim2.fromOffset(80, 26), Size = UDim2.fromOffset(BUBBLE_W - 94, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, ZIndex = z + 5 }, b)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Vertical, Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, copy)
+	text(copy, "Title", { LayoutOrder = 1, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = HEAD, TextSize = 18, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Left, Text = "Free packs, every day", ZIndex = z + 5 })
+	text(copy, "Body", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, FontFace = BODY_BOLD, TextSize = 15, TextColor3 = C("4A4458"), TextWrapped = true, RichText = true, TextXAlignment = Enum.TextXAlignment.Left, Text = "You get free packs that refill over time. Each one gives you a card.", ZIndex = z + 5 })
 	-- the step dots and the one button, along the bottom
-	local foot = new("Frame", { Name = "Foot", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, -14), Size = UDim2.new(1, 0, 0, 54), BackgroundTransparency = 1, ZIndex = z + 5 }, b)
-	local dots = new("Frame", { Name = "Dots", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 122, 0.5, 0), Size = UDim2.fromOffset(170, 20), BackgroundTransparency = 1, ZIndex = z + 5 }, foot)
-	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, dots)
+	local foot = new("Frame", { Name = "Foot", AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, -10), Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, ZIndex = z + 5 }, b)
+	local dots = new("Frame", { Name = "Dots", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 80, 0.5, 0), Size = UDim2.fromOffset(130, 16), BackgroundTransparency = 1, ZIndex = z + 5 }, foot)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, dots)
 	for i = 1, 4 do
-		local d = new("Frame", { Name = "Dot" .. i, LayoutOrder = i, Size = UDim2.fromOffset(14, 14), BackgroundColor3 = DOT, ZIndex = z + 5 }, dots)
-		corner(d, 7)
-		new("UIStroke", { Color = INK, Thickness = 3, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, d)
+		local d = new("Frame", { Name = "Dot" .. i, LayoutOrder = i, Size = UDim2.fromOffset(10, 10), BackgroundColor3 = DOT, ZIndex = z + 5 }, dots)
+		corner(d, 5)
+		new("UIStroke", { Color = INK, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, d)
 	end
-	text(dots, "Count", { LayoutOrder = 9, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 20), FontFace = BODY, TextSize = 15, TextColor3 = MUTED, Text = " 1 of 3", ZIndex = z + 5 })
-	local nx = button(foot, "Next", BUBBLE_W - 18 - 85, 27, 170, 52, YELLOW, "NEXT", 20, HEAD, 5)
+	text(dots, "Count", { LayoutOrder = 9, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 16), FontFace = BODY, TextSize = 13, TextColor3 = MUTED, Text = " 1 of 3", ZIndex = z + 5 })
+	local nx = button(foot, "Next", BUBBLE_W - 14 - 61, 19, 122, 36, YELLOW, "NEXT", 15, HEAD, 4)
 	nx.ZIndex = z + 6
 	foot.NextShadow.ZIndex = z + 5
 	root.Parent = interface
@@ -658,6 +658,13 @@ local function kit()
 	stroke(t, 3)
 end
 
+-- Jae's bubble and spotlight on their own (the same Edit snippet with .Coach() in place of .Passport())
+function Build.Coach()
+	local interface = game:GetService("ReplicatedStorage").Assets.ClientGui.Interface
+	jaeCoach(interface)
+	require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons).Apply(interface.Coach)
+end
+
 function Build.Passport()
 	local interface = game:GetService("ReplicatedStorage").Assets.ClientGui.Interface
 	local frames = interface.Frames
@@ -668,11 +675,9 @@ function Build.Passport()
 	duel(root)
 	stampPop(frames)
 	bar(interface.HUD)
-	jaeCoach(interface)
+	Build.Coach()
 	kit()
-	local center = require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons)
-	center.Apply(root)
-	center.Apply(interface.Coach)
+	require(game:GetService("ReplicatedStorage").Modules.UI.CenterButtons).Apply(root)
 end
 
 function Build.Build(frames: Instance): Frame

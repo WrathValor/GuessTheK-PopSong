@@ -75,8 +75,8 @@ local MARGIN = 16 -- the bubble keeps this far from the canvas edge
 local TOP = 82 -- design px from the top for a bubble with no part (under the passport bar)
 local W, H = 1280, 720
 local BW = Build.BUBBLE_W
-local PHOTO_BOTTOM = 146 -- the photocard's bottom inside the bubble
-local FOOT = 74 -- room for the step dots and the button
+local PHOTO_BOTTOM = 92 -- the photocard's bottom inside the bubble
+local FOOT = 52 -- room for the step dots and the button
 local C = Color3.fromHex
 local CREAM = C("FBF7F0")
 local MINT = C("A7E9B8")
@@ -378,7 +378,7 @@ end
 function Flow:_fit(): number
 	local scale = self._frames.AbsoluteSize.X / W
 	if UserInputService.TouchEnabled and scale > 0 and scale < 0.8 then
-		return math.clamp(0.72 / scale, 1, 1.3)
+		return math.clamp(0.8 / scale, 1, 1.4)
 	end
 	return 1
 end
@@ -429,7 +429,7 @@ function Flow:_place()
 	local ratio = bubble.Card.AbsoluteSize.X / BW
 	local copyH = if ratio > 0 then bubble.Copy.AbsoluteSize.Y / ratio else 80
 	local foot = bubble.Foot.Visible
-	local bh = math.max(PHOTO_BOTTOM, 34 + copyH + 8) + (if foot then FOOT else 18)
+	local bh = math.max(PHOTO_BOTTOM, 26 + copyH + 4) + (if foot then FOOT else 8)
 	bubble.Size = UDim2.fromOffset(BW, bh)
 	local bw, bv = BW * fit, bh * fit
 
@@ -477,9 +477,9 @@ function Flow:_place()
 		local ptr = bubble.Pointer
 		ptr.Visible = side ~= nil and spec.At ~= "Top"
 		if side == "Below" or side == "Above" then
-			ptr.Position = UDim2.fromOffset(math.clamp((cx - x) / fit, 40, BW - 40), if side == "Below" then 0 else bh)
+			ptr.Position = UDim2.fromOffset(math.clamp((cx - x) / fit, 30, BW - 30), if side == "Below" then 0 else bh)
 		elseif side then
-			ptr.Position = UDim2.fromOffset(if side == "Right" then 0 else BW, math.clamp((cy - y) / fit, 40, bh - 40))
+			ptr.Position = UDim2.fromOffset(if side == "Right" then 0 else BW, math.clamp((cy - y) / fit, 30, bh - 30))
 		end
 	else
 		bubble.Pointer.Visible = false
