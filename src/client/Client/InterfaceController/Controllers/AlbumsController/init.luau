@@ -32,7 +32,7 @@
 -- Quick pick (board 98b, 2 Dec 2026): a new player's first open (opts.First, no bias, free pack
 -- not used) starts on the Quick page: 8 big group tiles (AlbumConstants.QUICK_GROUPS), See all
 -- (the full Bias page), SURPRISE ME, OPEN MY FREE PACK. After that pack the Offer page asks
--- "Which one's your bias?" with a card per member pulled (MAKE … MY BIAS / See all / LATER).
+-- "Which one's your bias?" with everyone in the group, the ones you pulled first (MAKE … MY BIAS / LATER).
 --
 -- Interface:Open("Albums", opts):
 --   opts.Page = "Bias" | "Shop" | "Trade" | "Upgrades" (default Shop; Bias when you have no bias yet)
@@ -185,6 +185,12 @@ end
 local function setName(album): string
 	return if album.Event then `{album.Artist} · {album.Name}` else album.Name
 end
+
+-- the Offer page's cards (_fillOffer)
+local OFFER_ROW = 7 -- more members than this go on two rows
+local OFFER_BIG = Vector2.new(140, 214)
+local OFFER_SMALL = Vector2.new(124, 150)
+local OFFER_GAP = 18
 
 -- every member of a group, newest album first (so the art is their latest era)
 local function groupMembers(artist: string): { { Key: string, Name: string, Art: string, Colour: string? } }
@@ -349,10 +355,9 @@ function AlbumsController.new()
 	self._quick = nil -- the group picked on the Quick page
 	self._quickRows = {} -- artist → the Quick page's tile
 	self._firstGroup = nil -- the group of the free first pack (the Offer page's)
-	self._offerList = {} -- the members you pulled in it
+	self._offerList = {} -- that group's members, the ones you pulled first
 	self._offerPick = nil -- the one tapped on the Offer page
-	self._biasFromQuick = false -- the Bias page opened from Quick's / Offer's See all
-	self._biasFromOffer = false
+	self._biasFromQuick = false -- the Bias page opened from Quick's See all
 	self._waiting = false -- an open / bias request is out
 	self._pull = nil -- the pull on stage (see _startPull)
 	self._token = 0 -- bumps whenever an animation should stop
@@ -532,9 +537,9 @@ function AlbumsController:_fillBias()
 	page.Confirm.Text = if value ~= nil and value == current then "KEEP MY BIAS" else "THIS IS MY BIAS"
 	page.Confirm.BackgroundColor3 = if ready then PINK else C("E3DCCD")
 	page.Confirm.TextTransparency = if ready then 0 else 0.4
-	-- the first pick can't be closed away (but See all from Quick / Offer goes back there)
+	-- the first pick can't be closed away (but See all from Quick goes back there)
 	local first = self._opts.First and current == "" and not PlayerData.Rewards.Claimed.Has(AlbumConstants.FIRST_ALBUM_KEY)
-	showWithShadow(page, "Close", not first or self._biasFromQuick or self._biasFromOffer)
+	showWithShadow(page, "Close", not first or self._biasFromQuick)
 end
 
 function AlbumsController:_confirmBias()
@@ -652,12 +657,13 @@ function AlbumsController:_openQuick()
 	self:_open("First", 1, self._quick)
 end
 
--- after the free pack: a card per member you pulled (best card first), to pick your bias from
+-- after the free pack: pick your bias from the whole group (the members you pulled lead, best card
+-- first; your bias might well be someone you didn't pull)
 function AlbumsController:_showOffer(p)
 	local group = p.Group or self._firstGroup
 	self._firstGroup = group
-	local byKey = {}
-	for _, member in groupMembers(group) do
+	local members, byKey = groupMembers(group), {}
+	for _, member in members do
 		byKey[member.Key] = member
 	end
 	local list, seen = {}, {}
@@ -669,6 +675,11 @@ function AlbumsController:_showOffer(p)
 		if entry and not seen[entry.Key] then
 			seen[entry.Key] = true
 			table.insert(list, entry)
+		end
+	end
+	for _, member in members do
+		if not seen[member.Key] then
+			table.insert(list, member)
 		end
 	end
 	self._offerList = list
@@ -693,12 +704,22 @@ function AlbumsController:_fillOffer()
 			child:Destroy()
 		end
 	end
+	-- one row of big cards, or two rows of smaller ones for a big group (SEVENTEEN is 13)
+	local count = #self._offerList
+	local rows = if count > OFFER_ROW then 2 else 1
+	local size = if rows == 2 then OFFER_SMALL else OFFER_BIG
+	local layout = cards.UIListLayout
+	layout.Wraps = true
+	local width = math.ceil(count / rows) * (size.X + OFFER_GAP) + OFFER_GAP
+	cards.Size = UDim2.fromOffset(width, if rows == 2 then size.Y * 2 + OFFER_GAP * 2 else 250)
+	cards.Position = UDim2.fromOffset(640 - width / 2, if rows == 2 then 134 else 150)
 	local pickedName = nil
 	for i, member in self._offerList do
 		local b = cards.Template:Clone()
 		b.Name = member.Key
 		b.LayoutOrder = i
 		b.Visible = true
+		b.Size = UDim2.fromOffset(size.X, size.Y)
 		b.Label.Text = member.Name
 		b.Photo.BackgroundColor3 = hex(member.Colour, "9ED8F5")
 		b.Photo.Art.Image = member.Art or ""
@@ -719,10 +740,8 @@ function AlbumsController:_fillOffer()
 			end
 		end)
 	end
-	local total = #groupMembers(group)
-	page.Sub.Text = if #self._offerList == 1 then `You pulled a {group} card. Make them your bias?` else `Tap the {group} card you love most.`
-	page.SeeAll.Text = `See all {total} members`
-	page.SeeAll.Visible = total > #self._offerList
+	page.Sub.Text = if count == 1 then `You pulled a {group} card. Make them your bias?` else `Tap the {group} member you love most. You don't need their card yet.`
+	page.SeeAll.Visible = false -- (everyone's here)
 	local earn = math.round((AlbumConstants.BIAS_EARN - 1) * 100)
 	page.Perks.Text = `Your bias is <b>{AlbumConstants.BIAS_PULL_WEIGHT}× as likely</b> in {group} pulls and earns <b>+{earn}%</b> in your binder.`
 	page.Make.Text = if pickedName then string.upper(`Make {pickedName} my bias`) else "TAP YOUR BIAS"
@@ -2841,11 +2860,10 @@ function AlbumsController:Initialize(interface)
 
 	-- bias
 	j:Add(f.Bias.Close.Activated:Connect(function()
-		-- opened from See all on the Quick / Offer page: back there
-		if self._biasFromQuick or self._biasFromOffer then
-			local back = if self._biasFromQuick then "Quick" else "Offer"
-			self._biasFromQuick, self._biasFromOffer = false, false
-			self:_showPage(back)
+		-- opened from See all on the Quick page: back there
+		if self._biasFromQuick then
+			self._biasFromQuick = false
+			self:_showPage("Quick")
 			return
 		end
 		-- opened from the Packs page's Bias button: back to the packs, not out
@@ -2893,13 +2911,6 @@ function AlbumsController:Initialize(interface)
 		j:Add(offer.Later.Activated:Connect(function()
 			Sounds.Play("Click")
 			self._interface:Close(self.Name)
-		end))
-		j:Add(offer.SeeAll.Activated:Connect(function()
-			Sounds.Play("Click")
-			self._biasFromOffer = true
-			self._group, self._pick = self._firstGroup, self._offerPick
-			self:_showPage("Bias")
-			self:_fillBias()
 		end))
 	end
 	for _, b in f.Bias.Groups.Filters:GetChildren() do
@@ -3207,7 +3218,8 @@ function AlbumsController:Initialize(interface)
 	end))
 
 	-- Studio only: the LocalPlayer's "AlbumsTest" attribute ("Bias", "Shop" or "First") opens a page;
-	-- "Quick" / "Offer" show board 98b's pages as a new player would see them (nothing is sent)
+	-- "Quick" / "Offer" show board 98b's pages as a new player would see them (nothing is sent;
+	-- "AlbumsTestGroup" is Offer's group, BTS by default)
 	if RunService:IsStudio() then
 		j:Add(player:GetAttributeChangedSignal("AlbumsTest"):Connect(function()
 			local page = player:GetAttribute("AlbumsTest")
@@ -3219,7 +3231,7 @@ function AlbumsController:Initialize(interface)
 						self:_showPage("Quick")
 						self:_fillQuick()
 					else
-						local album = Albums.PullAlbums("BTS")[1] or Albums.All()[1]
+						local album = Albums.PullAlbums(player:GetAttribute("AlbumsTestGroup") or "BTS")[1] or Albums.All()[1]
 						local pulls = {}
 						for i = 1, 3 do
 							local member = album.Members[i]
@@ -3268,7 +3280,7 @@ function AlbumsController:Activate(opts: any?)
 	end
 	self._group, self._pick = nil, nil
 	self._biasFromShop = false
-	self._biasFromQuick, self._biasFromOffer = false, false
+	self._biasFromQuick = false
 	if self._opts.First and bias() == "" and not PlayerData.Rewards.Claimed.Has(AlbumConstants.FIRST_ALBUM_KEY) and self._frame:FindFirstChild("Quick") then
 		self._quick = nil
 		self:_showPage("Quick")
@@ -3335,10 +3347,9 @@ function AlbumsController:PadBack(): boolean
 	if self._page == "Quick" then
 		return true -- (the first pick can't be closed away)
 	end
-	if self._page == "Bias" and (self._biasFromQuick or self._biasFromOffer) then
-		local back = if self._biasFromQuick then "Quick" else "Offer"
-		self._biasFromQuick, self._biasFromOffer = false, false
-		self:_showPage(back)
+	if self._page == "Bias" and self._biasFromQuick then
+		self._biasFromQuick = false
+		self:_showPage("Quick")
 		return true
 	end
 	if self._frame.Shop.OddsSheet.Visible then

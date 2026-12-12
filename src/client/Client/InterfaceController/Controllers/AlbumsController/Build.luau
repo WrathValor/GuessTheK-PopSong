@@ -1829,8 +1829,8 @@ end
 -- Two pages over the backdrop, for a new player's first open (AlbumsController, opts.First):
 --   Quick  "Who do you stan?": 8 big tiles (AlbumConstants.QUICK_GROUPS), See all (the full Bias
 --          page), SURPRISE ME, OPEN MY FREE PACK (the free pack of the picked group)
---   Offer  after that pack: "Which one's your bias?" with a card per member you pulled, See all
---          members, MAKE … MY BIAS, LATER
+--   Offer  after that pack: "Which one's your bias?" with a card per member of the group (init's
+--          _fillOffer lays them on one or two rows), MAKE … MY BIAS, LATER
 -- Run once in Edit on a built frame, then save (safe to run again: it rebuilds both pages):
 --   local m = <this module>; local c = m:Clone(); c.Parent = m.Parent
 --   require(c).QuickBias(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
