@@ -39,6 +39,16 @@ for _, s in Constants.STAMPS do
 	STAMP[s.Key] = true
 end
 
+-- the stops whose stamp is also their "finished" step in the detailed funnel
+-- (AnalyticsEvents.Funnels.OnboardSteps). Packs and Binder log what the player did there instead
+-- (FirstPackOpened, Pinned)
+local STAMP_STEP = {
+	Stages = "StagesDone",
+	Play = "PlayDone",
+	Rooms = "RoomsDone",
+	Events = "EventsDone",
+}
+
 local function pay(player: Player, data, key: string): boolean
 	local claim = "Stamp_" .. key
 	if data.Rewards.Claimed.Has(claim) or data.Settings.Onboard.Get() == "Done" then
@@ -127,6 +137,10 @@ function Passport.Stamp(player: Player, data, key: any)
 		return
 	end
 	local paid = pay(player, data, key)
+	local done = STAMP_STEP[key]
+	if done then
+		Analytics.OnboardStep(player, done, data)
+	end
 	SettingsRemote:Fire(player, { Message = "OnboardStamp", Stamp = key, Coins = if paid then Constants.COINS else 0 })
 end
 

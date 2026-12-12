@@ -316,7 +316,10 @@ AnalyticsEvents.Funnels = {
 	-- OnboardSkipped (the screen they were on, seconds into the onboarding). Added 2 Dec 2026.
 	OnboardSteps = {
 		"GuessShown", "Started", "PacksShown", "GroupPicked", "FirstPackOpened", "BinderShown", "Pinned",
-		"StagesShown", "PlayShown", "RoomsShown", "EventsShown", "Done",
+		"StagesShown", "StagesDone", "PlayShown", "PlayDone", "RoomsShown", "RoomsDone",
+		"EventsShown", "EventsDone", "Done",
+		-- (the four <stop>Done steps, 12 Dec 2026: that stop's stamp landed (Engine/Passport). They
+		-- renumber the steps after StagesShown, so compare from this update on)
 		-- (RoomsShown took EncoreShown's place 12 Dec 2026)
 		-- (Seoul Passport, 11 Dec 2026; was Welcome … UpgradeShown, UpgradeBought, FreePacksShown,
 		-- FreePackOpened, CollectShown, Collected, Done)
