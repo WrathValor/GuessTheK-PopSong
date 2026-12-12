@@ -245,7 +245,7 @@ local function handle(player: Player, packet)
 		end
 	elseif action == "OnboardGuess" then
 		if settings.Onboard.Get() ~= "Done" then
-			Passport.Guess(player)
+			Passport.Guess(player, packet.Retry == true)
 		end
 	elseif action == "OnboardAnswer" then
 		Passport.Answer(player, data, packet.Id)

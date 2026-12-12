@@ -2,8 +2,10 @@
 -- The server side of the first-join tutorial, "First day in Seoul" (boards 141a–i;
 -- Constants/PassportConstants, client TutorialController/Flow). SettingsService routes these
 -- SettingsRemote actions here:
---   { Action = "OnboardGuess" }            → { Message = "OnboardGuess", Clip, Options }: the cold
---                                            open's song (a mega hit) and four public options
+--   { Action = "OnboardGuess", Retry? }    → { Message = "OnboardGuess", Clip, Options }: the cold
+--                                            open's song (a mega hit) and four public options.
+--                                            Retry: the last one's audio didn't load, so another
+--                                            (no Clip once they've all failed)
 --   { Action = "OnboardAnswer", Id }       → { Message = "OnboardAnswer", Correct, Answer }: +COINS
 --                                            once (right or wrong: the guess can't be failed)
 --   { Action = "OnboardStamp", Stamp }     → { Message = "OnboardStamp", Stamp, Coins }: one passport
@@ -30,6 +32,7 @@ local SettingsRemote = Bridgenet.ReferenceBridge("SettingsRemote")
 local Passport = {}
 
 local guesses: { [Player]: string } = {} -- the cold open's answer (song id), per player
+local unplayable: { [Player]: { [string]: boolean } } = {} -- the songs that didn't load for them this run
 
 local STAMP = {}
 for _, s in Constants.STAMPS do
@@ -59,15 +62,24 @@ local function earned(data, key: string): boolean
 	return true
 end
 
-function Passport.Guess(player: Player)
-	local pool = {}
+function Passport.Guess(player: Player, retry: boolean?)
+	local failed = retry and unplayable[player] or {}
+	if retry and guesses[player] then
+		failed[guesses[player]] = true
+	end
+	unplayable[player] = failed
+	guesses[player] = nil
+	local pool, playable = {}, {}
 	for _, id in Constants.GUESS_SONGS do
 		local s = SongLibrary.GetById(id)
 		if s then
 			table.insert(pool, s)
+			if not failed[id] then
+				table.insert(playable, s)
+			end
 		end
 	end
-	local song = SongLibrary.Pick(pool)
+	local song = SongLibrary.Pick(playable)
 	if not song then
 		SettingsRemote:Fire(player, { Message = "OnboardGuess" }) -- (no song: the client skips the guess)
 		return
@@ -134,6 +146,7 @@ end
 
 function Passport.Left(player: Player)
 	guesses[player] = nil
+	unplayable[player] = nil
 end
 
 return Passport

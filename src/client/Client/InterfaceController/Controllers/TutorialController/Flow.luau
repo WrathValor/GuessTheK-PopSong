@@ -9,7 +9,8 @@
 --   Arrival  – 142b: letterbox, the camera on Jae, three lines (Tutorial.Arrival); "I've played
 --              before" skips the tutorial
 --   Guess    – 142c: the disc, then the four album-art cards (Tutorial.Guess). Can't be failed:
---              right or wrong, +25 and the right card shows. Then "That's the whole game!"
+--              right or wrong, +25 and the right card shows. Then "That's the whole game!". Its
+--              song loads during the arrival (_findSong), and one that won't is swapped for another
 --   Passport – 142d: the booklet (Tutorial.Passport), two lines, LET'S GO. Then the passport bar
 --              (HUD.TopCenter.Passport: stamps, next stop, distance, GO hops there)
 --   then one stop per stamp. Places get a glowing trail of dots (Assets.TrailDot) and their street
@@ -856,12 +857,19 @@ function Flow:_arrival(): boolean
 	local hrp = model and model:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local head = model and model:FindFirstChild("Head") :: BasePart?
 	local was = camera.CameraType
+	local hold = nil
 	if hrp and head then
 		local cf = hrp.CFrame
 		-- in front of him and a little to his left, so he stands above the dialogue panel
 		local eye = head.Position + cf.LookVector * 9 + cf.RightVector * -2.2 + Vector3.new(0, 0.6, 0)
 		local aim = head.Position + cf.RightVector * -1.2 - Vector3.new(0, 1.4, 0)
 		camera.CameraType = Enum.CameraType.Scriptable
+		-- (the player's own camera takes it back as they spawn in, which lost Jae on a first join)
+		hold = camera:GetPropertyChangedSignal("CameraType"):Connect(function()
+			if self._running and camera.CameraType ~= Enum.CameraType.Scriptable then
+				camera.CameraType = Enum.CameraType.Scriptable
+			end
+		end)
 		TweenService:Create(camera, CAMERA_IN, { CFrame = CFrame.lookAt(eye, aim) }):Play()
 	end
 	local panel = self._tutorial._frame.Arrival.Panel
@@ -905,11 +913,53 @@ function Flow:_arrival(): boolean
 			break
 		end
 	end
+	if hold then
+		hold:Disconnect()
+	end
 	camera.CameraType = if was == Enum.CameraType.Scriptable then Enum.CameraType.Custom else was
 	return result
 end
 
 -- ----------------------------------- Guess --------------------------------- --
+
+-- the guess's song, loading while Jae says hello (Start runs it beside the arrival). What loads
+-- differs per place and over time, so each song is really loaded here: one that fails is swapped
+-- for another until one plays or the server has none left. Leaves self._song = { Packet, Snippet }
+-- or false (none)
+function Flow:_findSong()
+	self._song = nil
+	local token = self._token
+	local packet = nil
+	local conn = SettingsRemote:Connect(function(p)
+		if type(p) == "table" and p.Message == "OnboardGuess" then
+			packet = p
+		end
+	end)
+	local found = false
+	local retry = false
+	while self:_alive(token) do
+		packet = nil
+		SettingsRemote:Fire({ Action = "OnboardGuess", Retry = retry })
+		self:_wait(function()
+			return packet ~= nil
+		end, 8)
+		if not packet or not packet.Clip or not packet.Options then
+			break
+		end
+		local snippet = Snippet.new(packet.Clip, "Song")
+		snippet:WaitReady(5)
+		if snippet.Sound.IsLoaded and self:_alive(token) then
+			found = { Packet = packet, Snippet = snippet }
+			break
+		end
+		snippet:Destroy()
+		retry = true
+	end
+	conn:Disconnect()
+	if self:_alive(token) then
+		self._song = found
+	end
+end
 
 -- 142c: the disc, then the four cards; right or wrong, +25
 function Flow:_guess()
@@ -917,20 +967,15 @@ function Flow:_guess()
 		return
 	end
 	send("Guess")
-	local packet = nil
-	local conn = SettingsRemote:Connect(function(p)
-		if type(p) == "table" and p.Message == "OnboardGuess" then
-			packet = p
-		end
-	end)
-	SettingsRemote:Fire({ Action = "OnboardGuess" })
 	self:_wait(function()
-		return packet ~= nil
-	end, 8)
-	conn:Disconnect()
-	if not packet or not packet.Clip or not packet.Options then
-		return
+		return self._song ~= nil
+	end, 30)
+	local song = self._song
+	if not song then
+		return -- (nothing loads: on to the passport)
 	end
+	self._song = nil
+	local packet, snippet = song.Packet, song.Snippet
 	local card = self._tutorial._frame.Guess
 	card.Sticker.Visible, card.Result.Visible = true, false
 	card.Coins.Visible, card.Timer.Visible = false, true
@@ -950,12 +995,10 @@ function Flow:_guess()
 		end
 	end
 	self._pick, self._picking = nil, false
-	local snippet = Snippet.new(packet.Clip, "Song")
 	self:_card("Guess")
 	-- step 1: the disc
 	self:_say(card.Disc, { Title = "This is a song's chorus", Body = "Listen closely. You'll pick it from four songs.", Button = "PLAY IT", Step = { 1, 2 }, Dim = true, Block = true, Side = "Right" })
 	self:_press()
-	snippet:WaitReady(5)
 	snippet:Play(Constants.CLIP, true)
 	TweenService:Create(card.Timer.Fill, TweenInfo.new(Constants.CLIP, Enum.EasingStyle.Linear), { Size = UDim2.fromScale(0, 1) }):Play()
 	-- the equaliser bounces while it plays
@@ -1551,6 +1594,7 @@ function Flow:Start(replay: boolean?)
 	task.spawn(function()
 		local fresh = not self:_has("Guess")
 		if fresh then
+			task.spawn(self._findSong, self)
 			if not self:_arrival() then
 				self:Skip()
 				return
@@ -1592,6 +1636,10 @@ end
 function Flow:_finish()
 	self._token += 1
 	self._running = false
+	if self._song then
+		self._song.Snippet:Destroy() -- (loaded, but the guess never came)
+		self._song = nil
+	end
 	self:_hide()
 	self:_trail(nil, nil)
 	self:_showBar(false)
