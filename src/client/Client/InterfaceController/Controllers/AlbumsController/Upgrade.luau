@@ -275,6 +275,9 @@ function Upgrade:Hook(janitor: any)
 		if page.Visible then
 			self:_balance()
 			self:_fillGet()
+			if melt.Visible then
+				self:_fillMelt() -- (a melt changes points and spares together)
+			end
 		end
 	end))
 	janitor:Add(PlayerData.Inventory.Cards.Observe(function()

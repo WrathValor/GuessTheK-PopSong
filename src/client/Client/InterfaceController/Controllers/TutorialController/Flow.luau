@@ -20,7 +20,8 @@
 --     Binder  142g: the Binder button pops in; tour (pins / sets / groups), pin the new card
 --     Stages  142h: walk to a duel stage; four "how a duel works" cards; keep going or wait there
 --     Play    142i: the PLAY button pops in; tour (tabs / a mode card / matchmaking)
---     Rooms   walk to the fan room apartments, WALK IN, EDIT ROOM with a short tour, then free play
+--     Rooms   walk to the fan room apartments, WALK IN, EDIT ROOM with a short tour (a new player's five
+--             free pieces first: PassportConstants.ROOM_GIFT), then free play
 --             in it until they say they're done (or walk out)
 --     Events  142k: the Events button pops in; tour (what's on / missions / the shop)
 --   Each stamp lands the same way (Frames.TutorialStamp: thump, +25, a dot fills).
@@ -50,6 +51,7 @@ local UserInputService = game:GetService("UserInputService")
 local Bridgenet = require(ReplicatedStorage.Packages.bridgenet2)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local Albums = require(ReplicatedStorage.Modules.Library.Albums)
+local RoomLayout = require(ReplicatedStorage.Modules.RoomLayout)
 local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
 local Constants = require(ReplicatedStorage.Constants.PassportConstants)
@@ -224,6 +226,7 @@ function Flow.new(tutorial: any, interface: any, frames: Frame)
 	self._choice = nil :: string? -- the arrival / finale buttons
 	self._visited = {} :: { [string]: boolean } -- stops done this run
 	self._replay = false
+	self._collected = false -- the finale's prize was claimed before this run
 	self._target3d = nil :: (() -> Vector3?)? -- where the trail leads
 	self._hop = nil :: string? -- the waypoint the bar's GO hops to
 	self._nextWord = nil :: string?
@@ -1064,7 +1067,9 @@ function Flow:_passport(complete: boolean): string?
 	left.Rewards.Ticket.Amount.Text = `×{Constants.REWARD.Tickets}`
 	left.Rewards.GenPack.Amount.Text = `×{Constants.REWARD.GenPacks}`
 	left.Rewards.Coins.Amount.Text = tostring(Constants.REWARD.Coins)
-	left.Rewards.Head.Text = if complete then "YOU EARNED" else `ALL {#Constants.STAMPS} STAMPS`
+	-- (a replay by someone who already had the prize pays nothing)
+	local collected = if complete then self._collected else claimed("Onboard")
+	left.Rewards.Head.Text = if collected then "ALREADY COLLECTED" elseif complete then "YOU EARNED" else `ALL {#Constants.STAMPS} STAMPS`
 	for _, n in { "FindRival", "Explore" } do
 		frame[n].Visible, frame[n .. "Shadow"].Visible = complete, complete
 	end
@@ -1158,7 +1163,7 @@ function Flow:_packs()
 			if step ~= shown then
 				shown = step
 				if step == "Group" then
-					self:_say(f.Quick.Groups, { Title = "Pick a group you love", Body = "Your free pack comes from them.", Dim = true, Side = "Right", Skip = "Tutorial" })
+					self:_say(f.Quick.Groups, { Title = "Pick a group you love", Body = "Your free pack comes from them.", Dim = true, Side = "Above", Skip = "Tutorial" })
 				elseif step == "Open" then
 					self:_say(f.Quick.Open, { Title = "Great pick!", Body = "Now open your free pack.", Dim = true, Side = "Above", Skip = "Tutorial" })
 				elseif step == "Bias" then
@@ -1394,6 +1399,19 @@ function Flow:_rooms()
 		self:_hide()
 		return
 	end
+	-- the free pieces (Engine/Passport RoomGift) they haven't put in the room yet
+	local function gifts(): { string }
+		local ids = {}
+		if claimed("RoomGift") then
+			local placed = RoomLayout.Counts(RoomLayout.Decode(LOCAL_PLAYER:GetAttribute("RoomLayout")))
+			for _, id in Constants.ROOM_GIFT do
+				if not placed[id] then
+					table.insert(ids, id)
+				end
+			end
+		end
+		return ids
+	end
 	local toured, tried = false, false
 	while self._running and home() do
 		if decorate._session then
@@ -1402,8 +1420,14 @@ function Flow:_rooms()
 			if not toured then
 				toured = true
 				local f = decorate._frame
+				local free = gifts()
+				if #free > 0 then
+					decorate:ShowPieces(free)
+				end
 				self:_tour(decorate, {
-					{ Target = f.Catalog, Title = "Furniture for your room", Body = "Tap a piece to add it. New ones cost coins when you save.", Side = "Right" },
+					if #free > 0
+						then { Target = f.Catalog, Title = `{#free} free {if #free == 1 then "piece" else "pieces"}, from me!`, Body = "Tap one to put it in your room. The shop's in the tabs above.", Side = "Right" }
+						else { Target = f.Catalog, Title = "Furniture for your room", Body = "Tap a piece to add it. New ones cost coins when you save.", Side = "Right" },
 					{ Target = f.Hint, Title = "Moving and painting is free", Body = "Drag a piece to move it. Tap it to paint it, or to put your cards on show.", Side = "Above" },
 					{ Target = f.Save, Title = "SAVE keeps it", Body = "Have a play! Take as long as you like.", Side = "Above", Button = "LET ME TRY" },
 				})
@@ -1414,7 +1438,7 @@ function Flow:_rooms()
 			end)
 			task.wait(0.4)
 		elseif not tried then
-			self:_say(bar.Edit, { Title = "Welcome home!", Body = "Friends can visit you here. Tap EDIT ROOM to make it yours.", Dim = true, Side = "Above", Skip = "Tutorial" })
+			self:_say(bar.Edit, { Title = "Welcome home!", Body = if #gifts() > 0 then "I got you some free furniture. Tap EDIT ROOM to place it." else "Friends can visit you here. Tap EDIT ROOM to make it yours.", Dim = true, Side = "Above", Skip = "Tutorial" })
 			self:_wait(function()
 				return decorate._session ~= nil or not home()
 			end)
@@ -1488,6 +1512,7 @@ end
 -- 142l: the booklet in gold, the rewards, the whole HUD back
 function Flow:_done()
 	self:_showBar(false)
+	self._collected = claimed("Onboard") -- (before this run's OnboardDone claims it)
 	SettingsRemote:Fire({ Action = "OnboardDone" })
 	local choice = self:_passport(true)
 	self._interface:Close(self._tutorial.Name)

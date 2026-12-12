@@ -29,6 +29,10 @@
 --   ContentsPop what the pack gives (List: Title, Event: Dot + Label + Chance, Names, Other: Dot +
 --               Label + Chance, Note), shown next to the Contents link; grows to fit Names
 -- EventsController finds everything by name and fills it from Constants/LiveEvents.
+-- Build.Ranked (below) adds the Ranked Season 1 entry and its pages to the built frame.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TitleChip = require(ReplicatedStorage.Modules.UI.TitleChip)
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -585,6 +589,520 @@ function Build.Build(frames: Instance): Frame
 	contentsPop(root)
 	root.Parent = frames
 	return root
+end
+
+-- [[ Ranked Season 1 ]]
+-- Design boards "140a · Events · Ranked Season 1 · missions" and "140b · … Season Pass". Adds to
+-- an existing Interface.Frames.Events (Build.Build first), so a hand-tuned Events frame keeps
+-- everything else. Run in Studio Edit mode (an existing Ranked part is replaced), then save:
+--   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.EventsController.Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).Ranked(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+--   List.Ranked        the season in the list, under the live event (Thumb.Icon = the Duel rank
+--                      emblem, Title, Chip.Label); Soon / AlwaysHead / FanClub / Note move down
+--   Panel.Ranked       over the event's pages while the season is picked (EventsController/Ranked):
+--     Banner           Title, Tag, Blurb, Chips (Ends.Label, Stars: Icon + Label, Ranks: a button
+--                      to the Season screen), Duel / Encore (Mode, Emblem, Label)
+--     Tabs             Missions, Pass, Board (Label + Count)
+--     Missions         a ScrollingFrame with HeadTemplate + RowTemplate (copies of the event's)
+--     Pass             Progress (Tier, Stars, Bar.Fill), ClaimAll; Track: FreeLabel, PremiumLabel,
+--                      Col1–7 (Tier, Free, Premium: each a Cell button: Big gradient, Icon, PackArt,
+--                      TitleArt (Player, Chip), ModelArt,
+--                      Amount, Done, Lock); Pager (Prev, Page, Next); PremiumBox (Title, Sub, Buy:
+--                      Label); Ahead (Head, Tier, Label)
+
+local LILAC = C("B9A6FF")
+local PINK = C("FF9EC4")
+local YELLOW = C("FFE07A")
+local CLAIM_BG = C("F2FFF5")
+local STAR_ICON = "rbxassetid://92448810394913" -- SeasonConstants.ICONS.Stars
+local CELL = 82
+
+local function rankedList(list: Instance)
+	local old = list:FindFirstChild("Ranked")
+	if old then
+		old:Destroy()
+	end
+	local oldShadow = list:FindFirstChild("RankedShadow")
+	if oldShadow then
+		oldShadow:Destroy()
+	end
+	-- make room: everything under the live event moves down one card
+	local moves = { Soon = 204, AlwaysHead = 298, FanClub = 322, Note = 430 }
+	for name, y in moves do
+		local o = list:FindFirstChild(name)
+		if o then
+			o.Position = if o:IsA("TextButton") then UDim2.fromOffset(o.Position.X.Offset, y + 39) else UDim2.fromOffset(o.Position.X.Offset, y)
+		end
+	end
+	list.Note.Text = "Event missions pay the event's currency. Ranked missions pay Stars for the Season Pass."
+	local b = listCard(list, "Ranked", 114, true)
+	-- (built "on" so it has its shadow; EventsController shows whichever is picked)
+	b.Title.Text = "Ranked Season 1"
+	b.Chip.Label.Text = "LIVE · 27d left"
+	b.Thumb.BackgroundColor3 = C("E7DFFF")
+	b.Thumb.Icon.Size = UDim2.fromOffset(42, 42)
+	b.Thumb.Icon.Image = ""
+	return b
+end
+
+local function rankCard(parent: Instance, name: string, x: number, rot: number, mode: string, colour: Color3)
+	local c = new("Frame", { Name = name, Position = UDim2.fromOffset(x, 8), Size = UDim2.fromOffset(92, 96), BackgroundColor3 = WHITE, Rotation = rot, ZIndex = 14 }, parent)
+	corner(c, 10)
+	stroke(c, 3)
+	text(c, "Mode", { Position = UDim2.fromOffset(0, 6), Size = UDim2.new(1, 0, 0, 12), TextSize = 10, TextColor3 = MUTED, Text = mode, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 15 })
+	icon(c, "Emblem", "", 50, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 20), BackgroundColor3 = colour, ZIndex = 15 })
+	text(c, "Label", { Position = UDim2.fromOffset(2, 72), Size = UDim2.new(1, -4, 0, 18), FontFace = HEAD, TextSize = 12, Text = "IDOL II", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 15 })
+end
+
+local function rankedBanner(root: Frame)
+	local b = new("Frame", { Name = "Banner", Size = UDim2.new(1, 0, 0, BANNER_H), BackgroundColor3 = WHITE, ClipsDescendants = true, ZIndex = 12 }, root)
+	corner(b, 18)
+	new("UIGradient", { Name = "Theme", Color = ColorSequence.new({ ColorSequenceKeypoint.new(0, C("E7DFFF")), ColorSequenceKeypoint.new(0.55, C("FFE4EF")), ColorSequenceKeypoint.new(1, C("FFF6D6")) }) }, b)
+	local square = new("Frame", { Name = "Square", Position = UDim2.new(0, 0, 1, -18), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 12 }, b)
+	b.Theme:Clone().Parent = square
+	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(0, BANNER_H), Size = UDim2.new(1, 0, 0, 4), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 13 }, root)
+	-- the title and its DEBUT tag, side by side
+	local top = new("Frame", { Name = "Top", Position = UDim2.fromOffset(24, 16), Size = UDim2.fromOffset(600, 34), BackgroundTransparency = 1, ZIndex = 13 }, b)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, top)
+	local title = text(top, "Title", { LayoutOrder = 1, Size = UDim2.fromOffset(0, 34), AutomaticSize = Enum.AutomaticSize.X, FontFace = HEAD, TextSize = 28, Text = "Ranked Season 1", TextTruncate = Enum.TextTruncate.None, ZIndex = 14 })
+	title:SetAttribute("FitTextSkip", true)
+	local tag = text(top, "Tag", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 0, BackgroundColor3 = INK, FontFace = HEAD, TextSize = 13, TextColor3 = YELLOW, Text = "DEBUT", TextTruncate = Enum.TextTruncate.None, ZIndex = 14 })
+	corner(tag, 7)
+	pad(tag, 9)
+	tag:SetAttribute("FitTextSkip", true)
+	text(b, "Blurb", { Position = UDim2.fromOffset(24, 50), Size = UDim2.fromOffset(600, 18), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = C("4A4460"), Text = "Every duel, solo game and quest earns Stars, and ranked missions pay extra.", ZIndex = 13 })
+	local chips = new("Frame", { Name = "Chips", Position = UDim2.fromOffset(24, 74), Size = UDim2.fromOffset(620, 26), BackgroundTransparency = 1, ZIndex = 13 }, b)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, chips)
+	chip(chips, "Ends", "Ends 6 Jan · 27d 3h", WHITE, false, 1)
+	local stars = chip(chips, "Stars", "1,340 Stars", C("FFF6D6"), true, 2)
+	stars.Icon.Image = STAR_ICON
+	-- a chip-shaped button to the Season screen (ranks, the board, tier rewards)
+	local ranks = new("TextButton", { Name = "Ranks", LayoutOrder = 3, Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = C("E7DFFF"), Text = "", AutoButtonColor = false, ZIndex = 14 }, chips)
+	corner(ranks, 8)
+	stroke(ranks, 2)
+	pad(ranks, 9)
+	local rl = text(ranks, "Label", { Size = UDim2.fromOffset(0, 26), AutomaticSize = Enum.AutomaticSize.X, TextSize = 13, Text = "Ranks + rewards  ›", TextTruncate = Enum.TextTruncate.None, ZIndex = 15 })
+	rl:SetAttribute("FitTextSkip", true)
+	for _, d in chips:GetDescendants() do
+		if d:IsA("GuiObject") then
+			d.ZIndex = math.max(d.ZIndex, 14)
+		end
+	end
+	rankCard(b, "Duel", PANEL_W - 216, -5, "DUEL", PINK)
+	rankCard(b, "Encore", PANEL_W - 116, 5, "ENCORE", BLUE)
+end
+
+local RANKED_TABS = { { "Missions", "Missions", 112 }, { "Pass", "Season Pass", 132 }, { "Board", "Leaderboard", 132 } }
+
+-- one segmented bar (a paper track with an ink outline); the open tab is the ink segment in it
+-- (Ranked paints BackgroundColor3: INK on, PAPER off, so off segments sink into the track)
+local function rankedTabs(root: Frame)
+	local w = 10
+	for _, spec in RANKED_TABS do
+		w += spec[3]
+	end
+	local t = new("Frame", { Name = "Tabs", Position = UDim2.fromOffset(24, BANNER_H + 4 + 14), Size = UDim2.fromOffset(w, 34), BackgroundColor3 = PAPER, ZIndex = 12 }, root)
+	corner(t, 11)
+	stroke(t, 3)
+	local x = 5
+	for i, spec in RANKED_TABS do
+		local bw = spec[3]
+		local b = new("TextButton", { Name = spec[1], AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(x + bw / 2, 17), Size = UDim2.fromOffset(bw, 24), BackgroundColor3 = if i == 1 then INK else PAPER, Text = "", AutoButtonColor = false, ZIndex = 13 }, t)
+		x += bw
+		corner(b, 7)
+		text(b, "Label", { Size = UDim2.fromScale(1, 1), TextSize = 13, Text = spec[2], TextColor3 = if i == 1 then CREAM else INK, TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 14 })
+		local count = text(b, "Count", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -6, 0, -2), Size = UDim2.fromOffset(20, 20), BackgroundTransparency = 0, BackgroundColor3 = RED, TextColor3 = WHITE, TextSize = 11, Text = "2", TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 15 })
+		corner(count, 10)
+		stroke(count, 2)
+	end
+end
+
+-- The tab row again on a Ranked page that's already built (the segmented bar, 11 Dec 2026)
+function Build.RankedTabs(frames: Instance)
+	local ranked = frames.Events.Panel.Ranked
+	local old = ranked:FindFirstChild("Tabs")
+	if old then
+		old:Destroy()
+	end
+	rankedTabs(ranked)
+end
+
+local function rankedMissions(root: Frame, eventMissions: ScrollingFrame)
+	local s = scroll(root, "Missions")
+	s.ZIndex = 12
+	new("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, s)
+	for _, name in { "HeadTemplate", "RowTemplate" } do
+		local copy = eventMissions[name]:Clone()
+		copy.Parent = s
+		for _, d in copy:GetDescendants() do
+			if d:IsA("GuiObject") then
+				d.ZIndex += 10
+			end
+		end
+		copy.ZIndex += 10
+	end
+	local reward = s.RowTemplate.Reward
+	reward.BackgroundColor3 = C("FFF6D6")
+	reward.Icon.Image = STAR_ICON
+end
+
+-- one reward cell of the track (a button: a ready one claims)
+-- a title or stage / mic reward drawn like the Level Rewards and Season screens: your name over
+-- the title chip (TitleArt; the S1 titles' badge, icon and look pieces built in), and a box the
+-- real 3D model goes in (ModelArt, CosmeticView: the whole cell). Both hidden; Ranked shows the
+-- reward's one, without the Amount label. The title is zoomed out (Fit) so the whole chip shows.
+local TITLE_FIT = 0.8
+local function rewardArt(c: Instance)
+	for _, name in { "TitleArt", "ModelArt" } do
+		local old = c:FindFirstChild(name)
+		if old then
+			old:Destroy()
+		end
+	end
+	local ta = new("Frame", { Name = "TitleArt", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, ZIndex = 14 }, c)
+	new("UIScale", { Name = "Fit", Scale = TITLE_FIT }, ta)
+	text(ta, "Player", { AnchorPoint = Vector2.new(0.5, 1), Position = UDim2.new(0.5, 0, 0.5, 0), Size = UDim2.new(1, 0, 0, 15), FontFace = BODY, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, Text = "Player", ZIndex = 14 })
+	local chip = text(ta, "Chip", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0.5, 2), AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 18), BackgroundTransparency = 0, BackgroundColor3 = YELLOW, FontFace = BODY, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.None, Text = "S1 Debut", ZIndex = 14 })
+	corner(chip, 5)
+	new("UIStroke", { Thickness = 2, Color = INK, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, chip)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, chip)
+	new("UIGradient", { Name = "Rainbow", Rotation = 20, Enabled = false }, chip)
+	TitleChip.BuildBadge(chip, chip.TextSize, chip.FontFace)
+	if not chip:FindFirstChild("BadgeIcon") then
+		TitleChip.BuildIcon(chip, chip.TextSize)
+	end
+	TitleChip.BuildFx(chip)
+	local model = new("Frame", { Name = "ModelArt", Size = UDim2.fromScale(1, 1), BackgroundColor3 = INK, ClipsDescendants = true, Visible = false, ZIndex = 14 }, c)
+	corner(model, 11)
+end
+
+local function cell(parent: Instance, name: string, y: number, premium: boolean)
+	local c = new("TextButton", { Name = name, Position = UDim2.fromOffset(0, y), Size = UDim2.fromOffset(CELL + 14, CELL), BackgroundColor3 = if premium then C("F3EEFF") else WHITE, Text = "", AutoButtonColor = false, ZIndex = 13 }, parent)
+	corner(c, 11)
+	stroke(c, 3)
+	new("UIGradient", { Name = "Big", Enabled = false, Rotation = 120, Color = ColorSequence.new(C("FFE4EF"), C("E7DFFF")) }, c)
+	icon(c, "Icon", "", 34, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 10), ZIndex = 14 })
+	rewardArt(c)
+	text(c, "Amount", { Position = UDim2.fromOffset(4, CELL - 32), Size = UDim2.new(1, -8, 0, 26), FontFace = BODY, TextSize = 13, TextWrapped = true, Text = "200", TextXAlignment = Enum.TextXAlignment.Center, TextTruncate = Enum.TextTruncate.None, LineHeight = 0.9, ZIndex = 14 })
+	local done = new("Frame", { Name = "Done", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, BackgroundTransparency = 0.3, Visible = false, ZIndex = 16 }, c)
+	corner(done, 9)
+	icon(done, "Tick", "rbxassetid://86588932612484", 34, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 17 }) -- SeasonConstants.ICONS.Claimed
+	local lock = new("Frame", { Name = "Lock", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -2, 0, 2), Size = UDim2.fromOffset(24, 24), BackgroundColor3 = INK, Visible = premium, ZIndex = 18 }, c)
+	corner(lock, 12)
+	icon(lock, "Icon", "rbxassetid://122553280798696", 14, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 19 }) -- SeasonConstants.ICONS.Locked
+	-- "CLAIM" on a ready cell, in place of its Amount
+	local ready = text(c, "Ready", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 1, -18), Size = UDim2.fromOffset(58, 20), BackgroundTransparency = 0, BackgroundColor3 = MINT, TextSize = 11, Text = "CLAIM", TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 18 })
+	corner(ready, 7)
+	stroke(ready, 2)
+	return c
+end
+
+local function rankedPass(root: Frame)
+	local w = PANEL_W - 48
+	local p = new("Frame", { Name = "Pass", Position = UDim2.fromOffset(24, PAGE_Y), Size = UDim2.fromOffset(w, PANEL_H - PAGE_Y - 12), BackgroundTransparency = 1, Visible = false, ZIndex = 12 }, root)
+	-- progress: "Tier 7 of 50", the Stars to the next tier, the bar; Claim all on the right
+	local prog = new("Frame", { Name = "Progress", Size = UDim2.fromOffset(w - 160, 44), BackgroundTransparency = 1, ZIndex = 12 }, p)
+	text(prog, "Tier", { Position = UDim2.fromOffset(0, 0), Size = UDim2.fromOffset(300, 18), TextSize = 14, Text = "Tier 7 of 50", ZIndex = 13 })
+	text(prog, "Stars", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(360, 18), TextSize = 14, Text = "40 / 100 Stars to tier 8", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 13 })
+	local bar = new("Frame", { Name = "Bar", Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 0, 18), BackgroundColor3 = PAPER, ClipsDescendants = true, ZIndex = 13 }, prog)
+	corner(bar, 9)
+	stroke(bar, 2.5)
+	local fill = new("Frame", { Name = "Fill", Size = UDim2.fromScale(0.4, 1), BackgroundColor3 = LILAC, BorderSizePixel = 0, ZIndex = 14 }, bar)
+	corner(fill, 9)
+	button(p, "ClaimAll", w - 66, 22, 132, 40, MINT, "Claim all", 15)
+
+	-- the track: row labels, then 7 columns (a page of tiers)
+	local track = new("Frame", { Name = "Track", Position = UDim2.fromOffset(0, 56), Size = UDim2.fromOffset(w, 200), BackgroundTransparency = 1, ZIndex = 12 }, p)
+	for i, spec in { { "FreeLabel", "Free", "Everyone", 30 }, { "PremiumLabel", "Premium", "Pass owners", 30 + CELL + 8 } } do
+		local l = new("Frame", { Name = spec[1], Position = UDim2.fromOffset(0, spec[4]), Size = UDim2.fromOffset(84, CELL), BackgroundTransparency = 1, ZIndex = 13 }, track)
+		text(l, "Title", { Position = UDim2.fromOffset(0, CELL / 2 - 20), Size = UDim2.fromOffset(84, 20), FontFace = HEAD, TextSize = 15, Text = spec[2], ZIndex = 13 })
+		text(l, "Sub", { Position = UDim2.fromOffset(0, CELL / 2 + 2), Size = UDim2.fromOffset(84, 16), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, Text = spec[3], ZIndex = 13 })
+		local _ = i
+	end
+	local colW = CELL + 14
+	local gap = math.floor((w - 92 - 7 * colW) / 6)
+	for i = 1, 7 do
+		local col = new("Frame", { Name = "Col" .. i, Position = UDim2.fromOffset(92 + (i - 1) * (colW + gap), 0), Size = UDim2.fromOffset(colW, 200), BackgroundTransparency = 1, ZIndex = 12 }, track)
+		local tier = text(col, "Tier", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 0), Size = UDim2.fromOffset(40, 22), BackgroundTransparency = 0, BackgroundColor3 = PAPER, FontFace = HEAD, TextSize = 13, Text = tostring(i), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 13 })
+		corner(tier, 8)
+		stroke(tier, 2.5)
+		cell(col, "Free", 30, false)
+		cell(col, "Premium", 30 + CELL + 8, true)
+	end
+
+	-- the pager under the track
+	local pager = new("Frame", { Name = "Pager", Position = UDim2.fromOffset(92, 262), Size = UDim2.fromOffset(w - 92, 34), BackgroundTransparency = 1, ZIndex = 12 }, p)
+	local mid = (w - 92) / 2
+	button(pager, "Prev", mid - 110, 17, 44, 34, WHITE, "‹", 20)
+	button(pager, "Next", mid + 110, 17, 44, 34, WHITE, "›", 20)
+	text(pager, "Page", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(mid, 17), Size = UDim2.fromOffset(150, 20), TextSize = 13, Text = "Tiers 1–7", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 13 })
+
+	-- the Premium Pass box, and the next big reward beside it
+	local boxY = 306
+	local boxH = PANEL_H - PAGE_Y - 12 - boxY - 6
+	local prem = new("Frame", { Name = "PremiumBox", Position = UDim2.fromOffset(0, boxY), Size = UDim2.fromOffset(w - 316, boxH), BackgroundColor3 = WHITE, ZIndex = 13 }, p)
+	corner(prem, 14)
+	stroke(prem, 3)
+	new("UIGradient", { Rotation = 0, Color = ColorSequence.new(C("E7DFFF"), C("FBF7FF")) }, prem)
+	shadowOf(prem, 4, 14, 3)
+	text(prem, "Title", { Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(w - 316 - 190, 22), FontFace = HEAD, TextSize = 17, Text = "Season 1 Premium Pass", ZIndex = 14 })
+	text(prem, "Sub", { Position = UDim2.fromOffset(16, 36), Size = UDim2.fromOffset(w - 316 - 190, 34), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Text = "Unlocks the premium row. Tiers you've passed are claimable at once. Never touches SP.", ZIndex = 14 })
+	local buy = button(prem, "Buy", w - 316 - 86, boxH / 2, 140, 42, MINT, "Soon", 15)
+	buy.ZIndex = 15
+	buy.Label.ZIndex = 16
+	local ahead = new("Frame", { Name = "Ahead", Position = UDim2.fromOffset(w - 300, boxY), Size = UDim2.fromOffset(296, boxH), BackgroundColor3 = C("FFF6D6"), ZIndex = 13 }, p)
+	corner(ahead, 14)
+	stroke(ahead, 3)
+	shadowOf(ahead, 4, 14, 3)
+	text(ahead, "Head", { Position = UDim2.fromOffset(16, 12), Size = UDim2.fromOffset(260, 16), TextSize = 12, TextColor3 = MUTED, Text = "NEXT BIG REWARD", ZIndex = 14 })
+	local t = text(ahead, "Tier", { Position = UDim2.fromOffset(16, 38), Size = UDim2.fromOffset(40, 24), BackgroundTransparency = 0, BackgroundColor3 = WHITE, FontFace = HEAD, TextSize = 13, Text = "10", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 14 })
+	corner(t, 8)
+	stroke(t, 2.5)
+	text(ahead, "Label", { Position = UDim2.fromOffset(66, 34), Size = UDim2.fromOffset(216, 34), FontFace = BODY, TextSize = 14, TextWrapped = true, TextTruncate = Enum.TextTruncate.None, Text = "S1 Debut photocard", ZIndex = 14 })
+end
+
+-- The cells' reward art on an already built pass: the title / model boxes (rewardArt) and the
+-- pack art (below). Build.Ranked runs it; on its own (Edit mode, then save):
+--   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("EventsController", true).Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).RankedCellArt(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+function Build.RankedCellArt(frames: Instance)
+	for _, col in frames.Events.Panel.Ranked.Pass.Track:GetChildren() do
+		for _, name in { "Free", "Premium" } do
+			local c = col:FindFirstChild(name)
+			if c and c:FindFirstChild("Icon") then
+				rewardArt(c)
+			end
+		end
+	end
+	if frames:FindFirstChild("Albums") then
+		Build.RankedPackArt(frames)
+	end
+end
+
+-- The Photobook pack's own art on the pass's Pack cells (SeasonConstants TRACK / PREMIUM_TRACK
+-- Kind "Pack"): a copy of the Packs page's pack (Albums.Shop.Side.Premium.photobook.Pack) in
+-- every Cell as PackArt, a CanvasGroup in the Icon's spot (hidden; Ranked shows it in place of
+-- the Icon on a Pack cell). Build.RankedCellArt runs it when the Packs page is there.
+local PACK_ART = 48
+function Build.RankedPackArt(frames: Instance)
+	local source = frames.Albums.Shop.Side.Premium.photobook.Pack
+	local track = frames.Events.Panel.Ranked.Pass.Track
+	for _, col in track:GetChildren() do
+		for _, name in { "Free", "Premium" } do
+			local c = col:FindFirstChild(name)
+			if c and c:FindFirstChild("Icon") then
+				local old = c:FindFirstChild("PackArt")
+				if old then
+					old:Destroy()
+				end
+				local group = new("CanvasGroup", { Name = "PackArt", AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 0, 4), Size = UDim2.fromOffset(PACK_ART, PACK_ART), BackgroundTransparency = 1, Visible = false, ZIndex = 14 }, c)
+				local pack = source:Clone()
+				pack.Name = "Pack"
+				pack.AnchorPoint = Vector2.new(0.5, 0.5)
+				pack.Position = UDim2.fromScale(0.5, 0.5)
+				pack.Visible = true
+				new("UIScale", { Name = "Fit", Scale = math.min(PACK_ART * 0.9 / pack.Size.X.Offset, PACK_ART * 0.9 / (pack.Size.Y.Offset + 6)) }, pack)
+				pack.Parent = group
+			end
+		end
+	end
+end
+
+-- [[ Ranked: Leaderboard ]]
+-- Design boards "140e / 140f · Events · Ranked Season 1 · Leaderboard": the season's top 100 by
+-- Duel SP or Encore SP (Engine/SeasonService/Board). Adds the Board tab (if missing) and
+-- Panel.Ranked.Board to a built Ranked part; Build.Ranked runs it. On its own (Edit mode, then save):
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).RankedBoard(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames); c:Destroy()
+--   Board
+--     Left      Switch (Duel, Encore: Emblem + Label), You (Head, Chip, Emblem, Place, Tier,
+--               Bar.Fill, ToGo, Rule, CutLabel, Cut, PeakLabel, Peak), Note
+--     Right     Head (Title, Updated), Podium (Place1–3: Banner (Theme gradient), Badge,
+--               Body (Avatar, PlayerName, Tier (Emblem, Label), Value)), List (a ScrollingFrame:
+--               RowTemplate (Rank, Avatar, PlayerName, Tier (Emblem, Label), Value), Empty)
+
+local PLACE_COLOURS = { C("FFE07A"), C("C9D6FF"), C("FFB27A") }
+local PLACE_THEMES = { { "FFE07A", "FF9EC4" }, { "9ED8F5", "B9A6FF" }, { "FFB27A", "FF9EC4" } }
+
+-- a tier chip: emblem + division, growing with its text
+local function tierChip(parent: Instance, props: { [string]: any }): Frame
+	local base = { Name = "Tier", Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, BackgroundColor3 = PINK }
+	for k, v in props do
+		base[k] = v
+	end
+	local c = new("Frame", base, parent)
+	corner(c, 7)
+	stroke(c, 2)
+	new("UIPadding", { PaddingLeft = UDim.new(0, 3), PaddingRight = UDim.new(0, 7) }, c)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 3), SortOrder = Enum.SortOrder.LayoutOrder }, c)
+	icon(c, "Emblem", "", 18, { LayoutOrder = 1, ZIndex = c.ZIndex + 1 })
+	local l = text(c, "Label", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 22), AutomaticSize = Enum.AutomaticSize.X, TextSize = 12, Text = "Icon III", TextTruncate = Enum.TextTruncate.None, ZIndex = c.ZIndex + 1 })
+	l:SetAttribute("FitTextSkip", true)
+	return c
+end
+
+local function avatar(parent: Instance, name: string, size: number, props: { [string]: any }): ImageLabel
+	local a = icon(parent, name, "", size, props)
+	a.BackgroundTransparency = 0
+	a.BackgroundColor3 = C("E7DFFF")
+	a.ScaleType = Enum.ScaleType.Crop
+	corner(a, size // 2)
+	stroke(a, 2.5)
+	return a
+end
+
+local function boardLeft(board: Frame)
+	local left = new("Frame", { Name = "Left", Size = UDim2.fromOffset(272, 400), BackgroundTransparency = 1, ZIndex = 12 }, board)
+	-- the same segmented look as the tabs: a paper track, the open mode filled in its colour
+	local switch = new("Frame", { Name = "Switch", Size = UDim2.fromOffset(196, 32), BackgroundColor3 = PAPER, ZIndex = 12 }, left)
+	corner(switch, 10)
+	stroke(switch, 3)
+	for i, spec in { { "Duel", "DUEL", PINK }, { "Encore", "ENCORE", LILAC } } do
+		local b = new("TextButton", { Name = spec[1], AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(5 + (i - 1) * 93 + 46.5, 16), Size = UDim2.fromOffset(93, 22), BackgroundColor3 = if i == 1 then spec[3] else PAPER, Text = "", AutoButtonColor = false, ZIndex = 13 }, switch)
+		b:SetAttribute("On", spec[3])
+		corner(b, 6)
+		local row = new("Frame", { Name = "Row", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, BackgroundTransparency = 1, ZIndex = 14 }, b)
+		new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center, Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, row)
+		icon(row, "Emblem", "", 16, { LayoutOrder = 1, Visible = false, ZIndex = 14 }) -- (Ranked shows it once it has the tier art)
+		local l = text(row, "Label", { LayoutOrder = 2, Size = UDim2.fromOffset(0, 18), AutomaticSize = Enum.AutomaticSize.X, FontFace = HEAD, TextSize = 12, Text = spec[2], TextColor3 = if i == 1 then INK else MUTED, TextTruncate = Enum.TextTruncate.None, ZIndex = 14 })
+		l:SetAttribute("FitTextSkip", true)
+	end
+
+	local you = new("Frame", { Name = "You", Position = UDim2.fromOffset(0, 44), Size = UDim2.fromOffset(266, 226), BackgroundColor3 = WHITE, ZIndex = 13 }, left)
+	corner(you, 16)
+	stroke(you, 4)
+	shadowOf(you, 5, 16, 4)
+	local z = 14
+	text(you, "Head", { Position = UDim2.fromOffset(14, 10), Size = UDim2.fromOffset(180, 18), TextSize = 12, TextColor3 = MUTED, Text = "YOUR PLACE · DUEL", ZIndex = z })
+	local yc = text(you, "Chip", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 9), Size = UDim2.fromOffset(40, 20), BackgroundTransparency = 0, BackgroundColor3 = PINK, TextSize = 11, Text = "YOU", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = z })
+	corner(yc, 7)
+	stroke(yc, 2)
+	icon(you, "Emblem", "", 60, { Position = UDim2.fromOffset(12, 34), ZIndex = z })
+	text(you, "Place", { Position = UDim2.fromOffset(82, 32), Size = UDim2.fromOffset(170, 42), FontFace = HEAD, TextSize = 38, Text = "#23", ZIndex = z })
+	text(you, "Tier", { Position = UDim2.fromOffset(82, 74), Size = UDim2.fromOffset(170, 18), TextSize = 14, Text = "Idol II · 842 SP", ZIndex = z })
+	local bar = new("Frame", { Name = "Bar", Position = UDim2.fromOffset(14, 104), Size = UDim2.fromOffset(234, 14), BackgroundColor3 = PAPER, ClipsDescendants = true, ZIndex = z }, you)
+	corner(bar, 7)
+	stroke(bar, 2.5)
+	local fill = new("Frame", { Name = "Fill", Size = UDim2.fromScale(0.7, 1), BackgroundColor3 = PINK, BorderSizePixel = 0, ZIndex = z + 1 }, bar)
+	corner(fill, 7)
+	text(you, "ToGo", { Position = UDim2.fromOffset(14, 122), Size = UDim2.fromOffset(234, 18), TextSize = 13, Text = "▲ 58 SP to pass #22", ZIndex = z })
+	new("Frame", { Name = "Rule", Position = UDim2.fromOffset(14, 150), Size = UDim2.fromOffset(234, 3), BackgroundColor3 = C("E6DECB"), BorderSizePixel = 0, ZIndex = z }, you)
+	for i, spec in { { "Cut", "Top 100 needs", "610 SP" }, { "Peak", "Peak this season", "Idol III" } } do
+		local y = 162 + (i - 1) * 26
+		text(you, spec[1] .. "Label", { Position = UDim2.fromOffset(14, y), Size = UDim2.fromOffset(140, 18), TextSize = 13, TextColor3 = MUTED, Text = spec[2], ZIndex = z })
+		text(you, spec[1], { Position = UDim2.fromOffset(134, y), Size = UDim2.fromOffset(114, 18), TextSize = 13, Text = spec[3], TextXAlignment = Enum.TextXAlignment.Right, ZIndex = z })
+	end
+	text(left, "Note", { Position = UDim2.fromOffset(0, 286), Size = UDim2.fromOffset(268, 60), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Text = "Top 100 by SP this season. The board refreshes every minute and starts again when the season ends.", ZIndex = 12 })
+end
+
+local function podiumCard(podium: Frame, place: number, x: number, w: number, h: number)
+	local card = new("Frame", { Name = "Place" .. place, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, x, 1, 0), Size = UDim2.fromOffset(w, h), BackgroundColor3 = WHITE, ClipsDescendants = true, ZIndex = 13 }, podium)
+	corner(card, 13)
+	stroke(card, 3)
+	shadowOf(card, 4, 13, 3)
+	local theme = PLACE_THEMES[place]
+	-- (ClipsDescendants doesn't follow the card's corners, so the banner is rounded itself and
+	-- squared off underneath by Square)
+	local banner = new("Frame", { Name = "Banner", Size = UDim2.new(1, 0, 1, -80), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13 }, card)
+	corner(banner, 11)
+	new("UIGradient", { Name = "Theme", Rotation = 20, Color = ColorSequence.new(C(theme[1]), C(theme[2])) }, banner)
+	local square = new("Frame", { Name = "Square", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 14), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13 }, banner)
+	banner.Theme:Clone().Parent = square
+	new("Frame", { Name = "Line", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 3), BackgroundColor3 = INK, BorderSizePixel = 0, ZIndex = 14 }, banner)
+	local badge = text(card, "Badge", { Position = UDim2.fromOffset(8, 8), Size = UDim2.fromOffset(28, 28), BackgroundTransparency = 0, BackgroundColor3 = PLACE_COLOURS[place], FontFace = HEAD, TextSize = 14, Text = tostring(place), TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 16 })
+	corner(badge, 9)
+	stroke(badge, 2.5)
+	local body = new("Frame", { Name = "Body", AnchorPoint = Vector2.new(0, 1), Position = UDim2.fromScale(0, 1), Size = UDim2.new(1, 0, 0, 118), BackgroundTransparency = 1, ZIndex = 15 }, card)
+	avatar(body, "Avatar", 42, { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, 0), ZIndex = 16 })
+	text(body, "PlayerName", { Position = UDim2.fromOffset(8, 46), Size = UDim2.new(1, -16, 0, 18), TextSize = 14, Text = "kkura_byul", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 16 })
+	local holder = new("Frame", { Name = "TierRow", Position = UDim2.fromOffset(0, 66), Size = UDim2.new(1, 0, 0, 22), BackgroundTransparency = 1, ZIndex = 16 }, body)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }, holder)
+	tierChip(holder, { ZIndex = 16 })
+	text(body, "Value", { Position = UDim2.fromOffset(4, 90), Size = UDim2.new(1, -8, 0, 22), FontFace = HEAD, TextSize = if place == 1 then 18 else 16, Text = "2,940 SP", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 16 })
+end
+
+local function boardRight(board: Frame)
+	local right = new("Frame", { Name = "Right", Position = UDim2.fromOffset(296, 0), Size = UDim2.fromOffset(596, 400), BackgroundTransparency = 1, ZIndex = 12 }, board)
+	local head = new("Frame", { Name = "Head", Size = UDim2.fromOffset(596, 20), BackgroundTransparency = 1, ZIndex = 12 }, right)
+	text(head, "Title", { Size = UDim2.fromOffset(380, 20), TextSize = 12, TextColor3 = MUTED, Text = "TOP 100 · RANKED DUEL", ZIndex = 12 })
+	text(head, "Updated", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.fromScale(1, 0), Size = UDim2.fromOffset(200, 20), FontFace = BODY_BOLD, TextSize = 12, TextColor3 = C("8A8399"), Text = "updated just now", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 12 })
+	local podium = new("Frame", { Name = "Podium", Position = UDim2.fromOffset(0, 26), Size = UDim2.fromOffset(592, 150), BackgroundTransparency = 1, ZIndex = 12 }, right)
+	podiumCard(podium, 2, 0, 180, 136)
+	podiumCard(podium, 1, 196, 196, 150)
+	podiumCard(podium, 3, 408, 180, 128)
+
+	local list = new("ScrollingFrame", {
+		Name = "List",
+		Position = UDim2.fromOffset(0, 190),
+		Size = UDim2.fromOffset(596, 210),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		ScrollBarImageColor3 = INK,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ZIndex = 12,
+	}, right)
+	new("UIPadding", { PaddingTop = UDim.new(0, 2), PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 16), PaddingBottom = UDim.new(0, 6) }, list)
+	new("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	local row = new("Frame", { Name = "RowTemplate", Size = UDim2.new(1, 0, 0, 40), BackgroundColor3 = WHITE, Visible = false, ZIndex = 13 }, list)
+	corner(row, 11)
+	stroke(row, 3)
+	local rank = text(row, "Rank", { Position = UDim2.fromOffset(9, 7), Size = UDim2.fromOffset(34, 26), BackgroundTransparency = 0, BackgroundColor3 = INK, TextColor3 = WHITE, TextSize = 13, Text = "4", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 14 })
+	corner(rank, 8)
+	avatar(row, "Avatar", 28, { Position = UDim2.fromOffset(52, 6), ZIndex = 14 })
+	text(row, "PlayerName", { Position = UDim2.fromOffset(90, 0), Size = UDim2.new(1, -300, 1, 0), TextSize = 14, Text = "yunjinnie", ZIndex = 14 })
+	local holder = new("Frame", { Name = "TierRow", AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -96, 0.5, 0), Size = UDim2.fromOffset(110, 22), BackgroundTransparency = 1, ZIndex = 14 }, row)
+	new("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, HorizontalAlignment = Enum.HorizontalAlignment.Right, SortOrder = Enum.SortOrder.LayoutOrder }, holder)
+	tierChip(holder, { ZIndex = 14 })
+	text(row, "Value", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, -12, 0, 0), Size = UDim2.fromOffset(76, 40), FontFace = HEAD, TextSize = 14, Text = "2,410", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 14 })
+	text(list, "Empty", { LayoutOrder = 1000, Size = UDim2.new(1, 0, 0, 60), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, TextWrapped = true, Text = "Nobody's on the board yet. Win a ranked game to be first.", TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 12 })
+end
+
+function Build.RankedBoard(frames: Instance): Frame
+	local ranked = frames.Events.Panel.Ranked
+	local tabs = ranked.Tabs
+	if not tabs:FindFirstChild("Board") then
+		local w = 150
+		local b = new("TextButton", { Name = "Board", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(120 + 12 + 150 + 12 + w / 2, 19), Size = UDim2.fromOffset(w, 38), BackgroundColor3 = PAPER, Text = "", AutoButtonColor = false, ZIndex = 13 }, tabs)
+		corner(b, 11)
+		stroke(b, 3)
+		text(b, "Label", { Size = UDim2.fromScale(1, 1), TextSize = 15, Text = "Leaderboard", TextXAlignment = Enum.TextXAlignment.Center, ZIndex = 14 })
+		local count = text(b, "Count", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(1, -4, 0, 2), Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 0, BackgroundColor3 = RED, TextColor3 = WHITE, TextSize = 12, Text = "", TextXAlignment = Enum.TextXAlignment.Center, Visible = false, ZIndex = 15 })
+		corner(count, 11)
+		stroke(count, 2)
+		tabs.Size = UDim2.fromOffset(460, 38)
+	end
+	local old = ranked:FindFirstChild("Board")
+	if old then
+		old:Destroy()
+	end
+	local board = new("Frame", { Name = "Board", Position = UDim2.fromOffset(24, PAGE_Y), Size = UDim2.fromOffset(PANEL_W - 48, PANEL_H - PAGE_Y - 12), BackgroundTransparency = 1, Visible = false, ZIndex = 12 }, ranked)
+	boardLeft(board)
+	boardRight(board)
+	return board
+end
+
+function Build.Ranked(frames: Instance): Frame
+	local root = frames:FindFirstChild("Events")
+	assert(root, "Build Interface.Frames.Events first (Build.Build)")
+	rankedList(root.List)
+	local panel = root.Panel
+	local old = panel:FindFirstChild("Ranked")
+	if old then
+		old:Destroy()
+	end
+	local r = new("Frame", { Name = "Ranked", Size = UDim2.fromScale(1, 1), BackgroundColor3 = CREAM, BorderSizePixel = 0, Visible = false, ZIndex = 11 }, panel)
+	corner(r, 18)
+	rankedBanner(r)
+	rankedTabs(r)
+	rankedMissions(r, panel.Missions)
+	rankedPass(r)
+	Build.RankedBoard(frames)
+	if frames:FindFirstChild("Albums") then
+		Build.RankedPackArt(frames)
+	end
+	return r
 end
 
 return Build

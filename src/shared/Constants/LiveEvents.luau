@@ -72,7 +72,7 @@ LiveEvents.EVENTS = table.freeze({
 		Pack = table.freeze({ Name = "Winter pack", Short = "WINTER", Icon = "rbxassetid://108740710970654", Art = "rbxassetid://90905361054650", CardMin = "standard" }), -- (any rarity: the set has Standard cards too)
 		-- Snowflakes an hour per pinned Christmas '26 card (kept low: a Winter pack is 150)
 		Binder = table.freeze({ standard = 3, selca = 4, store = 5, luckydraw = 7, fansign = 10, polaroid = 14, oneofone = 20 }),
-		Winter = table.freeze({ Round = table.freeze({ Snowflakes = 3, MinSongs = 4 }), Theme = true }),
+		Winter = table.freeze({ Round = table.freeze({ Snowflakes = 30, MinSongs = 4 }), Theme = true }),
 		Advent = table.freeze({
 			Year = 2026, Month = 12, Days = 25,
 			Reward = 30,

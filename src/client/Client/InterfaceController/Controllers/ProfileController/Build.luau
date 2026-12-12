@@ -124,6 +124,7 @@ local function button(parent: Instance, name: string, x: number, y: number, w: n
 		TextSize = textSize,
 		TextColor3 = INK,
 		Text = label,
+		ZIndex = 2, -- (over its shadow, whatever order the two end up in)
 	}, parent)
 	corner(b, 14)
 	stroke(b, 3)
@@ -437,9 +438,10 @@ local function fsLeft(root: Frame)
 
 	-- someone else's profile: what you can do with them, in place of XP / TITLE / STYLE
 	local actions = new("Frame", { Name = "Actions", Position = UDim2.fromOffset(0, 352), Size = UDim2.fromOffset(290, 118), BackgroundTransparency = 1, Visible = false }, left)
-	button(actions, "Duel", 14, 8, 262, 52, RED, "CHALLENGE TO A DUEL", 16, 4)
-	button(actions, "AddFriend", 14, 70, 124, 44, WHITE, "ADD FRIEND", 13, 4)
-	button(actions, "Gift", 152, 70, 124, 44, YELLOW, "GIFT", 13, 4)
+	button(actions, "Duel", 14, 8, 262, 52, RED, "CHALLENGE TO A DUEL", 13, 4)
+	button(actions, "AddFriend", 14, 70, 86, 44, WHITE, "ADD FRIEND", 12, 4)
+	button(actions, "Gift", 108, 70, 70, 44, YELLOW, "GIFT", 12, 4)
+	button(actions, "Visit", 186, 70, 90, 44, LILAC, "VISIT ROOM", 12, 4) -- their fan room (RoomController)
 	return left
 end
 

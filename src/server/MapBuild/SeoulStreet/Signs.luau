@@ -291,6 +291,14 @@ function DRAW.mic(root, accent)
 	shape(head, UDim2.fromScale(0.9, 0.12), UDim2.fromScale(0.5, 0.5), P.Ink, 0.5)
 end
 
+function DRAW.home(root, accent)
+	-- a roof (a turned square, its lower half hidden by the house), the house, a door
+	outline(shape(root, UDim2.fromScale(0.38, 0.38), UDim2.fromScale(0.5, 0.45), accent, 0.1, 45))
+	local house = shape(root, UDim2.fromScale(0.46, 0.32), UDim2.fromScale(0.5, 0.64), P.Cream, 0.1)
+	outline(house)
+	shape(house, UDim2.fromScale(0.26, 0.6), UDim2.fromScale(0.5, 0.7), P.Ink, 0.2)
+end
+
 function DRAW.camera(root, accent)
 	local body = shape(root, UDim2.fromScale(0.58, 0.4), UDim2.fromScale(0.5, 0.54), P.Cream, 0.18)
 	outline(body)
@@ -300,13 +308,88 @@ function DRAW.camera(root, accent)
 end
 
 -- Draws a landmark badge face: a cream disc with the shop's icon. kind: cards | swap | star | mic |
--- note | camera.
+-- note | camera | home | market. Uses the drawn art (Config.BadgeImages) when there is one.
+-- (the disc's surface can face upside down, on the north side: the art turns to stay upright)
 function Signs.icon(gui: SurfaceGui, kind: string, accent)
+	local art = Config.BadgeImages and Config.BadgeImages[kind]
+	if art then
+		local image = Instance.new("ImageLabel")
+		image.Name = "BadgeArt"
+		image.Size = UDim2.fromScale(1, 1)
+		local disc = gui.Parent :: BasePart?
+		image.Rotation = if disc and disc:IsA("BasePart") and disc.CFrame.UpVector.Y < 0 then 180 else 0
+		image.BackgroundTransparency = 1
+		image.Image = art
+		image.Parent = gui
+		return
+	end
 	local disc = shape(gui, UDim2.fromScale(0.8, 0.8), UDim2.fromScale(0.5, 0.5), P.Cream, 0.5)
 	outline(disc, 4)
 	local draw = DRAW[kind]
 	assert(draw, "SeoulStreet: no badge icon called " .. tostring(kind))
 	draw(disc, accent)
+end
+
+--| Fan room apartments
+
+-- A lit display board standing behind a shop window (the fan room apartments), drawn in the game's
+-- Photocard look over a title and a line under it. art: "room" (default: a little fan room, pink
+-- wall, framed cards, a bed, a plant, a wooden floor) or "cards" (three photocards fanned out with a
+-- like badge). `at` = the centre of its bottom edge; it faces the street.
+function Signs.roomDisplay(pen, width: number, height: number, at, title: string, line: string, accent, art: string?)
+	local base = Kit.cf(at)
+	pen:box("DisplayStand", V3(0.3, 1.2, 0.3), base * CFrame.new(0, 0.6, -0.15), P.Steel, M.Metal)
+	pen:box("DisplayFoot", V3(1.6, 0.12, 0.8), base * CFrame.new(0, 0.06, -0.15), P.Steel, M.Metal)
+	pen:box("DisplayCase", V3(width + 0.3, height + 0.3, 0.25), base * CFrame.new(0, 1.2 + height / 2, -0.15), P.Ink, M.SmoothPlastic)
+	local face = pen:box("Display", V3(width, height, 0.06), base * CFrame.new(0, 1.2 + height / 2, 0.01), P.Cream, M.SmoothPlastic, { CastShadow = false })
+	local gui = Kit.surface(face, OUT, { Brightness = 1.1, PixelsPerStud = 40 })
+	local card = shape(gui, UDim2.fromScale(0.94, 0.94), UDim2.fromScale(0.5, 0.5), P.Cream, 0.06)
+	outline(card, 6)
+	if art == "cards" then
+		-- three photocards fanned out on a pastel panel, with a like badge
+		local panel = shape(card, UDim2.fromScale(0.86, 0.56), UDim2.fromScale(0.5, 0.36), accent, 0.06)
+		outline(panel, 5)
+		for index, spec in { { 0.3, -14, P.Mint }, { 0.7, 14, P.Blue }, { 0.5, 0, P.Pink } } do
+			local photo = shape(panel, UDim2.fromScale(0.24, 0.8), UDim2.fromScale(spec[1], 0.52), P.Cream, 0.1, spec[2])
+			outline(photo, 4)
+			local picture = shape(photo, UDim2.fromScale(0.8, 0.62), UDim2.fromScale(0.5, 0.4), spec[3], 0.12)
+			outline(picture, 2)
+			picture.ClipsDescendants = true
+			-- a little head and shoulders on each card
+			shape(picture, UDim2.fromScale(0.34, 0.3), UDim2.fromScale(0.5, 0.42), P.Cream, 0.5)
+			shape(picture, UDim2.fromScale(0.7, 0.3), UDim2.fromScale(0.5, 0.92), P.Ink, 0.4)
+			shape(photo, UDim2.fromScale(0.6, 0.07), UDim2.fromScale(0.5, 0.86), P.Ink, 0.5)
+		end
+		local like = shape(panel, UDim2.fromScale(0.2, 0.22), UDim2.fromScale(0.86, 0.17), P.Cream, 0.5)
+		outline(like, 3)
+		Kit.label(like, "♥ 24", { Font = font("Heavy"), Color = P.Red, Size = UDim2.fromScale(0.8, 0.62) })
+	else
+		-- the room
+		local room = shape(card, UDim2.fromScale(0.86, 0.56), UDim2.fromScale(0.5, 0.36), accent, 0.06)
+		outline(room, 5)
+		local floor = shape(room, UDim2.fromScale(1, 0.26), UDim2.fromScale(0.5, 0.87), "E9C79A", 0.04)
+		outline(floor, 4)
+		for index, x in { 0.2, 0.36, 0.52 } do
+			local photo = shape(room, UDim2.fromScale(0.12, 0.26), UDim2.fromScale(x, 0.3), P.Cream, 0.12, (index - 2) * 6)
+			outline(photo, 3)
+			shape(photo, UDim2.fromScale(0.7, 0.55), UDim2.fromScale(0.5, 0.42), Kit.pick(Random.new(index), { P.Lilac, P.Blue, P.Mint, P.Yellow }), 0.2)
+		end
+		local bed = shape(room, UDim2.fromScale(0.3, 0.2), UDim2.fromScale(0.76, 0.68), P.Lilac, 0.15)
+		outline(bed, 4)
+		outline(shape(bed, UDim2.fromScale(0.3, 0.5), UDim2.fromScale(0.2, 0.35), P.Cream, 0.3), 3)
+		local plant = shape(room, UDim2.fromScale(0.1, 0.18), UDim2.fromScale(0.08, 0.62), "5FC27E", 0.5)
+		outline(plant, 3)
+	end
+	-- the words
+	Kit.label(card, title, { Font = font("Heavy"), Color = P.Ink, Size = UDim2.fromScale(0.88, 0.16), Position = UDim2.fromScale(0.5, 0.76) })
+	Kit.label(card, line, { Font = font("Heavy"), Color = "6B6480", Size = UDim2.fromScale(0.8, 0.09), Position = UDim2.fromScale(0.5, 0.89) })
+	Kit.light(face, "SurfaceLight", { Face = OUT, Angle = 110, Range = 7, Brightness = 0.4, Color = accent, Shadows = false })
+	return face
+end
+
+-- A small lit box sign over a door (the fan room apartments' "입장 · ENTER").
+function Signs.doorSign(pen, width: number, at, spec)
+	return Signs.box(pen, "DoorSign", width, 1.4, 0.35, at, spec)
 end
 
 return Signs

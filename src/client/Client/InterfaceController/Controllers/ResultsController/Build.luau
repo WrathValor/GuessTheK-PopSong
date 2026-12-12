@@ -18,11 +18,14 @@
 --   require(<this module>).AutoFill(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Results.Panel.Winner.Rematch)
 -- Only the loss layout's extra bits (design canvas, board 84), on a frame built before them:
 --   require(<this module>).LossBits(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Results.Panel.Winner)
+-- Only the Ranked Duel rank card (boards 135f / 135g), on a frame built before it:
+--   require(<this module>).RankCard(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Results.Panel.Winner)
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local SeasonArt = require(ReplicatedStorage.Modules.UI.SeasonArt)
 local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
+local RankResult = require(ReplicatedStorage.Modules.UI.RankResult)
 
 local C = Color3.fromHex
 local INK = C("1E1B2E")
@@ -338,6 +341,7 @@ local function winner(panel: Instance)
 	text(inner, "Label", { LayoutOrder = 2, AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 32), FontFace = HEAD, TextSize = 15, Text = "120", TextTruncate = Enum.TextTruncate.None })
 
 	Build.LossBits(w)
+	Build.RankCard(w)
 
 	text(w, "RematchNote", { Position = UDim2.fromOffset(0, 536), Size = UDim2.fromOffset(Build.RIGHT_W, 18), TextSize = 13, Text = "Waiting for your rival…", TextXAlignment = Enum.TextXAlignment.Center, Visible = false })
 
@@ -346,6 +350,10 @@ local function winner(panel: Instance)
 	local find = button(w, "FindRival", P + 150, 564, 140, 52, WHITE, "FIND RIVAL")
 	find.TextSize = 15
 	find.Visible, w.FindRivalShadow.Visible = false, false
+	-- a Ranked Duel: SEARCH AGAIN in FIND RIVAL's spot (steps off and starts another ranked search)
+	local again = button(w, "SearchAgain", P + 150, 564, 140, 52, WHITE, "SEARCH AGAIN")
+	again.TextSize = 15
+	again.Visible, w.SearchAgainShadow.Visible = false, false
 	local rematch = button(w, "Rematch", P + 231, 564, 220, 52, MINT, "")
 	Build.AutoFill(rematch)
 	text(rematch, "Label", { Size = UDim2.fromScale(1, 1), FontFace = HEAD, TextSize = 18, Text = "REMATCH", TextXAlignment = Enum.TextXAlignment.Center })
@@ -427,6 +435,13 @@ function Build.LossBits(w: Instance)
 	corner(save, 10)
 	stroke(save, 3)
 	return row
+end
+
+-- Ranked Duel (boards 135f / 135g): the rank card in the Level card's spot (Modules/UI/RankResult:
+-- old → new emblem, PROMOTED / DOWN A DIVISION, SP chip, the bar, the breakdown). The controller
+-- shows it instead of the Level card and the Season bar after a rated duel. Replaces an old one.
+function Build.RankCard(w: Instance): Frame
+	return RankResult.Build(w, "RankCard", Vector2.new(Build.PAD, 274), Vector2.new(Build.CARD_W, 124))
 end
 
 function Build.Build(results: Instance)

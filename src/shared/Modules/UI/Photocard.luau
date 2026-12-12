@@ -148,7 +148,9 @@ function Photocard.Paint(card: Instance, cardId: string?, copies: number, serial
 	photo.BackgroundColor3 = if ok then colour else C("FFD2E5")
 	photo.Art.Image = member.Art or ""
 	photo.Silhouette.Visible = (member.Art or "") == ""
-	photo.Shine.Visible = style.Shine == true
+	-- (the old shine bar stays hidden: it's a long turned bar, and a turned frame isn't clipped, so
+	-- on a tilted card it stuck out past the photo. CardDecor's sweep is the shine now)
+	photo.Shine.Visible = false
 	photo.Stamp.Visible = style.Stamp ~= nil
 	photo.Stamp.Text = style.Stamp or ""
 	photo.Stamp.BackgroundColor3 = if rarity.Key == "store" then MINT else CREAM

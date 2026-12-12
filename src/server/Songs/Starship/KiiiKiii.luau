@@ -92,8 +92,8 @@ return {
 		{
 			Name = "Blue Hour",
 			Year = 2026,
-			MusicId = "rbxassetid://70916363704916",
-			PlaybackSpeed = 0.66,
+			MusicId = "rbxassetid://122163654831725",
+			PlaybackSpeed = 0.75,
 			TimePosition = 0.5,
 			ChorusPosition = 19.1,
 		},

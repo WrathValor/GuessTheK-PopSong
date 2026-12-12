@@ -49,9 +49,9 @@ return {
 		{
 			Name = "SNAKESKIN",
 			Year = 2026,
-			MusicId = "rbxassetid://76677029754471",
+			MusicId = "rbxassetid://125524940291038",
 			Volume = 0.8,
-			PlaybackSpeed = 0.53,
+			PlaybackSpeed = 0.91,
 			TimePosition = 0.7,
 			ChorusPosition = 35.8,
 		},

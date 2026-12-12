@@ -12,7 +12,9 @@
   set_album_cover(text, album_id, id) / cover_path(repo, group, album)            an album's own cover
   find_album_art(group, album, year, ...) -> the album's cover from Spotify / iTunes / Deezer, or None
   pinterest_search(member, group, album) -> Pinterest pins that name the member / album (gallery-dl)
-  upload_image(api_key, group_id, png) / poll_operation(api_key, op_id)   (Open Cloud)
+  art_id(block, key) / asset_thumb(asset_id)   a card's current art id, and its picture from Roblox
+  upload_image(api_key, group_id, png) / poll_operation(api_key, op_id)   (Open Cloud; poll with the
+                                     key that uploaded: an operation belongs to its key's account)
   card_path(repo, group, album, member) -> where the crop is kept (assets/Photocards/…)
 
 Card ids are album:member:rarity, and the member part comes from the album's Members names
@@ -84,20 +86,39 @@ def crop_card(data: bytes, shift: float = 0.0) -> bytes:
     return out.getvalue()
 
 
-def preview_sheet(cards: list[tuple[str, bytes]]) -> bytes:
-    """Small previews side by side (5 a row), for the Discord check."""
+TAG_COLOURS = {"new": (167, 233, 184), "current": (158, 216, 245), "moved": (255, 224, 122), "empty": (140, 134, 160)}
+
+
+def preview_sheet(cards: list[tuple[str, bytes | None]], tags: list[str] | None = None, numbered: bool = False) -> bytes:
+    """Small previews side by side (5 a row), for the Discord check. `numbered` puts #1, #2 …
+    before each label (the swap picker's numbers); `tags` adds a coloured line under it: "new"
+    (uploads), "current" (its art now), "moved" (art it already has, from another card) or "empty"
+    (no photo: shown as a grey card). A png that isn't 4:5 (a Roblox thumbnail) is fitted, not stretched."""
     from PIL import ImageDraw
 
-    tw, th, label = 180, 225, 26
+    tw, th = 180, 225
+    label = 40 if tags else 26
     cols = min(5, len(cards)) or 1
     rows = (len(cards) + cols - 1) // cols
     sheet = Image.new("RGB", (cols * tw, rows * (th + label)), (30, 27, 46))
     draw = ImageDraw.Draw(sheet)
     for i, (name, png) in enumerate(cards):
-        im = Image.open(io.BytesIO(png)).resize((tw, th))
         x, y = (i % cols) * tw, (i // cols) * (th + label)
-        sheet.paste(im, (x, y))
-        draw.text((x + 6, y + th + 6), band_label(name)[:24], fill=(251, 247, 240))
+        if png:
+            im = Image.open(io.BytesIO(png)).convert("RGB")
+            if abs(im.width * 5 - im.height * 4) > im.width // 10:
+                im.thumbnail((tw, th))
+                sheet.paste(im, (x + (tw - im.width) // 2, y + (th - im.height) // 2))
+            else:
+                sheet.paste(im.resize((tw, th)), (x, y))
+        else:
+            draw.rectangle((x + 4, y + 4, x + tw - 5, y + th - 5), fill=(52, 48, 70), outline=(90, 86, 110), width=2)
+            draw.text((x + tw // 2 - 18, y + th // 2 - 6), "empty", fill=(140, 134, 160))
+        text = (f"#{i + 1} " if numbered else "") + band_label(name)
+        draw.text((x + 6, y + th + 6), text[:26], fill=(251, 247, 240))
+        if tags:
+            tag = tags[i]
+            draw.text((x + 6, y + th + 21), tag, fill=TAG_COLOURS.get(tag, (251, 247, 240)))
     out = io.BytesIO()
     sheet.save(out, "PNG")
     return out.getvalue()
@@ -406,7 +427,13 @@ def _art_key(member: str) -> str:
 
 def has_art(block: str, member: str) -> bool:
     """Whether an album block's Art has an rbxassetid for this member."""
-    return re.search(r"^[ \t]*" + _art_key(member) + r'[ \t]*=[ \t]*"rbxassetid://\d+"', block, re.M) is not None
+    return art_id(block, member) is not None
+
+
+def art_id(block: str, member: str) -> str | None:
+    """The asset id in an album block's Art for this member (or band / version key), or None."""
+    m = re.search(r"^[ \t]*" + _art_key(member) + r'[ \t]*=[ \t]*"rbxassetid://(\d+)"', block, re.M)
+    return m.group(1) if m else None
 
 
 def set_art(text: str, album_id: str, member: str, asset_id: str) -> str:
@@ -810,6 +837,21 @@ def download(url: str) -> bytes:
     r = requests.get(url, headers=ART_HEADERS, timeout=60)
     r.raise_for_status()
     return r.content
+
+
+def asset_thumb(asset_id: str) -> bytes | None:
+    """A card's art from Roblox (its 420x420 thumbnail), for a card with no crop kept in
+    assets/Photocards. None when Roblox has no thumbnail for it (yet)."""
+    try:
+        r = requests.get("https://thumbnails.roblox.com/v1/assets", headers=ART_HEADERS, timeout=20,
+                         params={"assetIds": asset_id, "size": "420x420", "format": "Png", "isCircular": "false"})
+        r.raise_for_status()
+        data = (r.json().get("data") or [{}])[0]
+        if data.get("state") != "Completed" or not data.get("imageUrl"):
+            return None
+        return download(data["imageUrl"])
+    except Exception:
+        return None
 
 
 # [[ Open Cloud ]]

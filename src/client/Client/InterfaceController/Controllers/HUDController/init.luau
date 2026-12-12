@@ -28,6 +28,7 @@ local Achievements = require(ReplicatedStorage.Modules.Library.Achievements)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 
+local WaitList = require(ReplicatedStorage.Modules.UI.WaitList)
 local Effects = require(script.Effects)
 local Nudges = require(script.Nudges)
 local Search = require(script.Search)
@@ -36,6 +37,7 @@ local Boosts = require(script.Boosts)
 -- -------------------------------- Variables ------------------------------- --
 local LOCAL_PLAYER = Players.LocalPlayer
 local BinderRemote = Bridgenet.ReferenceBridge("BinderRemote")
+local GlobalRemote = Bridgenet.ReferenceBridge("GlobalRemote")
 
 local FILL_TWEEN = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
@@ -157,8 +159,11 @@ function HUDController.Initialize(self: Self, interface: any)
 	-- one-time lobby hints: Packs once you can afford one, Rewards once one's earned
 	self._nudges = Nudges.new(hud, self._janitor, self._interface)
 	self._nudges:RewardsEarned(self._rewardsEarned or 0)
+	-- While you wait (HUDController/BuildWait, Modules/UI/WaitList), under Daily Rewards on the left
+	self:_bindWait()
 	-- the background duel search's pill (Interface.Notify.Search: over every screen)
 	self._search = Search.new(hud.Parent:WaitForChild("Notify"), self._janitor)
+	self:_bindGlobal()
 	-- looping eye-catchers: rainbow Shop outline, Quick Play sheen, Rewards badge hop
 	Effects.Start(hud, self._janitor, function(gui)
 		Juice.Pop(gui, 0.18)
@@ -451,8 +456,160 @@ function HUDController._open(self: Self, name: string, ...: any)
 	end
 end
 
+-- While you wait (design board "123"): what your pins are making (COLLECT), then the top three
+-- things worth doing (Modules/UI/WaitList), each button going straight there. "hide" folds it
+-- into a chip ("3 THINGS TO DO · pins 58% full"); it opens again by itself when something new
+-- is ready (once per thing). Not in fan rooms or on a stage. Repainted every 2 seconds.
+-- It sits in the left stack (TopLeft), under Daily Rewards; folded, the chip is Daily Rewards'
+-- size in the next slot. The panel is as tall as the rows it shows, and drops rows so it ends
+-- above the bottom of the screen (a phone) and any running boost potion (BottomLeft.Boosts);
+-- with no room even for the pins part, the chip shows instead.
+local WAIT_ROW = 48 -- design px a row adds to the panel (BuildWait)
+local WAIT_BASE = 94 -- the panel's height with no rows past the first's start (title + pins + padding)
+function HUDController._bindWait(self: Self)
+	local buttons = self._hud:FindFirstChild("TopLeft")
+	local panel = buttons and buttons:FindFirstChild("Wait")
+	if not panel then
+		return
+	end
+	local chip = buttons.WaitChip
+	local boosts = self._hud:FindFirstChild("BottomLeft") and self._hud.BottomLeft:FindFirstChild("Boosts")
+
+	-- how many rows fit above the screen's bottom and any running potions (0-3; -1 when not
+	-- even the pins part fits, and the chip shows in its place)
+	local gui = self._hud:FindFirstAncestorWhichIsA("LayerCollector")
+	local function maxRows(): number
+		-- (a ScreenGui's AbsolutePosition isn't 0 under the topbar inset, so its bottom is both)
+		local bottom = if gui then (gui :: any).AbsolutePosition.Y + (gui :: any).AbsoluteSize.Y else math.huge
+		for _, potion in if boosts then boosts:GetChildren() else {} do
+			if potion:IsA("GuiButton") and potion.Visible then
+				bottom = math.min(bottom, boosts.AbsolutePosition.Y)
+				break
+			end
+		end
+		-- the panel's real scale (the HUD's UIScale and AutoScale together)
+		local s = panel.AbsoluteSize.X / math.max(panel.Size.X.Offset, 1)
+		if s <= 0 then
+			return 3
+		end
+		local room = (bottom - panel.AbsolutePosition.Y) / s - 12
+		if room < WAIT_BASE - 4 then
+			return -1
+		end
+		return math.clamp(math.floor((room - WAIT_BASE) / WAIT_ROW), 0, 3)
+	end
+	local folded = false
+	local seen: { [string]: boolean } = {}
+	local items = {}
+	local ScheduleRemote = Bridgenet.ReferenceBridge("ScheduleRemote")
+	ButtonScale.Apply(panel.Pins.Collect)
+	ButtonScale.Apply(chip)
+	for i = 1, 3 do
+		ButtonScale.Apply(panel[`Item{i}`].Go)
+	end
+
+	local function paint()
+		local away = LOCAL_PLAYER:GetAttribute("InRoom") ~= nil or LOCAL_PLAYER:GetAttribute("Stage") ~= nil or LOCAL_PLAYER:GetAttribute("InDuel") ~= nil
+		local rate, waiting, fill = WaitList.Pins()
+		items = WaitList.Items({ Rewards = self._rewardsEarned or 0 })
+		-- something new while folded: open again (once per thing)
+		local fresh = false
+		for _, it in items do
+			if not it.Always and not seen[it.Key] then
+				seen[it.Key] = true
+				fresh = true
+			end
+		end
+		if fresh and folded then
+			folded = false
+		end
+		local fit = maxRows()
+		local squeezed = fit < 0 -- no room for the panel: the chip stands in
+		panel.Visible = not away and not folded and not squeezed
+		buttons.WaitShadow.Visible = panel.Visible
+		chip.Visible = not away and (folded or squeezed)
+		buttons.WaitChipShadow.Visible = chip.Visible
+		local pins = panel.Pins
+		pins.Rate.Text = if rate > 0 then `Pins: {ShopCatalog.Format(math.floor(rate))} an hour` else "Pin cards to earn coins"
+		pins.Bar.Fill.Size = UDim2.fromScale(math.max(fill, 0.02), 1)
+		pins.Collect.Text = if waiting >= 1 then `+{ShopCatalog.Format(waiting)}` else "PINS"
+		pins.Collect.BackgroundColor3 = if waiting >= 1 then Color3.fromHex("A7E9B8") else Color3.fromHex("FFFFFF")
+		local shown = 0
+		for i = 1, 3 do
+			local row = panel[`Item{i}`]
+			local it = if i <= fit then items[i] else nil
+			row.Visible = it ~= nil
+			shown += if it then 1 else 0
+			if it then
+				row.IconBox.BackgroundColor3 = Color3.fromHex(it.Colour)
+				row.IconBox.Icon.Image = it.Icon or ""
+				row.Title.Text = if it.Chip then `{it.Title} <font color="#FF5A4E">· {it.Chip}</font>` else it.Title
+				row.Sub.Text = it.Sub or ""
+				row.Go.Text = it.Button
+			end
+		end
+		local height = if shown > 0 then WAIT_BASE + WAIT_ROW * shown else WAIT_BASE - 4
+		panel.Size = UDim2.fromOffset(panel.Size.X.Offset, height)
+		buttons.WaitShadow.Size = panel.Size
+		local count = 0
+		for _, it in items do
+			count += if it.Always then 0 else 1
+		end
+		chip.Count.Text = tostring(count)
+		chip.Count.Visible = count > 0
+		chip.Label.Text = if count == 1 then "THING TO DO" elseif count == 0 then "WHILE YOU WAIT" else "THINGS TO DO"
+		chip.Sub.Text = `pins {math.floor(fill * 100)}% full`
+	end
+
+	self._janitor:Add(panel.Hide.Activated:Connect(function()
+		Sounds.Play("Click")
+		folded = true
+		paint()
+	end))
+	self._janitor:Add(chip.Activated:Connect(function()
+		Sounds.Play("Click")
+		folded = false
+		paint()
+	end))
+	self._janitor:Add(panel.Pins.Collect.Activated:Connect(function()
+		local _, waiting = WaitList.Pins()
+		if waiting >= 1 then
+			Sounds.Play("Coins")
+			BinderRemote:Fire({ Action = "Collect" })
+		else
+			self:_open("Binder")
+		end
+	end))
+	for i = 1, 3 do
+		self._janitor:Add(panel[`Item{i}`].Go.Activated:Connect(function()
+			local it = items[i]
+			if not it then
+				return
+			end
+			if it.Collect == "Schedules" then
+				ScheduleRemote:Fire({ Action = "CollectAll" })
+			elseif it.Open then
+				Sounds.Play("Click")
+				self:_open(table.unpack(it.Open))
+			end
+		end))
+	end
+	for _, attribute in { "InRoom", "Stage", "InDuel" } do
+		self._janitor:Add(LOCAL_PLAYER:GetAttributeChangedSignal(attribute):Connect(paint))
+	end
+	local ticker = task.spawn(function()
+		while true do
+			pcall(paint)
+			task.wait(2)
+		end
+	end)
+	self._janitor:Add(function()
+		task.cancel(ticker)
+	end)
+end
+
 -- the season card under the coins card: season name, how much of it has gone, days left; opens
--- Season. It shows no rank on purpose.
+-- Events › Ranked Season (never the old Season screen). It shows no rank on purpose.
 function HUDController._bindSeason(self: Self)
 	local card = self._hud.TopLeft:FindFirstChild("Season")
 	if not card then
@@ -493,7 +650,7 @@ function HUDController._bindSeason(self: Self)
 		task.cancel(ticker)
 	end, true)
 	self._janitor:Add(card.Activated:Connect(function()
-		self:_open("Season")
+		self:_open("Events", "Ranked") -- (the old Season screen is retired: Events › Ranked Season)
 	end))
 end
 
@@ -774,9 +931,6 @@ function HUDController._bindKPopped(self: Self)
 	local biasButton = hud.Buttons:FindFirstChild("Bias")
 	local tiles = hud.TopLeft
 	local packs, binderTile = tiles:FindFirstChild("Packs"), tiles:FindFirstChild("Binder")
-	-- the card button (design board 97a, ./BuildCardCta): what you can do with your cards right now
-	local cta = hud.Menu:FindFirstChild("CardCta")
-	local ctaState = "Binder" :: "Packs" | "Collect" | "Binder"
 	local collecting = false
 
 	local function cards(): { [string]: number }
@@ -867,32 +1021,9 @@ function HUDController._bindKPopped(self: Self)
 		end
 		return n, free
 	end
-	-- the card button, first match wins: packs to open → OPEN PACK; 30 min or more of binder
-	-- earnings waiting → COLLECT; else OPEN BINDER
-	local CTA_COLOURS = { Packs = Color3.fromHex("FFE07A"), Collect = Color3.fromHex("A7E9B8"), Binder = Color3.fromHex("B9A6FF") }
-	local function fillCta()
-		if not cta then
-			return
-		end
-		local n = openable()
-		local coins, r = waiting()
-		local label, sub
-		if n > 0 then
-			ctaState, label, sub = "Packs", "OPEN PACK", if n == 1 then "1 pack waiting" else `{n} packs waiting`
-		elseif coins >= 1 and coins >= r * 0.5 then
-			ctaState, label, sub = "Collect", "COLLECT", `+{ShopCatalog.Format(coins)} waiting`
-		else
-			ctaState, label = "Binder", "OPEN BINDER"
-			sub = if r > 0 then `earning {rate(r)} an hour` else "pin cards to earn coins"
-		end
-		cta.Label.Text = label
-		cta.Sub.Text = sub
-		cta.BackgroundColor3 = CTA_COLOURS[ctaState]
-	end
 	-- the badges: every pack you can open right now on Packs (the red count), coins waiting on
-	-- the Binder ("+412"), and the card button
+	-- the Binder ("+412"). (The OPEN PACK card button beside PLAY is gone: PLAY is the whole bar.)
 	local function fillBadges()
-		fillCta()
 		if packs and packs:FindFirstChild("Count") then
 			local n, free = openable()
 			if self._nudges then
@@ -954,24 +1085,6 @@ function HUDController._bindKPopped(self: Self)
 			BinderRemote:Fire({ Action = "Collect" })
 		end))
 	end
-	if cta then
-		self._ctaPress = function()
-			fillCta()
-			if ctaState == "Packs" then
-				self:_open("Albums")
-			elseif ctaState == "Collect" then
-				if collecting then
-					return
-				end
-				collecting = true
-				Sounds.Play("Click")
-				BinderRemote:Fire({ Action = "Collect" })
-			else
-				self:_open("Binder")
-			end
-		end
-		self._janitor:Add(cta.Activated:Connect(self._ctaPress))
-	end
 	if biasButton then
 		self._janitor:Add(biasButton.Activated:Connect(function()
 			self:_open("Albums", { Page = "Bias" })
@@ -987,9 +1100,6 @@ function HUDController._bindKPopped(self: Self)
 				Sounds.Play("Coins")
 				if card then
 					Juice.Pop(card, 0.1)
-				end
-				if cta then
-					Juice.Pop(cta, 0.1)
 				end
 			end
 			fillBinder()
@@ -1180,18 +1290,66 @@ end
 
 -- A one-line notification (Modules/UI/Notify), e.g. every stage is busy. opts as Notify.Toast.
 -- The background duel search (DuelController passes QueueRemote's packets on):
--- "Searching" (ghost = seconds until a ghost steps in), "Found", "Stopped"
-function HUDController.SetSearch(self: Self, state: string, ghost: number?)
+-- "Searching" (ghost = seconds until a ghost steps in; ranked = a Ranked Duel search), "Busy" (every stage taken, still
+-- looking), "Found", "Stopped"
+function HUDController.SetSearch(self: Self, state: string, ghost: number?, ranked: boolean?)
 	local search = self._search
 	if not search then
 		return
 	end
 	if state == "Searching" then
-		search:Searching(ghost)
+		search:Searching(ghost, ranked)
+	elseif state == "Busy" then
+		search:Busy()
 	elseif state == "Found" then
 		search:Found()
-	else
+	elseif not search._race then -- (a duel's stop leaves a hidden Encore race search alone)
 		search:Stopped()
+	end
+end
+
+-- Global matchmaking (Engine/GlobalQueue, boards "134c"): its packets go to the search pill; a race
+-- matched in another server also closes the Encore race search. In a private match server, the
+-- pill offers BACK TO THE STREET whenever nothing's on (no stage, race or run).
+function HUDController._bindGlobal(self: Self)
+	local search = self._search
+	self._janitor:Add(GlobalRemote:Connect(function(packet)
+		if type(packet) ~= "table" then
+			return
+		end
+		if packet.Kind == "Race" or packet.Kind == "RankedRace" then
+			local encore = self._interface:GetController("Encore") :: any
+			if encore and encore.GlobalRace then
+				encore:GlobalRace(packet.Message)
+			end
+		end
+		search:Global(packet)
+	end), "Disconnect")
+	local function paint()
+		local busy = LOCAL_PLAYER:GetAttribute("Stage") ~= nil
+			or LOCAL_PLAYER:GetAttribute("Racing") ~= nil
+			or LOCAL_PLAYER:GetAttribute("Rapid") ~= nil
+			or LOCAL_PLAYER:GetAttribute("PartyStage") ~= nil
+		search:MatchServer(LOCAL_PLAYER:GetAttribute("MatchServer") == true and not busy)
+	end
+	for _, name in { "MatchServer", "Stage", "Racing", "Rapid", "PartyStage" } do
+		self._janitor:Add(LOCAL_PLAYER:GetAttributeChangedSignal(name):Connect(paint))
+	end
+	-- (and again once the arrival pill's gone)
+	self._janitor:Add(task.spawn(function()
+		while true do
+			task.wait(5)
+			paint()
+		end
+	end))
+	paint()
+end
+
+-- An Encore race search hidden from its screen (EncoreController): the same pill, with the runners
+-- so far and OPEN. state: "Searching" | "Found" | "None" | "Stopped"; opts as Search:Race
+function HUDController.SetRaceSearch(self: Self, state: string, opts: any?)
+	if self._search then
+		self._search:Race(state, opts)
 	end
 end
 
@@ -1262,12 +1420,6 @@ function HUDController._bindPad(self: Self)
 	end
 	self._unpad = PadBinds.Bind("HUD", {
 		{ Key = Enum.KeyCode.ButtonY, Chip = menu.QuickPlay, Run = open("Play") },
-		-- the card button (L1): whatever it says right now (_bindKPopped sets _ctaPress)
-		{ Key = Enum.KeyCode.ButtonL1, Chip = menu:FindFirstChild("CardCta") or menu.QuickPlay, Run = function()
-			if self._ctaPress then
-				self._ctaPress()
-			end
-		end },
 		{ Key = Enum.KeyCode.ButtonR1, Chip = tiles.Shop, Run = open("Shop") },
 		{ Key = Enum.KeyCode.DPadLeft, Chip = tiles.Binder, Run = open("Binder") },
 		{ Key = Enum.KeyCode.DPadUp, Chip = tiles.Packs, Run = open("Albums") },

@@ -8,6 +8,8 @@
 --                                            once (right or wrong: the guess can't be failed)
 --   { Action = "OnboardStamp", Stamp }     → { Message = "OnboardStamp", Stamp, Coins }: one passport
 --                                            stamp, +COINS once each (checked where it's cheap)
+-- The Rooms stop also gives PassportConstants.ROOM_GIFT (RoomGift, from SettingsService's Onboard
+-- step), once ever: a first run, or the first replay for someone who never had it.
 -- Paid once ever (Rewards.Claimed "Stamp_<key>"), and only while the tutorial runs
 -- (Settings.Onboard isn't "Done"). The finale is SettingsService's OnboardDone.
 
@@ -116,7 +118,20 @@ function Passport.Stamp(player: Player, data, key: any)
 	SettingsRemote:Fire(player, { Message = "OnboardStamp", Stamp = key, Coins = if paid then Constants.COINS else 0 })
 end
 
--- the finale's title (SettingsService OnboardDone, inside its batch)
+-- the Rooms stop's free furniture: one of each into their owned pieces, once ever
+function Passport.RoomGift(player: Player, data)
+	if data.Rewards.Claimed.Has("RoomGift") then
+		return
+	end
+	PlayerData.Batch(player, function()
+		data.Rewards.Claimed.Add("RoomGift")
+		for _, id in Constants.ROOM_GIFT do
+			local owned = data.Inventory.RoomOwned[id]
+			owned.Set((owned.Get() or 0) + 1)
+		end
+	end)
+end
+
 function Passport.Left(player: Player)
 	guesses[player] = nil
 end

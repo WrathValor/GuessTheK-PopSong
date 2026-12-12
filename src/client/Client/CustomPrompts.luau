@@ -34,6 +34,7 @@ local POP_OUT = TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.
 local SQUEEZE = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 local SHADOW = 4 -- px, the hard shadow's offset (matches the frames)
 local FRONT_GAP = 0.6 -- studs between the prompt and the front of the part it's on
+local FLOOR_LIFT = 3.5 -- studs a prompt on a floor plate (the duel spots) is raised: at foot height it sat on the wallet bar
 local SIZE_BASE = 720 -- screen height (px) the prompt is drawn full size at: the UI canvas height
 local SIZE_MIN = 0.7 -- smallest it gets (phones)
 
@@ -125,7 +126,8 @@ local function show(prompt: ProximityPrompt, inputType: Enum.ProximityPromptInpu
 	-- drawn in the world (AlwaysOnTop off), so pull it toward the camera out of the part it's on
 	if adornee and adornee:IsA("BasePart") then
 		local size = adornee.Size
-		gui.StudsOffset = Vector3.new(0, 0, math.max(size.X, size.Z) / 2 + FRONT_GAP)
+		local lift = if size.Y < 1 then FLOOR_LIFT else 0
+		gui.StudsOffset = Vector3.new(0, lift, math.max(size.X, size.Z) / 2 + FRONT_GAP)
 	end
 	local holder = gui.Holder
 	local pop = holder.Pop

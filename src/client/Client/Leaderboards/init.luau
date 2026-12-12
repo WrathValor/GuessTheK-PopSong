@@ -5,11 +5,14 @@
 -- ("Leaderboard_Main" / "Leaderboard_JoinTheGroup", built once by ./Build); this script points
 -- each at its part (its "Board" attribute) and fills it in. They live in PlayerGui so the
 -- buttons work and each player sees their own tab, row and Join state.
--- The big board has a tab per PlayerData board (Most Wins, Most Answers, Top Streaks,
--- Perfect Games, Top Fans, Top Collectors). Top Collectors (design board "69") ranks collection
+-- The big board has four tabs (design board 140g, 11 Dec 2026), each a group of boards that the
+-- Switch right of the tabs picks between (GROUPS): Ranked S1 (Duel SP | Encore SP: the season's
+-- top 100 from Engine/SeasonService/Board, asked for over SeasonRemote "Board", rows wear their
+-- tier on the Rarity chip), Wins (Most Wins | Top Streaks), Collectors (Top Collectors | Top
+-- Pulls: today's best pulls from every server, Engine/TopPulls) and Rooms. Top Collectors (design board "69") ranks collection
 -- points, and its podium shows each player's flex card (their rarest pinned photocard, from
 -- Engine/CollectorService's "CollectorCards" on ReplicatedStorage) with their headshot on it;
--- its rows get the card's rarity chip. It flips to the next one every FLIP seconds until you tap a tab,
+-- its rows get the card's rarity chip. It flips to the next board every FLIP seconds until you tap a tab or the Switch,
 -- and starts again once you've left it alone for IDLE seconds; the sign and its frame part
 -- (tinted on this client only) take the open board's colours. The pinned YOU row is your
 -- place in the board's kept top 100 (Scribe keeps 100 per board), "100+" below that, "—"
@@ -37,8 +40,10 @@ local Albums = require(ReplicatedStorage.Modules.Library.Albums)
 local HttpService = game:GetService("HttpService")
 local LikeGoalConstants = require(ReplicatedStorage.Constants.LikeGoalConstants)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
+local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 
 local RewardsRemote = Bridgenet.ReferenceBridge("RewardsRemote")
+local SeasonRemote = Bridgenet.ReferenceBridge("SeasonRemote")
 local VIP_ATTRIBUTE = "VIPOnBoards"
 local LOCAL_PLAYER = Players.LocalPlayer
 
@@ -96,7 +101,64 @@ BOARDS.TopCollectors = {
 	Local = own(PlayerData.Statistics.CollectionPoints),
 	Flex = true, -- the podium shows each player's flex card (Engine/CollectorService)
 }
-local ORDER = { "MostWins", "MostAnswers", "TopStreaks", "PerfectGames", "TopFans", "TopCollectors" }
+-- Top Pulls (design board "112"): today's best pulls from every server (Engine/TopPulls on
+-- ReplicatedStorage "TopPulls"), not a PlayerData board
+BOARDS.TopPulls = {
+	Face = C("FF8A3D"),
+	Frame = C("FFC400"),
+	SubColour = STICKER,
+	Sub = "BEST PULLS TODAY · EVERY SERVER",
+	Pulls = true,
+}
+-- (Most Answers and Top Fans came off the board on 5 Dec 2026; their boards still fill in PlayerData)
+-- Top Rooms: fan rooms by likes this week (Engine/RoomService, PlayerData board TopRooms; Mondays UTC)
+BOARDS.TopRooms = {
+	Face = C("FF6FB5"),
+	Frame = C("C24BFF"),
+	SubColour = STICKER,
+	Sub = "MOST LIKED FAN ROOMS · THIS WEEK",
+	Unit = "likes",
+}
+-- Ranked S1 (design board 140g): the season's boards, not PlayerData ones (Season = the Board kind)
+BOARDS.RankedDuel = {
+	Face = C("FF3D9A"),
+	Frame = C("B9A6FF"),
+	SubColour = STICKER,
+	Sub = "RANKED DUEL · TOP 100",
+	Season = "SP",
+	Rank = "Duel",
+}
+BOARDS.RankedEncore = {
+	Face = C("7A5CFF"),
+	Frame = C("FF6FB5"),
+	SubColour = STICKER,
+	Sub = "RANKED ENCORE · TOP 100",
+	Season = "EncoreSP",
+	Rank = "Encore",
+}
+-- the tabs (Build.TABS, by Name), each its boards and the Switch's words for them
+local GROUPS = {
+	{ Name = "Ranked", Boards = { "RankedDuel", "RankedEncore" }, Options = { "DUEL", "ENCORE" } },
+	{ Name = "Wins", Boards = { "MostWins", "TopStreaks" }, Options = { "ALL TIME", "BEST STREAK" } },
+	{ Name = "Collectors", Boards = { "TopCollectors", "TopPulls" }, Options = { "COLLECTORS", "TODAY'S PULLS" } },
+	{ Name = "Rooms", Boards = { "TopRooms" } },
+}
+local ORDER = {} -- every board, in flip order
+for _, g in GROUPS do
+	for _, board in g.Boards do
+		table.insert(ORDER, board)
+	end
+end
+local function groupOf(board: string)
+	for _, g in GROUPS do
+		local i = table.find(g.Boards, board)
+		if i then
+			return g, i
+		end
+	end
+	return GROUPS[1], 1
+end
+local PULLS_ATTRIBUTE = "TopPulls"
 local FLEX_ATTRIBUTE = "CollectorCards"
 local RARITY_CHIP = { -- a row's best card (the board's flex chip)
 	oneofone = { "1 OF 1", C("B9A6FF") },
@@ -108,6 +170,10 @@ local RARITY_CHIP = { -- a row's best card (the board's flex chip)
 	standard = { "STANDARD", C("F3EEE0") },
 }
 
+local function commasOf(n: number): string
+	return (tostring(math.floor(n)):reverse():gsub("(%d%d%d)", "%1,"):reverse():gsub("^,", ""))
+end
+
 local function headshot(userId: number): string
 	return `rbxthumb://type=AvatarHeadShot&id={userId}&w=150&h=150`
 end
@@ -116,6 +182,13 @@ end
 
 local function bindMain(gui: SurfaceGui, framePart: BasePart?)
 	local sign = gui.Sign
+	local switch = sign:FindFirstChild("Switch")
+	-- (a tab that isn't built yet is left out, with its boards)
+	for k = #ORDER, 1, -1 do
+		if not sign.Tabs:FindFirstChild(groupOf(ORDER[k]).Name) then
+			table.remove(ORDER, k)
+		end
+	end
 	local podium, list, you = sign.Podium, sign.List, sign.You
 	you.PlayerName.Text = LOCAL_PLAYER.DisplayName
 	local current = ORDER[1]
@@ -147,11 +220,160 @@ local function bindMain(gui: SurfaceGui, framePart: BasePart?)
 		you.Value.Text = if value then format(spec, value) else ""
 	end
 
+	-- Top Pulls: each entry is a pull ({ UserId, Name, Card, Rarity, Serial?, At }), best first
+	local function pullLabel(e): (string, Color3)
+		local card = Albums.Card(e.Card)
+		local look = card and RARITY_CHIP[card.Rarity.Key] or { "", WHITE }
+		local text = if e.Serial and card and card.Rarity.Key ~= "oneofone" then `{look[1]} #{e.Serial}` else look[1]
+		return text, look[2]
+	end
+	local function ago(at: number?): string
+		local s = math.max(0, os.time() - (at or os.time()))
+		if s < 60 then
+			return "just now"
+		elseif s < 3600 then
+			return `{math.floor(s / 60)}m ago`
+		end
+		return `{math.floor(s / 3600)}h ago`
+	end
+	local function fillPulls(vip)
+		local ok, data = pcall(HttpService.JSONDecode, HttpService, tostring(ReplicatedStorage:GetAttribute(PULLS_ATTRIBUTE) or "{}"))
+		local pulls = if ok and type(data) == "table" and type(data.Day) == "table" then data.Day else {}
+		local mineAt = nil
+		for i, e in pulls do
+			if e.UserId == LOCAL_PLAYER.UserId then
+				mineAt = i
+				break
+			end
+		end
+		you.Rank.Text = if mineAt then `#{mineAt}` else "—"
+		you.Value.Text = if mineAt then (pullLabel(pulls[mineAt])) else "Pull a Fansign+ to get on"
+		for place = 1, 10 do
+			local e = pulls[place]
+			local card = e and Albums.Card(e.Card)
+			local mine = e ~= nil and e.UserId == LOCAL_PLAYER.UserId
+			if place <= 3 then
+				local face = podium["Place" .. place].Card.Face
+				face.PlayerName.Text = if e then e.Name else "—"
+				face.Value.Text = if e then (pullLabel(e)) else ""
+				face.BackgroundColor3 = if mine then MINE else WHITE
+				face.VIP.Visible = e ~= nil and vip[e.UserId] == true
+				local flexCard = face:FindFirstChild("Flex")
+				local showCard = flexCard ~= nil and card ~= nil
+				if flexCard then
+					flexCard.Visible = showCard
+					face.FlexHead.Visible = showCard
+				end
+				face.Photo.Avatar.Visible = not showCard
+				face.Photo.Avatar.Image = if e then headshot(e.UserId) else ""
+				if showCard then
+					Photocard.Paint(flexCard, e.Card, 1, e.Serial)
+					face.FlexHead.Image = headshot(e.UserId)
+				end
+			else
+				local r = list["Row" .. place]
+				r.PlayerName.Text = if e and card then `{e.Name} · {card.Member.Name}` else "—"
+				r.Value.Text = if e then ago(e.At) else ""
+				r.BackgroundColor3 = if mine then MINE else WHITE
+				r.VIP.Visible = e ~= nil and vip[e.UserId] == true
+				local chip = r:FindFirstChild("Rarity")
+				local room = 0
+				if chip then
+					chip.Visible = card ~= nil
+					if card then
+						chip.Text, chip.BackgroundColor3 = pullLabel(e)
+						chip.Position = UDim2.new(1, if r.VIP.Visible then -224 else -144, 0.5, 0)
+						room = 150
+					end
+				end
+				r.PlayerName.Size = UDim2.new(1, (if r.VIP.Visible then -272 else -192) - room, 1, 0)
+				r.PlayerName.TextTruncate = Enum.TextTruncate.AtEnd
+			end
+		end
+	end
+
+	-- Ranked S1: the season's board (Engine/SeasonService/Board), asked for at most every
+	-- BOARD_REFRESH seconds a kind (the server only re-reads it that often)
+	local season = {} -- Board kind → the last packet
+	local asked = {}
+	local function askSeason(kind: string)
+		if asked[kind] and os.clock() - asked[kind] < SeasonConstants.BOARD_REFRESH then
+			return
+		end
+		asked[kind] = os.clock()
+		SeasonRemote:Fire({ Action = "Board", Kind = kind })
+	end
+	local function fillSeason(spec, vip)
+		askSeason(spec.Season)
+		local packet = season[spec.Season]
+		local entries = if packet then packet.Entries else {}
+		local rank = SeasonConstants.RANKS[spec.Rank]
+		local mineSP = LOCAL_PLAYER:GetAttribute(rank.Attribute) or 0
+		you.Rank.Text = if packet and packet.Rank then `#{packet.Rank}` elseif packet and packet.Cutoff and mineSP > 0 then `{KEPT}+` else "—"
+		you.Value.Text = `{commasOf(mineSP)} SP`
+		for place = 1, 10 do
+			local e = entries[place]
+			local mine = e ~= nil and e.UserId == LOCAL_PLAYER.UserId
+			if place <= 3 then
+				local face = podium["Place" .. place].Card.Face
+				face.PlayerName.Text = if e then e.Name else "—"
+				face.Value.Text = if e then `{commasOf(e.Value)} SP` else ""
+				face.Photo.Avatar.Image = if e then headshot(e.UserId) else ""
+				face.Photo.Avatar.Visible = true
+				face.BackgroundColor3 = if mine then MINE else WHITE
+				local tierChip = face:FindFirstChild("Tier")
+				if tierChip then
+					tierChip.Visible = e ~= nil
+					if e then
+						local info = SeasonConstants.TierOf(e.Value)
+						tierChip.Text = string.upper(info.Label)
+						tierChip.BackgroundColor3 = if info.Tier.Holo then C("FFF1A8") else info.Tier.Colour
+					end
+				end
+				face.VIP.Visible = e ~= nil and vip[e.UserId] == true
+				local flexCard = face:FindFirstChild("Flex")
+				if flexCard then
+					flexCard.Visible = false
+					face.FlexHead.Visible = false
+				end
+			else
+				local r = list["Row" .. place]
+				r.PlayerName.Text = if e then e.Name else "—"
+				r.Value.Text = if e then commasOf(e.Value) else ""
+				r.BackgroundColor3 = if mine then MINE else WHITE
+				r.VIP.Visible = e ~= nil and vip[e.UserId] == true
+				-- the tier on the Rarity chip (emblem colour + "Icon III")
+				local chip = r:FindFirstChild("Rarity")
+				local room = 0
+				if chip then
+					chip.Visible = e ~= nil
+					if e then
+						local info = SeasonConstants.TierOf(e.Value)
+						chip.Text = string.upper(info.Label)
+						chip.BackgroundColor3 = if info.Tier.Holo then C("FFF1A8") else info.Tier.Colour
+						chip.Position = UDim2.new(1, if r.VIP.Visible then -224 else -144, 0.5, 0)
+						room = 130
+					end
+				end
+				r.PlayerName.Size = UDim2.new(1, (if r.VIP.Visible then -272 else -192) - room, 1, 0)
+				r.PlayerName.TextTruncate = Enum.TextTruncate.AtEnd
+			end
+		end
+	end
+
 	local function fill()
 		local spec = BOARDS[current]
 		local vip = {}
 		for id in string.gmatch(tostring(ReplicatedStorage:GetAttribute(VIP_ATTRIBUTE) or ""), "%d+") do
 			vip[tonumber(id)] = true
+		end
+		if spec.Pulls then
+			fillPulls(vip)
+			return
+		end
+		if spec.Season then
+			fillSeason(spec, vip)
+			return
 		end
 		local ok, entries = pcall(PlayerData.GetLeaderboard, current)
 		entries = if ok and type(entries) == "table" then entries else {}
@@ -230,13 +452,49 @@ local function bindMain(gui: SurfaceGui, framePart: BasePart?)
 			framePart.Color = spec.Frame -- this client only
 		end
 		sign.Header.Sub.TextColor3 = spec.SubColour
-		sign.Header.Sub.Text = spec.Sub
-		for _, name in ORDER do
-			local tab = sign.Tabs[name]
-			local on = name == current
-			tab.BackgroundColor3 = if on then BOARDS[name].Frame else TAB_OFF
-			tab.Position = UDim2.new(tab.Position.X, UDim.new(0, if on then 13 else 16)) -- (keeps X whatever its form)
-			sign.Tabs[name .. "Shadow"].Visible = on
+		-- Ranked S1 (board 140g): the season in the title, its time left under it
+		local live = SeasonConstants.Current()
+		sign.Header.Title.Text = if spec.Season then `RANKED · SEASON {string.gsub(live.Badge or live.Id, "%D", "")} {live.Name}` else "LEADERBOARDS"
+		if spec.Season and live.Ends > 0 then
+			local left = math.max(0, live.Ends - os.time())
+			sign.Header.Sub.Text = if left > 0
+				then `{spec.Sub} · ENDS IN {left // 86400}D {(left % 86400) // 3600}H`
+				else `{spec.Sub} · FINAL`
+		else
+			sign.Header.Sub.Text = spec.Sub
+		end
+		local group, index = groupOf(current)
+		for place = 1, 3 do
+			local chip = podium["Place" .. place].Card.Face:FindFirstChild("Tier")
+			if chip and not spec.Season then
+				chip.Visible = false
+			end
+		end
+		local function lift(parent: Instance, name: string, on: boolean, colour: Color3)
+			local b = parent:FindFirstChild(name)
+			if b then
+				local baseY = b:GetAttribute("BaseY")
+				if baseY == nil then
+					baseY = b.Position.Y.Offset
+					b:SetAttribute("BaseY", baseY)
+				end
+				b.BackgroundColor3 = if on then colour else TAB_OFF
+				b.Position = UDim2.new(b.Position.X, UDim.new(0, if on then baseY - 3 else baseY)) -- (keeps X whatever its form)
+				parent[name .. "Shadow"].Visible = on
+			end
+		end
+		for _, g in GROUPS do
+			lift(sign.Tabs, g.Name, g == group, spec.Frame)
+		end
+		if switch then
+			switch.Visible = #group.Boards > 1
+			for i = 1, 2 do
+				local b = switch:FindFirstChild("Opt" .. i)
+				if b then
+					b.Text = group.Options and group.Options[i] or ""
+				end
+				lift(switch, "Opt" .. i, i == index, spec.Frame)
+			end
 		end
 	end
 
@@ -246,14 +504,36 @@ local function bindMain(gui: SurfaceGui, framePart: BasePart?)
 		fill()
 	end
 
-	for _, name in ORDER do
-		sign.Tabs[name].Activated:Connect(function()
-			lastTap = os.clock()
-			if name ~= current then
-				show(name)
-			end
-		end)
+	for _, g in GROUPS do
+		local tab = sign.Tabs:FindFirstChild(g.Name)
+		if tab then
+			tab.Activated:Connect(function()
+				lastTap = os.clock()
+				if groupOf(current) ~= g then
+					show(g.Boards[1])
+				end
+			end)
+		end
 	end
+	if switch then
+		for i = 1, 2 do
+			switch["Opt" .. i].Activated:Connect(function()
+				lastTap = os.clock()
+				local board = groupOf(current).Boards[i]
+				if board and board ~= current then
+					show(board)
+				end
+			end)
+		end
+	end
+	SeasonRemote:Connect(function(packet)
+		if type(packet) == "table" and packet.Message == "Result" and packet.Action == "Board" and packet.Ok and type(packet.Board) == "table" then
+			season[packet.Board.Kind or "SP"] = packet.Board
+			if BOARDS[current].Season == packet.Board.Kind then
+				fill()
+			end
+		end
+	end)
 	show(current)
 	pcall(function()
 		PlayerData.OnLeaderboard:Connect(function(boardName)
@@ -264,6 +544,11 @@ local function bindMain(gui: SurfaceGui, framePart: BasePart?)
 	end)
 	-- the VIP list came in or changed (Engine/VIPService)
 	ReplicatedStorage:GetAttributeChangedSignal(VIP_ATTRIBUTE):Connect(fill)
+	ReplicatedStorage:GetAttributeChangedSignal(PULLS_ATTRIBUTE):Connect(function()
+		if BOARDS[current].Pulls then
+			fill()
+		end
+	end)
 	ReplicatedStorage:GetAttributeChangedSignal(FLEX_ATTRIBUTE):Connect(function()
 		if BOARDS[current].Flex then
 			fill()

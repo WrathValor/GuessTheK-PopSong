@@ -141,6 +141,23 @@ function Settings:_paintAutoPin(on: boolean)
 	}):Play()
 end
 
+local function pullAlerts(): boolean
+	local ok, on = pcall(PlayerData.Settings.PullAlerts.Get)
+	return not ok or on ~= false -- on by default
+end
+
+function Settings:_paintPullAlerts(on: boolean)
+	local row = self._frame.Panel.Content.List:FindFirstChild("PullAlerts")
+	if not row then
+		return
+	end
+	row.State.Text = if on then "On" else "Off"
+	TweenService:Create(row.Toggle, TOGGLE_TWEEN, { BackgroundColor3 = if on then MINT else GREY }):Play()
+	TweenService:Create(row.Toggle.Knob, TOGGLE_TWEEN, {
+		Position = if on then UDim2.new(1, -15, 0.5, 0) else UDim2.new(0, 15, 0.5, 0),
+	}):Play()
+end
+
 local function soloOpen(): boolean
 	local ok, on = pcall(PlayerData.Settings.SoloOpen.Get)
 	return not ok or on ~= false -- on by default
@@ -157,6 +174,7 @@ function Settings:_refresh()
 	self:_paintSoloOpen(soloOpen())
 	self:_paintLowEffects(lowEffects())
 	self:_paintAutoPin(autoPin())
+	self:_paintPullAlerts(pullAlerts())
 end
 
 -- [[ Changing values ]]
@@ -274,6 +292,16 @@ function Settings:Initialize(interface)
 		end))
 	end
 
+	local alertsRow = list:FindFirstChild("PullAlerts")
+	if alertsRow then
+		j:Add(alertsRow.Toggle.Activated:Connect(function()
+			local nextValue = not pullAlerts()
+			self:_paintPullAlerts(nextValue) -- the server confirms through PlayerData
+			SettingsRemote:Fire({ Action = "SetPullAlerts", Value = nextValue })
+			Sounds.Play("Click")
+		end))
+	end
+
 	j:Add(panel.Content.Reset.Activated:Connect(function()
 		SettingsRemote:Fire({ Action = "Reset" })
 		for _, spec in Build.ROWS do
@@ -283,6 +311,7 @@ function Settings:Initialize(interface)
 		self:_paintSoloOpen(true)
 		self:_paintLowEffects(false)
 		self:_paintAutoPin(true)
+		self:_paintPullAlerts(true)
 		Juice.Pop(panel.Content.Reset, 0.12)
 	end))
 
@@ -293,7 +322,7 @@ function Settings:Initialize(interface)
 			end
 		end))
 	end
-	for _, key in { "DuelInvites", "SoloOpen", "LowEffects", "AutoPin" } do
+	for _, key in { "DuelInvites", "SoloOpen", "LowEffects", "AutoPin", "PullAlerts" } do
 		j:Add(PlayerData.Settings[key].Observe(function()
 			if self.State ~= "Inactive" then
 				self:_refresh()
@@ -312,7 +341,7 @@ function Settings:Activate()
 	local content = self._frame.Panel.Content.List
 	content.CanvasPosition = Vector2.zero
 	local list = {}
-	for _, name in { "LowEffects", "Music", "SoundEffects", "SongClips", "Invites", "SoloOpen" } do
+	for _, name in { "LowEffects", "PullAlerts", "Music", "SoundEffects", "SongClips", "Invites", "SoloOpen" } do
 		if content:FindFirstChild(name) then
 			table.insert(list, content[name .. "Shadow"])
 			table.insert(list, content[name])

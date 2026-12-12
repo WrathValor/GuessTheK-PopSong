@@ -5,8 +5,10 @@
 --   Tabs    the trades as a filter bar beside the title (Standard → Selca … Lucky Draw →
 --           Fansign), each with how many are ready
 --   Groups  every group you have spare copies in, the ones with a trade ready first
---   Grid    the spare copies of that rarity. Tapping a card adds a copy (again for more, past
---           its spares back to none). A copy that drops a card's Gold / Rainbow stars says so
+--   Grid    the spare copies of that rarity, each saying how many you own and how many are
+--           spare (left, as you pick). Tapping a card adds a copy (again for more, past its
+--           spares back to none); right-click takes one back. Its chip counts picked / spare.
+--           A copy that drops a card's Gold / Rainbow stars says so
 --           (Warn). Auto-fill (the TradeAutoFill pass, AlbumConstants.TRADE_PASS) picks the
 --           free copies only; without the pass it prompts the pass
 --   Get     your spares → the mystery card, the trade, its table, TRADE IN
@@ -351,7 +353,7 @@ function Trade:_fillGrid()
 	local main = self._page.Main
 	local grid = main.Grid
 	local rule = TradeIns.Rule(self._from) :: any
-	main.Head.Text = `{rule.Need} spare {rarityName(rule.From)}s → 1 random {rarityName(rule.To)} from the same group. <font color="#FFE07A">Your stars stay safe.</font>`
+	main.Head.Text = `{rule.Need} spare {rarityName(rule.From)}s → 1 random {rarityName(rule.To)} from the same group. <font color="#FFE07A">AUTO-FILL keeps your stars safe.</font>`
 	for i, s in self._spares do
 		local cell = self._cells[i]
 		if not cell then
@@ -363,6 +365,12 @@ function Trade:_fillGrid()
 				local id = cell:GetAttribute("Card")
 				if type(id) == "string" then
 					self:_tap(id, cell)
+				end
+			end)
+			cell.MouseButton2Click:Connect(function()
+				local id = cell:GetAttribute("Card")
+				if type(id) == "string" then
+					self:_untap(id, cell)
 				end
 			end)
 			self._cells[i] = cell
@@ -384,13 +392,15 @@ end
 
 function Trade:_paintCell(cell: GuiButton, s: any)
 	local k = self._picks[s.Id] or 0
+	local left = math.max(0, s.Free - k)
 	cell.Ring.Visible = k > 0
 	cell.Picked.Visible = k > 0
-	cell.Picked.Text = `×{k}`
-	cell.Info.Text = `×{s.Copies} · {s.Album}`
-	cell.Spare.Text = if s.Free > 0 then `{s.Free} spare` else "no spare"
-	cell.Spare.TextColor3 = if s.Free > 0 then MINT else CREAM
-	cell.Spare.TextTransparency = if s.Free > 0 then 0 else 0.6
+	-- picked / spare while it's spares; past them, just the count (Warn says what it costs)
+	cell.Picked.Text = if s.Free > 0 and k <= s.Free then `{k}/{s.Free}` else tostring(k)
+	cell.Info.Text = `Own {s.Copies}` -- (the album made it too long to read; the photo tells them apart)
+	cell.Spare.Text = if s.Free == 0 then "no spare" elseif k == 0 then `{s.Free} spare` elseif left > 0 then `{left} left` else "all in"
+	cell.Spare.TextColor3 = if left > 0 then MINT else CREAM
+	cell.Spare.TextTransparency = if left > 0 then 0 else 0.4
 	local before, after = Albums.Level(s.Copies), Albums.Level(s.Copies - k)
 	cell.Warn.Visible = k > 0 and before ~= after
 	cell.Warn.Text = `{before} → {after}`
@@ -420,12 +430,32 @@ function Trade:_tap(id: string, cell: GuiButton)
 	else
 		self._picks[id] = k + 1
 		Sounds.Play("Click")
+		if k + 1 == s.Free and s.Max > s.Free then
+			local spares = if s.Free == 1 then `{s.Member}'s spare is` else `All {s.Free} spare {s.Member}s are`
+			Notify.Toast(`{spares} in · tapping again uses a copy you keep`)
+		end
 		-- the copy that loses a star gets a word, once
 		if Albums.Level(s.Copies - k - 1) ~= Albums.Level(s.Copies - k) then
 			Notify.Toast(`That copy drops {s.Member} to {Albums.Level(s.Copies - k - 1)}`)
 		end
 	end
 	self:_paintCell(cell, s)
+	self:_fillCount()
+end
+
+-- right-click a card: one copy back
+function Trade:_untap(id: string, cell: GuiButton)
+	local k = self._picks[id] or 0
+	if k == 0 then
+		return
+	end
+	Sounds.Play("Click")
+	self._picks[id] = if k > 1 then k - 1 else nil
+	for _, s in self._spares do
+		if s.Id == id then
+			self:_paintCell(cell, s)
+		end
+	end
 	self:_fillCount()
 end
 
@@ -490,7 +520,7 @@ function Trade:_fillCount()
 	t.New.Value.TextColor3 = if chance > 0 then GOOD else INK
 	t.Value.Value.Text = `{fmt(value)} coins`
 	local full = count == rule.Need
-	get.Note.Text = if full then "Ready · this can't be undone" else `Pick {rule.Need - count} more · pinned cards and last copies never count`
+	get.Note.Text = if full then "Ready · this can't be undone" else `Pick {rule.Need - count} more · right-click a card to take one back`
 	local go = get.TradeIn
 	go.BackgroundColor3 = if full then MINT else OFF
 	go.TextTransparency = if full then 0 else 0.5

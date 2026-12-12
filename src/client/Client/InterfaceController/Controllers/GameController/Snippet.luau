@@ -184,7 +184,9 @@ function Snippet:WaitReady(timeout: number?)
 end
 
 -- Plays the first `seconds` (real song time) of the clip. Returns how long it will play for.
-function Snippet:Play(seconds: number)
+-- fromChorus = true starts at the song's ChorusPosition instead (Encore Run), falling back to
+-- the snippet start when the song has none.
+function Snippet:Play(seconds: number, fromChorus: boolean?)
 	self._token += 1
 	local token = self._token
 	if self.Sound then
@@ -195,7 +197,7 @@ function Snippet:Play(seconds: number)
 				return
 			end
 			local sound = self.Sound
-			local from = self:_startPosition()
+			local from = if fromChorus then self:_chorusPosition() else self:_startPosition()
 			-- stop by the audio's own clock, not a wall-clock timer: Play() takes a moment
 			-- to actually make noise, which ate the whole 0.1 s tier before
 			local to = from + seconds * self.Speed

@@ -194,6 +194,11 @@ function Tutorial:Initialize(interface)
 			task.wait(0.25)
 		end
 		local step = onboard()
+		if step and step ~= "Done" and PlayerData.Rewards.Claimed.Has("Onboard") then
+			-- left in the middle of a replay: they've finished it before, so it doesn't come back
+			SettingsRemote:Fire({ Action = "OnboardDone", Skipped = true })
+			return
+		end
 		if step and step ~= "Done" and not LOCAL_PLAYER:GetAttribute("Stage") and self._interface.ActiveController == nil then
 			self._flow:Start()
 		end

@@ -1,5 +1,5 @@
 --| FitPanel
--- Grows a 1000x640 screen panel on small screens (phones). The 1280x720 Frames canvas shrinks
+-- Grows a screen panel (any size: read from its Panel's offsets) on small screens (phones). The 1280x720 Frames canvas shrinks
 -- a lot there, so the panel (and its shadow) is scaled up by as much as MAX while it still fits
 -- on screen and clears the Roblox topbar buttons. Reads the canvas's real scale and centre
 -- (Interface's AutoScale drops it below the topbar on phones). Desktop-sized screens stay at 1.
@@ -32,12 +32,17 @@ function FitPanel.Fit(frame: Frame)
 		barBottom = TOPBAR_MAX
 	end
 	local barRight = inset.Min.X - gui.AbsolutePosition.X
+	-- the panel's own half size in canvas units (Results is 1180 wide, Shop 1000): a fixed 1000x640
+	-- here let wider panels grow past the screen edges
+	local panel = frame:FindFirstChild("Panel") :: GuiObject?
+	local halfW = if panel and panel.Size.X.Offset > 0 then panel.Size.X.Offset / 2 else 500
+	local halfH = if panel and panel.Size.Y.Offset > 0 then panel.Size.Y.Offset / 2 else 320
 	local k = 1
 	if s0 < 0.8 then
 		k = MAX
 		while k > 1 do
 			local s = s0 * k
-			local left, top, bottom = cx - 500 * s, cy - 320 * s, cy + 320 * s
+			local left, top, bottom = cx - halfW * s, cy - halfH * s, cy + halfH * s
 			local fits = left >= MARGIN and top >= MARGIN and bottom <= size.Y - MARGIN
 			local clearOfTopbar = top >= barBottom + GAP or left >= barRight + GAP
 			if fits and clearOfTopbar then

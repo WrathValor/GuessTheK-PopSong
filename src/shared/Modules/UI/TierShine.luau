@@ -25,6 +25,7 @@
 --     "Spin"    – a UIGradient turning (Legend's rainbow rim)
 --     "Twinkle" – an ImageLabel sparkle growing and fading (attributes Delay, Size)
 --     "Rise"    – a Frame of gold dust drifting up and fading (attribute Delay)
+--     "Drift"   – a UIGradient spotlight gliding side to side and back (TitleChip's stage chips)
 --     "Fall"    – a Frame of snow drifting down, swaying, and fading (attributes Delay, BaseX:
 --                 its X offset, set by TitleChip)
 --   TierShine.SetLowEffects(on)   -- (Client/SettingsController) the pieces stop where they rest;
@@ -129,7 +130,7 @@ end
 local function rest(obj: Instance, kind: string)
 	if kind == "Sweep" then
 		(obj :: UIGradient).Offset = RESTING
-	elseif kind == "Shift" then
+	elseif kind == "Shift" or kind == "Drift" then
 		(obj :: UIGradient).Offset = Vector2.zero
 	elseif kind == "Spin" then
 		(obj :: UIGradient).Rotation = 45
@@ -148,6 +149,8 @@ local function stepFx(obj: Instance, kind: string, t: number)
 		(obj :: UIGradient).Offset = sweepOffset(t + delay, obj:GetAttribute("Every") or 3)
 	elseif kind == "Shift" then
 		(obj :: UIGradient).Offset = Vector2.new(0.3 * math.sin(t / 5 * 2 * math.pi), 0)
+	elseif kind == "Drift" then
+		(obj :: UIGradient).Offset = Vector2.new(-0.57 * math.cos(t / 5 * math.pi), 0) -- (5 s each way)
 	elseif kind == "Spin" then
 		(obj :: UIGradient).Rotation = (t * 60) % 360
 	elseif kind == "Twinkle" then

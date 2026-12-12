@@ -6,7 +6,9 @@
 --                          { Action = "SetInvites", Value = bool }
 --                          { Action = "SetSoloOpen", Value = bool } ("Rivals can join my practice")
 --                          { Action = "SetLowEffects", Value = bool } (card tiles keep still)
+--                          { Action = "SetPullAlerts", Value = bool } (other players' unseal moments)
 --                          { Action = "SetAutoPin", Value = bool } (best cards fill your pins)
+--                          { Action = "SetGlobalMatch", Value = bool } (PLAY's GLOBAL MATCHMAKING switch)
 --                          { Action = "Reset" }                 (volumes back to 1, invites on, open practice on, low effects off)
 --                          { Action = "SeenNews", Id = newsId } (clears the News button dot)
 --                          { Action = "FavoritePrompted" }       (the one-time favourite prompt was shown)
@@ -147,6 +149,16 @@ local function handle(player: Player, packet)
 			settings.LowEffects.Set(packet.Value)
 			logSetting(player, "LowEffects", if packet.Value then "On" else "Off")
 		end
+	elseif action == "SetPullAlerts" then
+		if type(packet.Value) == "boolean" then
+			settings.PullAlerts.Set(packet.Value)
+			logSetting(player, "PullAlerts", if packet.Value then "On" else "Off")
+		end
+	elseif action == "SetGlobalMatch" then
+		if type(packet.Value) == "boolean" then
+			settings.GlobalMatch.Set(packet.Value)
+			logSetting(player, "GlobalMatch", if packet.Value then "On" else "Off")
+		end
 	elseif action == "SetAutoPin" then
 		if type(packet.Value) == "boolean" then
 			settings.AutoPin.Set(packet.Value)
@@ -161,6 +173,7 @@ local function handle(player: Player, packet)
 			settings.SoloOpen.Set(true)
 			settings.LowEffects.Set(false)
 			settings.AutoPin.Set(true)
+			settings.PullAlerts.Set(true)
 		end)
 		logSetting(player, "Reset", "Reset")
 	elseif action == "TutorialDone" then
@@ -172,6 +185,9 @@ local function handle(player: Player, packet)
 	elseif action == "Onboard" then
 		if ONBOARD_STEPS[packet.Step] and settings.Onboard.Get() ~= "Done" then
 			settings.Onboard.Set(packet.Step)
+			if packet.Step == "Rooms" then
+				Passport.RoomGift(player, data)
+			end
 			Analytics.Funnel(player, "Onboard", tostring(player.UserId), packet.Step)
 			-- the detailed funnel (OnboardSteps): which screen came up, or (FirstPack) the bias picked
 			if packet.Step ~= "Guess" then
@@ -206,12 +222,12 @@ local function handle(player: Player, packet)
 				if pay then
 					data.Rewards.Claimed.Add("Onboard")
 					Currencies.Data(data, "Coins").Increment(ONBOARD_REWARD.Coins)
-					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
+					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.SkipTickets)
 					data.Player.XP.Increment(ONBOARD_REWARD.XP)
 					Currencies.Data(data, "GenPacks").Increment(ONBOARD_REWARD.GenPacks)
 				elseif ticket then
 					data.Rewards.Claimed.Add("OnboardSkipTicket")
-					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.SkipTickets)
+					Currencies.Data(data, "Tickets").Increment(ONBOARD_REWARD.Tickets)
 				end
 			end)
 			if skipped then

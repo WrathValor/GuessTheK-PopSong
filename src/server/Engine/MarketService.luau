@@ -25,11 +25,14 @@
 -- Every sale, listing, ending, cancel and collect is also logged in Inventory.MarketLog (the
 -- last 30, My listings' ACTIVITY and the "While you were away" pop-up), with all-time totals in
 -- MarketEarned / MarketSold (design boards "67 · Market · My listings details", "67b").
--- In the map (and Browse items): { Id, C, R, P, A, E, U = seller's UserId, N = seller's name }
+-- In the map (and Browse items): { Id, C, R, P, A, E, U = seller's UserId, N = seller's name,
+--   K = "Offers" (offers only: P is an asking guide)?, O = false (Buy now that takes no offers)? }
+-- Offers on listings (Market v2) are Engine/OfferService's; a listing an offer won has a claim
+-- { O = offer id, U = the buyer, N, T, G = cards, M = coins } (MarketService.OnTraded).
 -- MarketRemote, client → server:
---   { Action = "Browse", Page, Search?, Rarities? = { key }, Group?, Sort?, NotOwned?, Bias?, Card? }
+--   { Action = "Browse", Page, Search?, Rarities? = { key }, Group?, Sort?, NotOwned?, Bias?, Wish?, Card? }
 --   { Action = "Detail", Id }   { Action = "Buy", Id, Price }
---   { Action = "Help", Card }   { Action = "List", Card, Price, Hours, Confirm? }
+--   { Action = "Help", Card }   { Action = "List", Card, Price, Hours, Confirm?, Kind? = "Offers", Offers? = false }
 --   { Action = "Cancel", Id }   { Action = "Collect", Id }   { Action = "CollectAll" }
 --   { Action = "Seen" } (My listings / the away pop-up looked at)   { Action = "Ranks" }
 -- MarketRemote, server → client: { Message = <the Action>, Ok, Text?, … }:
@@ -69,6 +72,7 @@ local GONE_SECONDS = 90 -- a listing bought / cancelled here stays out of the co
 local SALES_TTL = 60
 
 local listings: { [string]: { [string]: any } } = {} -- this server's copy of the map, by id
+local loaded = false -- (the first read: nothing in it counts as new)
 local gone: { [string]: number } = {} -- ids taken off here lately (os.clock)
 local sales: { [string]: { List: { any }, At: number } } = {}
 local busy: { [Player]: boolean } = {}
@@ -195,6 +199,9 @@ end
 local function unlist(id: string)
 	listings[id] = nil
 	gone[id] = os.clock()
+	if MarketService.OnClosed then
+		task.spawn(MarketService.OnClosed, id)
+	end
 	task.spawn(function()
 		local m = map()
 		if m then
@@ -239,12 +246,52 @@ local function refresh()
 			fresh[id] = nil
 		end
 	end
+	-- listings this server hasn't seen before (after its first read): the Wishlist's alerts
+	-- (Engine/WishlistService, through MarketService.OnNew)
+	local new = {}
+	if loaded then
+		for id, l in fresh do
+			if not listings[id] then
+				table.insert(new, l)
+			end
+		end
+	end
+	loaded = true
 	listings = fresh
+	if #new > 0 and MarketService.OnNew then
+		task.spawn(MarketService.OnNew, new)
+	end
 end
 
 local function live(l): boolean
 	return l ~= nil and (l.E or 0) > os.time() + 5 and Albums.Card(l.C) ~= nil
 end
+
+-- [[ For Engine/WishlistService ]]
+--   MarketService.OnNew = fn(newListings)   -- set by WishlistService: listings new to this server
+--   MarketService.Live() → { listing }        -- every live listing this server can see
+MarketService.OnNew = nil :: ((any) -> ())?
+-- true once this server has read the whole Market at least once
+function MarketService.Loaded(): boolean
+	return loaded
+end
+
+function MarketService.Live(): { any }
+	local out = {}
+	for _, l in listings do
+		if live(l) then
+			table.insert(out, l)
+		end
+	end
+	return out
+end
+
+-- [[ For Engine/OfferService ]]
+--   MarketService.OnClosed = fn(listingId)                 -- a listing came off (sold, taken back, traded)
+--   MarketService.OnTraded = fn(seller, data, id, record)  -- the claim says an offer won it
+--   MarketService.Internal: the helpers offers share (escrow, claims, the copy of the map)
+MarketService.OnClosed = nil :: ((string) -> ())?
+MarketService.OnTraded = nil :: ((Player, any, string, any) -> ())?
 
 -- [[ Sale prices ]]
 
@@ -313,6 +360,9 @@ local function matches(l, q): boolean
 	if q.BiasArtist and card.Album.Artist ~= q.BiasArtist then
 		return false
 	end
+	if q.Wish and not q.Wish[l.C] then
+		return false
+	end
 	return true
 end
 
@@ -372,6 +422,9 @@ local function browse(player: Player, data, packet)
 	end
 	if packet.Bias == true then
 		q.BiasArtist = Albums.BiasParts(data.Inventory.Bias.Get()) or "-"
+	end
+	if packet.Wish == true then
+		q.Wish = data.Inventory.Wishlist.Get() or {}
 	end
 	local list = {}
 	for _, l in listings do
@@ -474,6 +527,9 @@ local function list(player: Player, data, packet)
 	if not hours or not table.find(MarketConstants.HOURS, hours) then
 		hours = MarketConstants.DEFAULT_HOURS
 	end
+	-- Buy now (takes offers unless switched off) or Offers only (the price is an asking guide)
+	local kind = if packet.Kind == "Offers" then "Offers" else nil
+	local takesOffers = if kind then nil elseif packet.Offers == false then false else nil
 	local open = 0
 	for _, l in mine(data) do
 		if l.S == "On" then
@@ -496,11 +552,11 @@ local function list(player: Player, data, packet)
 	local entry
 	PlayerData.Batch(player, function()
 		serial = takeCopy(data, cardId)
-		entry = { C = cardId, R = serial, P = price, A = now, E = now + hours * 3600, S = "On" }
+		entry = { C = cardId, R = serial, P = price, A = now, E = now + hours * 3600, S = "On", K = kind, O = takesOffers }
 		save(data, id, entry)
 		log(data, "Listed", { C = cardId, P = price })
 	end)
-	local value = { C = cardId, R = serial, P = price, A = now, E = entry.E, U = player.UserId, N = player.Name }
+	local value = { C = cardId, R = serial, P = price, A = now, E = entry.E, U = player.UserId, N = player.Name, K = kind, O = takesOffers }
 	local m = map()
 	local ok, err = false, "no map"
 	if m then
@@ -516,6 +572,9 @@ local function list(player: Player, data, packet)
 	end
 	value.Id = id
 	listings[id] = value
+	if MarketService.OnNew then
+		task.spawn(MarketService.OnNew, { value })
+	end
 	Analytics.Funnel(player, "MarketSell", id, "Listed")
 	reply(player, "List", true, nil, { Card = cardId, Id = id })
 end
@@ -535,6 +594,10 @@ local function takeBack(player: Player, data, id: string, why: string): (boolean
 		if type(record) == "table" and record.B then
 			sold(player, data, id, record.N, record.T)
 			return false, "It just sold!"
+		end
+		if type(record) == "table" and record.O and MarketService.OnTraded then
+			MarketService.OnTraded(player, data, id, record)
+			return false, "It was just traded!"
 		end
 		-- (already taken back, by another server: tidy up)
 	end
@@ -647,6 +710,9 @@ local function buy(player: Player, data, id: any, price: any)
 	if l.U == player.UserId then
 		return reply(player, "Buy", false, "That's your own listing", { Id = id })
 	end
+	if not MarketConstants.Buyable(l) then
+		return reply(player, "Buy", false, "This one's offers only", { Id = id })
+	end
 	if tonumber(price) ~= l.P then
 		return reply(player, "Buy", false, "The price changed, take another look", { Id = id })
 	end
@@ -692,6 +758,26 @@ local function buy(player: Player, data, id: any, price: any)
 	end
 end
 
+MarketService.Internal = {
+	Reply = reply,
+	Store = store,
+	Coins = coins,
+	Mine = mine,
+	Save = save,
+	Log = log,
+	TakeCopy = takeCopy,
+	AddCopy = addCopy,
+	Claim = claim,
+	Unlist = unlist,
+	Live = live,
+	SalesOf = salesOf,
+	RecordSale = recordSale,
+	Listing = function(id: string)
+		return listings[id]
+	end,
+	Busy = busy,
+}
+
 -- [[ Lifecycle ]]
 
 -- open listings whose time is up come home; on joining, ones that sold while away are marked
@@ -714,6 +800,8 @@ local function check(player: Player, data, joining: boolean)
 			local ok, record = pcall(claims.GetAsync, claims, id)
 			if ok and type(record) == "table" and record.B then
 				sold(player, data, id, record.N, record.T)
+			elseif ok and type(record) == "table" and record.O and MarketService.OnTraded then
+				MarketService.OnTraded(player, data, id, record)
 			end
 		end
 	end

@@ -5,6 +5,7 @@
 --                  bubble), PlayerName, Line (member · album), Chip (the rarity)
 --   Takeover       (design board "69c") over the panel for a big pull: Bg, Bits (confetti),
 --                  Kicker, Head, PlayerName, Headline, Line, Serial, Card (a big Photocard)
+--   SlideTopPulls  (design board "112") Build.TopPulls, below
 -- Run once in Edit (again = replaced), then save:
 --   local m = game.StarterPlayer.StarterPlayerScripts:FindFirstChild("StreetScreensBuild", true)
 --   local c = m:Clone(); c.Parent = m.Parent
@@ -141,6 +142,46 @@ function Build.Flex(content: Instance)
 		raise(tag, TAKEOVER_Z + 20 - tag.ZIndex)
 	end
 	return slide, t
+end
+
+-- TOP PULLS THIS HOUR (design board "112 · Rare-pull feed", A): the hour's best pulls across
+-- every server, Engine/TopPulls. SlideTopPulls Slot1–5: Card (a Modules/UI/Photocard), Rank (its
+-- place), PlayerName, Line (member · group), Chip (rarity + serial), Where (here / another
+-- server), and Open (shown on the first empty slot: "#n is open"). White text with an ink edge,
+-- straight on the slide's gradient. Run once in Edit (again = replaced), then save:
+--   require(c).TopPulls(workspace.Map.Landmarks.BigScreen.SurfaceGui.Jumbotron.Content)
+function Build.TopPulls(content: Instance)
+	local old = content:FindFirstChild("SlideTopPulls")
+	if old then
+		old:Destroy()
+	end
+	local slide = new("Frame", { Name = "SlideTopPulls", Size = UDim2.fromOffset(600, 272), BackgroundTransparency = 1, Visible = false }, content)
+	local SLOT_W, CARD_W, CARD_H = 108, 70, 94
+	local white = Color3.new(1, 1, 1)
+	local function popped(l: TextLabel)
+		l.TextColor3 = white
+		l.TextStrokeColor3 = INK
+		l.TextStrokeTransparency = 0
+	end
+	for i = 1, 5 do
+		local slot = new("Frame", { Name = "Slot" .. i, Position = UDim2.fromOffset(30 + (i - 1) * SLOT_W, 92), Size = UDim2.fromOffset(SLOT_W, 166), BackgroundTransparency = 1 }, slide)
+		local pc = Photocard.Build(slot, "Card", CARD_W, CARD_H, ({ -3, 1, -1, 2, -2 })[i])
+		pc.Position = UDim2.fromOffset((SLOT_W - CARD_W) / 2, 4)
+		local rank = text(slot, "Rank", { Position = UDim2.fromOffset((SLOT_W - CARD_W) / 2 - 9, -4), Size = UDim2.fromOffset(22, 22), BackgroundTransparency = 0, BackgroundColor3 = INK, FontFace = HEAD, TextSize = 12, TextColor3 = white, Text = tostring(i), ZIndex = 8 })
+		corner(rank, 11)
+		new("UIStroke", { Color = white, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, rank)
+		popped(text(slot, "PlayerName", { Position = UDim2.fromOffset(0, 102), Size = UDim2.fromOffset(SLOT_W, 15), FontFace = HEAD, TextSize = 12, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Player" }))
+		popped(text(slot, "Line", { Position = UDim2.fromOffset(0, 117), Size = UDim2.fromOffset(SLOT_W, 12), TextSize = 9.5, TextTruncate = Enum.TextTruncate.AtEnd, Text = "Member · Group" }))
+		chip(slot, "Chip", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromOffset(SLOT_W / 2, 132), Size = UDim2.fromOffset(0, 14), Text = "FANSIGN #12" })
+		popped(text(slot, "Where", { Position = UDim2.fromOffset(0, 148), Size = UDim2.fromOffset(SLOT_W, 11), TextSize = 8.5, Text = "another server" }))
+		-- the first empty place, as a dare
+		local open = new("Frame", { Name = "Open", Position = UDim2.fromOffset((SLOT_W - CARD_W) / 2 - 4, 4), Size = UDim2.fromOffset(CARD_W + 8, CARD_H + 30), BackgroundColor3 = white, BackgroundTransparency = 0.8, Visible = false }, slot)
+		corner(open, 10)
+		new("UIStroke", { Color = white, Thickness = 2, Transparency = 0.1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, open)
+		popped(text(open, "Place", { Position = UDim2.fromOffset(0, 22), Size = UDim2.new(1, 0, 0, 22), FontFace = HEAD, TextSize = 18, Text = "#" .. i }))
+		popped(text(open, "Dare", { Position = UDim2.fromOffset(6, 50), Size = UDim2.new(1, -12, 0, 60), TextSize = 10, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, Text = "is open: pull a Fansign or better this hour" }))
+	end
+	return slide
 end
 
 -- ------------------------------ Vibrant pass ------------------------------- --

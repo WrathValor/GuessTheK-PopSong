@@ -4,9 +4,10 @@
 -- win streak (the flame icon, the count, and a dark ×1.2 / ×1.5 / ×2 coin-multiplier badge from
 -- 3 wins; yellow, orange from 10). A row with no chips hides. Hidden while that player is in a
 -- duel (the "InDuel" attribute): the rival tag takes over there. Replaces Roblox's default
--- overhead name. Phones and tablets draw every tag at TOUCH_SCALE (a fixed-pixel tag covers far
--- more of a small screen). Your own tag shows too, at SELF_SCALE: it sits in the middle of your
--- screen, so full size would cover a lot of the view.
+-- overhead name. The tag is drawn in screen pixels, so a short screen (a phone) shrinks it with
+-- the screen height (SIZE_BASE, never under SIZE_MIN), and touch screens draw it at TOUCH_SCALE at
+-- most (a fixed-pixel tag covers far more of a small screen). Your own tag shows too, at
+-- SELF_SCALE: it sits in the middle of your screen, so full size would cover a lot of the view.
 -- The tag is ReplicatedStorage.Assets.NameTag (a BillboardGui made in Studio), cloned per
 -- player; the title chip is Modules/UI/TitleChip's.
 -- VIP Pass owners (the "VIP" attribute): a gold plate (the Face's "Gold" gradient, pale at the
@@ -41,7 +42,9 @@ local CROWN_TILT = -14
 local SHINE_FROM, SHINE_TO = Vector2.new(-1.1, 0), Vector2.new(1.1, 0) -- the band's sweep (gradient Offset)
 local SHINE_TIME, SHINE_GAP = 1.1, 1.5 -- seconds across, then a pause
 local SELF_SCALE = 0.95 -- the local player's own tag, relative to everyone else's
-local TOUCH_SCALE = 0.7 -- every tag on phones / tablets (touch screen, no mouse)
+local TOUCH_SCALE = 0.7 -- every tag on phones / tablets (touch screen, no mouse), at most
+local SIZE_BASE = 720 -- screen height (px) a tag is drawn full size at: the UI canvas height
+local SIZE_MIN = 0.45 -- smallest the screen makes it (phones)
 
 local NameTags = {}
 
@@ -166,7 +169,9 @@ local function build(player: Player, character: Model)
 	titleChip.Visible = false
 
 	local touch = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-	local scale = (if player == LOCAL_PLAYER then SELF_SCALE else 1) * (if touch then TOUCH_SCALE else 1)
+	local camera = workspace.CurrentCamera
+	local screen = math.clamp((if camera then camera.ViewportSize.Y else SIZE_BASE) / SIZE_BASE, SIZE_MIN, 1)
+	local scale = (if player == LOCAL_PLAYER then SELF_SCALE else 1) * math.min(screen, if touch then TOUCH_SCALE else 1)
 	if scale ~= 1 then
 		-- smaller, around the middle of the tag so it stays where the full-size one was
 		bb.Tag.AnchorPoint = Vector2.new(0.5, 0.5)

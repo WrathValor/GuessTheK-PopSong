@@ -105,7 +105,7 @@ local NUDGES = {
 	PacksFull = {
 		Title = "Your free packs are full!",
 		Body = function(packs)
-			return `{packs.Ready} free packs are waiting, and no more come until you open one. Tap <b>Packs</b>.`
+			return `{packs.Ready} free packs are waiting. The refill only runs below {packs.Cap}, so open some to start it again. Tap <b>Packs</b>.`
 		end,
 		Target = function(hud)
 			return hud.TopLeft.Packs
@@ -202,8 +202,12 @@ function Nudges:_want(id: string)
 	self:_next()
 end
 
--- no screen open (pop-ups, menus) and in the lobby's gameplay mode
+-- no screen open (pop-ups, menus), in the lobby's gameplay mode, and not in a fan room (a nudge
+-- there landed on top of the room the moment you saved it)
 function Nudges:_free(): boolean
+	if game:GetService("Players").LocalPlayer:GetAttribute("InRoom") ~= nil then
+		return false
+	end
 	local i = self._interface
 	return i == nil or (i.Mode == "Gameplay" and i.ActiveController == nil)
 end

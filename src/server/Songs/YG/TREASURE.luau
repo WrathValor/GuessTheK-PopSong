@@ -76,9 +76,9 @@ return {
 		{
 			Name = "BONA BONA",
 			Year = 2023,
-			MusicId = "rbxassetid://109987566425717",
+			MusicId = "rbxassetid://131694810194834",
 			Volume = 1.75,
-			PlaybackSpeed = 0.69,
+			PlaybackSpeed = 0.67,
 			TimePosition = 1.5,
 			ChorusPosition = 77.8,
 		},

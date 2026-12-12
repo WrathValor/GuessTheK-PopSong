@@ -218,6 +218,22 @@ function Game:_dropSnippet()
 	end
 end
 
+-- The next round's clip, loading during the reveal (RoundEnd's NextClip). OnRound takes it when
+-- the round's clip is the same audio, so the round can start without waiting on a download.
+function Game:_preloadNext(clip)
+	self:_dropNext()
+	if type(clip) == "table" and clip.MusicId then
+		self._next = Snippet.new(clip, "Song", self.StageModel)
+	end
+end
+
+function Game:_dropNext()
+	if self._next then
+		self._next:Destroy()
+		self._next = nil
+	end
+end
+
 -- The final round's ENCORE moment (./EncoreBanner): the server waits ENCORE_INTRO seconds
 -- after sending this before the round itself starts.
 function Game:OnEncore(packet)
@@ -279,7 +295,19 @@ function Game:OnRound(packet)
 	self.Scoreboard:SetStatus(false, "Loading…")
 	self.Scoreboard:SetStatus(true, "Listening…")
 
-	local snippet = Snippet.new(packet.Clip, packet.Mode, self.StageModel)
+	-- the clip that preloaded during the last reveal, when it's this round's (a swapped song
+	-- or an old packet won't match: that one is dropped and this round's clip loads as usual)
+	local snippet
+	local ready = self._next
+	self._next = nil
+	if ready and packet.Mode == "Song" and packet.Clip and ready.Clip.MusicId == packet.Clip.MusicId then
+		snippet = ready
+	else
+		if ready then
+			ready:Destroy()
+		end
+		snippet = Snippet.new(packet.Clip, packet.Mode, self.StageModel)
+	end
 	self.Snippet = snippet
 	controls.Interactable = false
 	self.Loader:HideReady()
@@ -537,6 +565,9 @@ function Game:OnRoundEnd(packet)
 	controls.Interactable = true
 	self.Loader:HideAll()
 
+	-- next round's clip starts downloading now, while this one's reveal plays
+	self:_preloadNext(packet.NextClip)
+
 	-- the answer's out: play the song (or the dance) properly
 	if self.Snippet then
 		local snippet = self.Snippet
@@ -781,6 +812,7 @@ function Game:Activate(info, mode)
 		return self:_padInput(...)
 	end, false, Enum.ContextActionPriority.High.Value, PAD_PLAY, PAD_SKIP, table.unpack(PAD_ANSWERS))
 	self:_paintPad()
+	Notify.Dock("Board") -- (toasts go under the scoreboard, not on it)
 	if self.State == "Active" or self.State == "Activating" then
 		return Promise.resolve()
 	end
@@ -796,9 +828,11 @@ function Game:Deactivate()
 		return Promise.resolve()
 	end
 	self.State = "Deactivating"
+	Notify.Dock("Top")
 	ContextActionService:UnbindAction(PAD_ACTION)
 	self._round:Cleanup()
 	self:_dropSnippet()
+	self:_dropNext()
 	self:_revealAnswers(false)
 	self._frame.Controls.Interactable = true
 	self.Loader:HideAll()

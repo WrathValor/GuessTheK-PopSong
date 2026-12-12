@@ -1,16 +1,12 @@
---| Play + Rapid Fire UI builder
--- Builds two full-screen frames from design boards "92a · PLAY › pick a mode" and "92b · Rapid
--- Fire v3" (the Market / Binder full-screen look: dark backdrop, title top left, coins + close
+--| Rapid Fire UI builder
+-- Builds the Rapid Fire full-screen frame from design board "92b · Rapid Fire v3" (the Play
+-- frame moved to PlayController/Build with PLAY v2, 10 Dec 2026) (the Market / Binder full-screen look: dark backdrop, title top left, coins + close
 -- top right, cream panels). Run once in Studio Edit mode (existing ones are replaced), then
 -- save the place:
 --   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.RapidController.Build
 --   local c = m:Clone(); c.Parent = m.Parent; local B = require(c)
 --   local I = game.ReplicatedStorage.Assets.ClientGui.Interface
---   B.Play(I.Frames); B.Rapid(I.Frames); B.HUD(I.HUD.Menu); c:Destroy()
--- Interface.Frames.Play (PlayController): Backdrop, Header (Title, Sub, Coins.Amount, Close),
---   Duel / Rapid / Practice cards (each <name> + <name>Shadow: Band (Tag, Where, Title, Sub),
---   Row1–3 (Label, Value), Button (+ ButtonShadow, Label)), Ring + LastTag (moved onto the
---   last mode played), Again (Label, Button.Label).
+--   B.Rapid(I.Frames); B.HUD(I.HUD.Menu); c:Destroy()
 -- Interface.Frames.Rapid (RapidController): Backdrop, Header, and two states:
 --   Run: Side (Streak, BestToday, Step1–4 (Label, Value), RunCoins.Amount, TodayBar.Fill,
 --     TodayText, Rank (Badge, Label)) and Main (Head: Time, Bar.Fill, Delta; Now (Title, Sub,
@@ -159,48 +155,6 @@ local function chip(parent: Instance, name: string, x: number, y: number, label:
 	stroke(t, 3)
 	new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10) }, t)
 	return t
-end
-
--- [[ Play: pick a mode ]]
-
-local MODES = {
-	{ Name = "Duel", Band = PINK, Tag = "1V1", Where = "on a stage", Title = "Guess the Song", Sub = "Duel a rival, 7 rounds", Rows = { { "Coins", "stake 60–260" }, { "Streaks", "multiply your win" }, { "No rival?", "a ghost steps in" } }, Button = "FIND A RIVAL", Colour = YELLOW },
-	{ Name = "Rapid", Band = YELLOW, Tag = "SOLO", Where = "anywhere", Title = "Rapid Fire", Sub = `Beat the {DuelConstants.RAPID.CLOCK} s clock`, Rows = { { "Coins", `{DuelConstants.RAPID.COINS[#DuelConstants.RAPID.COINS][2]}–{DuelConstants.RAPID.COINS[1][2]} a right answer` }, { "Fast answers", "win back time" }, { "Your best streak", "0" } }, Button = "START", Colour = MINT },
-	{ Name = "Practice", Band = BLUE, Tag = "PRACTICE", Where = "on a stage", Title = "Practice", Sub = "Pick a theme, no pressure", Rows = { { "Rewards", "XP only" }, { "Themes", "era, gen or your pack" }, { "Rivals", "can join if you want" } }, Button = "PICK A THEME", Colour = CREAM },
-}
-Build.MODES = MODES
-
-function Build.Play(frames: Instance)
-	local root = screen(frames, "Play", "Play", "Pick how you want to play")
-	-- the "last played" ring: a yellow frame behind the card (PlayController moves it)
-	local ring = new("Frame", { Name = "Ring", Position = UDim2.fromOffset(34, 144), Size = UDim2.fromOffset(388, 452), BackgroundColor3 = YELLOW, BorderSizePixel = 0 }, root)
-	corner(ring, 26)
-	for i, m in MODES do
-		local x = 40 + (i - 1) * 412
-		local card = panel(root, m.Name, x, 150, 376, 440)
-		local top = band(card, "Band", 376, 132, m.Band)
-		chip(top, "Tag", 22, 18, m.Tag, CREAM)
-		text(top, "Where", { Position = UDim2.fromOffset(22, 18), Size = UDim2.fromOffset(330, 24), TextSize = 14, TextXAlignment = Enum.TextXAlignment.Right, Text = m.Where })
-		text(top, "Title", { Position = UDim2.fromOffset(22, 52), Size = UDim2.fromOffset(330, 36), FontFace = HEAD, TextSize = 28, Text = m.Title })
-		text(top, "Sub", { Position = UDim2.fromOffset(22, 90), Size = UDim2.fromOffset(330, 20), TextSize = 15, Text = m.Sub })
-		for r, row in m.Rows do
-			local y = 140 + (r - 1) * 38
-			local f = new("Frame", { Name = "Row" .. r, Position = UDim2.fromOffset(22, y), Size = UDim2.fromOffset(332, 36), BackgroundTransparency = 1 }, card)
-			text(f, "Label", { Size = UDim2.fromOffset(150, 34), TextSize = 15, TextColor3 = MUTED, Text = row[1] })
-			text(f, "Value", { Position = UDim2.fromOffset(120, 0), Size = UDim2.fromOffset(212, 34), TextSize = 15, TextXAlignment = Enum.TextXAlignment.Right, Text = row[2] })
-			new("Frame", { Name = "Dash", Position = UDim2.fromOffset(0, 34), Size = UDim2.fromOffset(332, 2), BackgroundColor3 = DASH, BorderSizePixel = 0 }, f)
-		end
-		button(card, "Button", 188, 380, 324, 56, m.Colour, m.Button)
-	end
-	local tag = chip(root, "LastTag", 290, 136, "LAST PLAYED", YELLOW)
-	tag.Rotation = 4
-	tag.ZIndex = 3
-	local again = new("Frame", { Name = "Again", Position = UDim2.fromOffset(40, 618), Size = UDim2.fromOffset(1200, 68), BackgroundColor3 = CREAM, BackgroundTransparency = 0.9, BorderSizePixel = 0 }, root)
-	corner(again, 16)
-	stroke(again, 2, CREAM, 0.8)
-	text(again, "Label", { Position = UDim2.fromOffset(22, 0), Size = UDim2.fromOffset(800, 68), TextSize = 16, TextColor3 = CREAM, RichText = true, Text = 'Jump back in<font transparency="0.35"> · your last mode was a duel</font>' })
-	button(again, "Button", 1200 - 12 - 130, 34, 260, 50, RED, "PLAY AGAIN · DUEL", 16)
-	return root
 end
 
 -- [[ Rapid Fire ]]

@@ -11,6 +11,13 @@
 --              collect, all time) + COLLECT ALL; your cards: sold ones first (who bought it,
 --              when, COLLECT), then live ones (time left bar, where your price ranks, Cancel);
 --              and ACTIVITY, the last 30 days of Inventory.MarketLog (List again on ended ones).
+--   Wishlist – (board 113, ./Wishlist) the cards you want: how many are on sale and from what
+--              price, VIEW, Remove; its red count is how many are on sale now. Browse has an
+--              "On my wishlist" toggle, the detail ADD TO WISHLIST, Sell "N WANT THIS" chips,
+--              and a card you want being listed anywhere is a notification with VIEW.
+-- Offers (Market v2, board 104b, ./Offers): a listing is Buy now (takes offers unless its
+-- seller switched them off) or Offers only; MAKE AN OFFER puts up to 5 cards + coins on it,
+-- held until the seller answers in My listings (a row's "N OFFERS"); YOUR OFFERS lists yours.
 -- The tab's red count and the HUD Market button's (HUDController.SetMarketBadge) are uncollected
 -- sales + listings that ended since you last looked. A sale while you're here is a
 -- notification; a listing ending while you're here is one with "List again" (Market:ListAgain).
@@ -40,6 +47,8 @@ local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
 
 local Build = require(script.Build)
+local Wish = require(script.Wishlist)
+local Offers = require(script.Offers)
 
 -- -------------------------------- Variables ------------------------------- --
 local MarketRemote = Bridgenet.ReferenceBridge("MarketRemote")
@@ -118,7 +127,15 @@ function Market.new()
 	self._frame = nil :: any
 	self._janitor = Janitor.new()
 	self._tab = "Browse"
-	self._q = { Page = 1, Rarities = {}, Sort = "Price", NotOwned = false, Bias = false, Search = "", Group = nil, Card = nil }
+	self._q = { Page = 1, Rarities = {}, Sort = "Price", NotOwned = false, Bias = false, Wish = false, Search = "", Group = nil, Card = nil }
+	self._wishInfo = {} -- wishlisted card id → { Count, Lowest, Id } (MarketRemote "WishInfo")
+	self._wanted = {} -- your card id → players wanting it (MarketRemote "Wanted")
+	self._kind = "Buy" -- Sell: "Buy" (Buy now) | "Offers" (Offers only)
+	self._takeOffers = true -- Sell: a Buy now listing takes offers too
+	self._worth = {} -- card id → what it's worth in an offer (MarketRemote "Worth")
+	self._offerCounts = {} -- your listing id → offers on it (MarketRemote "Offers")
+	self._offer = nil -- MAKE AN OFFER: { Listing, Picked = { card id }, Coins }
+	self._offersMode = nil -- the Offers sheet: { In = listing id, List } | { Out = true }
 	self._pages = 1
 	self._detail = nil -- the listing the detail shows
 	self._sel = nil -- Sell: the card picked
@@ -148,6 +165,7 @@ function Market:_paintTabs()
 	local sold, ended = self:_badgeCount()
 	tabs.Listings.Badge.Visible = sold + ended > 0
 	tabs.Listings.Badge.Text = tostring(sold + ended)
+	Wish.Badge(self)
 end
 
 function Market:SetTab(tab: string)
@@ -163,9 +181,13 @@ function Market:SetTab(tab: string)
 		self:_browse()
 	elseif tab == "Sell" then
 		self:_fillSell()
+	elseif tab == "Wishlist" then
+		Wish.Fill(self)
+		Wish.Ask(self)
 	else
 		self:_fillListings()
 		MarketRemote:Fire({ Action = "Ranks" })
+		MarketRemote:Fire({ Action = "Offers" })
 		self:Seen()
 	end
 end
@@ -189,6 +211,7 @@ function Market:_browse()
 		Sort = q.Sort,
 		NotOwned = q.NotOwned,
 		Bias = q.Bias,
+		Wish = q.Wish or nil,
 		Card = q.Card,
 	})
 end
@@ -214,7 +237,10 @@ function Market:_paintFilters()
 	for _, key in MarketConstants.SORTS do
 		f.Sorts[key].BackgroundColor3 = if q.Sort == key then YELLOW else WHITE
 	end
-	for name, on in { NotOwned = q.NotOwned, Bias = q.Bias } do
+	for name, on in { NotOwned = q.NotOwned, Bias = q.Bias, Wish = q.Wish } do
+		if not f:FindFirstChild(name) then
+			continue
+		end
 		local track = f[name].Track
 		track.BackgroundColor3 = if on then MINT else TRACK
 		track.Knob.Position = if on then UDim2.new(1, -18, 0.5, 0) else UDim2.new(0, 3, 0.5, 0)
@@ -246,7 +272,7 @@ function Market:_onBrowse(packet)
 	end
 	g.TitleRow.Info.Text = info
 	g.Empty.Visible = #items == 0
-	g.Empty.Text = if self._q.Search ~= "" or self._q.Group or next(self._q.Rarities) or self._q.NotOwned or self._q.Bias then "Nothing on sale matches that" else "Nothing on sale yet: be the first to list a card!"
+	g.Empty.Text = if self._q.Search ~= "" or self._q.Group or next(self._q.Rarities) or self._q.NotOwned or self._q.Bias then "Nothing on sale matches that" elseif self._q.Wish then "Nothing from your wishlist is on sale right now: we'll tell you when one's listed" elseif self:_selling() then "Nothing from other players on sale yet. Yours are under My listings." else "Nothing on sale yet: be the first to list a card!"
 	local owned = get(PlayerData.Inventory.Cards, {})
 	self._tiles = {}
 	for i = 1, MarketConstants.PER_PAGE do
@@ -260,7 +286,7 @@ function Market:_onBrowse(packet)
 			Photocard.Paint(face.Card, l.C, 1, if (l.R or 0) > 0 then l.R else nil)
 			face.NameRow.Title.Text = card.Member.Name
 			face.NameRow.New.Visible = (owned[l.C] or 0) == 0
-			face.Line.Text = `{card.Album.Artist} · {card.Album.Name} · by {l.N or "?"}`
+			face.Line.Text = if MarketConstants.Buyable(l) then `by {l.N or "?"} · {card.Album.Artist} · {card.Album.Name}` else `Offers only · by {l.N or "?"}`
 			face.Price.Amount.Text = commas(l.P)
 		end
 	end
@@ -294,13 +320,15 @@ function Market:_paintDetail(l, extra)
 	p.CardChips.Serial.Text = Albums.SerialText(l.C, serial) or ""
 	p.Title.Text = card.Member.Name
 	p.Line.Text = `{card.Album.Artist} · {card.Album.Name} · {card.Rarity.Name}`
+	Wish.PaintDetail(self, l.C)
 	local have = copies(l.C)
 	p.Tags.New.Visible = have == 0
 	local bias = get(PlayerData.Inventory.Bias, "")
 	local after = table.clone(get(PlayerData.Inventory.Cards, {})) -- (as if you'd bought it: it may finish the album)
 	after[l.C] = have + 1
 	p.Tags.Earns.Text = `Earns {commas(Albums.EarnPerHour(l.C, have + 1, bias, after))} an hour pinned`
-	p.Tags.Seller.Text = `Seller: {l.N or "?"} · listed {ago(l.A)} · {span((l.E or 0) - os.time())} left`
+	-- (when it was listed is in THIS COPY: the tags' row has the offers tag to fit too)
+	p.Tags.Seller.Text = `Seller: {l.N or "?"} · {span((l.E or 0) - os.time())} left`
 
 	local coins = get(PlayerData.Currencies.Won, 0)
 	p.Price.Amount.Text = commas(l.P)
@@ -358,12 +386,17 @@ function Market:_paintDetail(l, extra)
 		end
 	end
 
+	-- other copies (or that this is the only one: the row always fills the gap above the price)
 	local others = extra.Others
-	p.Others.Visible = others ~= nil and (others.Count or 0) > 0
-	if p.Others.Visible then
-		p.Others.Text.Label.Text = `{others.Count} other {if others.Count == 1 then "copy" else "copies"} on sale, from`
+	p.Others.Visible = others ~= nil
+	if others then
+		local n = others.Count or 0
+		p.Others.Text.Label.Text = if n > 0 then `{n} other {if n == 1 then "copy" else "copies"} on sale, from` else "The only copy on sale right now"
+		p.Others.Text.Min.Visible = n > 0
 		p.Others.Text.Min.Amount.Text = commas(others.Min or 0)
+		p.Others.See.Visible = n > 0
 	end
+	Offers.PaintDetail(self, l)
 end
 
 function Market:_openDetail(l)
@@ -445,6 +478,16 @@ function Market:_mine(): { { [string]: any } }
 	return out
 end
 
+-- you have a card on sale now (Browse hides your own listings)
+function Market:_selling(): boolean
+	for _, l in self:_mine() do
+		if l.S == "On" then
+			return true
+		end
+	end
+	return false
+end
+
 function Market:_limit(): number
 	local ok, vip = pcall(PlayerData.GamePasses.Has, "VIP")
 	return if ok and vip then MarketConstants.LIMIT_VIP else MarketConstants.LIMIT
@@ -481,6 +524,7 @@ function Market:_sellGrid()
 				local serial = Albums.SerialText(id, topSerial(id))
 				item.Line.Text = card.Rarity.Name .. (if n > 1 then ` · ×{n}` elseif serial then ` · {serial}` else "")
 				item.Ring.Visible = id == self._sel
+				Wish.SellChip(self, item, id)
 			end,
 		})
 	end
@@ -501,7 +545,13 @@ function Market:_fillSell()
 			table.insert(list, id)
 		end
 	end
+	Wish.AskWanted(self, list)
 	table.sort(list, function(a, b)
+		-- cards other players want first (most wanted first)
+		local wa, wb = Wish.Wanted(self, a), Wish.Wanted(self, b)
+		if wa ~= wb then
+			return wa > wb
+		end
 		local ca, cb = Albums.Card(a) :: any, Albums.Card(b) :: any
 		local ra, rb = Albums.RarityRank(ca.Rarity.Key), Albums.RarityRank(cb.Rarity.Key)
 		if ra ~= rb then
@@ -589,6 +639,7 @@ function Market:_paintForm()
 	b.List.Text = if locked then `SELLING UNLOCKS AT LEVEL {MarketConstants.SELL_LEVEL}` elseif full then "YOUR LISTINGS ARE FULL" elseif self._confirm then "TAP AGAIN TO LIST" else "LIST CARD"
 	b.List.BackgroundColor3 = if full or locked then SAND else MINT
 	b.Fee.Text = `Market fee {math.floor(MarketConstants.FEE * 100 + 0.5)}% · up to {commas(MarketConstants.Cap(id))}`
+	Offers.PaintSell(self)
 end
 
 function Market:_onHelp(packet)
@@ -631,7 +682,11 @@ function Market:_list()
 		return
 	end
 	Sounds.Play("Click")
-	MarketRemote:Fire({ Action = "List", Card = id, Price = self._price, Hours = self._hours, Confirm = self._confirm or nil })
+	local packet = { Action = "List", Card = id, Price = self._price, Hours = self._hours, Confirm = self._confirm or nil }
+	for k, v in Offers.ListFields(self) do
+		packet[k] = v
+	end
+	MarketRemote:Fire(packet)
 end
 
 function Market:_onList(packet)
@@ -650,7 +705,7 @@ function Market:_onList(packet)
 	local card = Albums.Card(packet.Card or "")
 	Sounds.Play("MarketList")
 	if card then
-		Notify.Show("Success", "Listed!", `{card.Member.Name} is on the Market for {commas(self._price)}`, { Silent = true })
+		Notify.Show("Success", "Listed!", if self._kind == "Offers" then `{card.Member.Name} is on the Market for offers` else `{card.Member.Name} is on the Market for {commas(self._price)}`, { Silent = true })
 	end
 	self._sel = nil
 	task.defer(function()
@@ -672,6 +727,7 @@ local FEED_TAGS = {
 	Listed = { "LISTED", LILAC },
 	Cancelled = { "CANCELLED", SAND },
 	Paid = { "PAID", MINT },
+	Traded = { "TRADED", LILAC },
 }
 
 local function ordinal(n: number): string
@@ -795,7 +851,7 @@ function Market:_fillFeed()
 		if e.T < now - 30 * 86400 or not FEED_TAGS[e.K] then
 			continue
 		end
-		if self._feedFilter == "Sold" and e.K ~= "Sold" and e.K ~= "Paid" then
+		if self._feedFilter == "Sold" and e.K ~= "Sold" and e.K ~= "Paid" and e.K ~= "Traded" then
 			continue
 		elseif self._feedFilter == "Ended" and e.K ~= "Ended" and e.K ~= "Cancelled" then
 			continue
@@ -839,6 +895,9 @@ function Market:_fillFeed()
 				item.Text.Text = `{name} for {commas(e.P or 0)}`
 			elseif e.K == "Cancelled" then
 				item.Text.Text = `{name} · back in your binder`
+			elseif e.K == "Traded" then
+				item.Text.Text = if e.B then `{name} · traded with <b>{escape(e.B)}</b>` else `{name} · traded`
+				amount = if (e.P or 0) > 0 then `+{commas(e.P)}` else ""
 			elseif e.K == "Paid" then
 				local n = e.N or 1
 				item.Text.Text = `Collected {n} sale{if n == 1 then "" else "s"}`
@@ -881,6 +940,16 @@ function Market:_fillListings()
 		r.Parent = scroll
 		ButtonScale.ApplyToDescendants(r)
 		self._rows[i] = r
+		local offersChip = r.Face.Chips:FindFirstChild("Offers")
+		if offersChip then
+			self._janitor:Add(offersChip.Activated:Connect(function()
+				local id = r:GetAttribute("Id")
+				if id then
+					Sounds.Play("Click")
+					Offers.ShowIn(self, id)
+				end
+			end))
+		end
 		self._janitor:Add(r.Face.Action.Activated:Connect(function()
 			local l = r:GetAttribute("Id")
 			if not l then
@@ -937,8 +1006,10 @@ function Market:_fillListings()
 			f.Get.Text = if sold then `you get {commas(MarketConstants.Payout(l.P))}` elseif rank and rank.Count > 1 then `lowest on sale {commas(rank.Lowest)}` else `you'd get {commas(MarketConstants.Payout(l.P))}`
 			f.Action.Text = if sold then "COLLECT" else "CANCEL"
 			f.Action.BackgroundColor3 = if sold then YELLOW else WHITE
+			Offers.PaintRow(self, r, l)
 		end
 	end
+	Offers.PaintYours(self)
 	self:_fillFeed()
 end
 
@@ -1086,7 +1157,10 @@ function Market:Initialize(interface)
 			self:_filtered()
 		end))
 	end
-	for _, name in { "NotOwned", "Bias" } do
+	for _, name in { "NotOwned", "Bias", "Wish" } do
+		if not f:FindFirstChild(name) then
+			continue
+		end
 		j:Add(f[name].Activated:Connect(function()
 			Sounds.Play("Click")
 			self._q[name] = not self._q[name]
@@ -1164,6 +1238,14 @@ function Market:Initialize(interface)
 	j:Add(d.Panel.Buy.Activated:Connect(function()
 		self:_buy()
 	end))
+	if d.Panel:FindFirstChild("Wish") then
+		j:Add(d.Panel.Wish.Activated:Connect(function()
+			local l = self._detail
+			if l and l.C then
+				Wish.Toggle(self, l.C, Wish.Get()[l.C] == nil)
+			end
+		end))
+	end
 	j:Add(d.Panel.Others.See.Activated:Connect(function()
 		local l = self._detail
 		if not l or not l.C then
@@ -1177,6 +1259,90 @@ function Market:Initialize(interface)
 		self:_paintFilters()
 		self:_browse()
 	end))
+
+	-- offers (Market v2): the detail's MAKE AN OFFER / Cancel offer, the offer sheet, the
+	-- offers sheet, Sell's how-to-sell and My listings' YOUR OFFERS
+	if d.Panel:FindFirstChild("Offer") then
+		j:Add(d.Panel.Offer.Activated:Connect(function()
+			if self._detail and not d.Panel.YourOffer.Visible then
+				Offers.Open(self)
+			end
+		end))
+		j:Add(d.Panel.YourOffer.Cancel.Activated:Connect(function()
+			Offers.CancelOn(self, self._detail and self._detail.Id)
+		end))
+		local op = frame.Offer.Panel
+		j:Add(op.Close.Activated:Connect(function()
+			Offers.Close(self)
+		end))
+		j:Add(frame.Offer.Dim.Activated:Connect(function()
+			Offers.Close(self)
+		end))
+		for _, name in { "All", "Rare", "Numbered", "Dupes" } do
+			j:Add(op.Filters[name].Activated:Connect(function()
+				Sounds.Play("Click")
+				self._offerFilter = name
+				Offers.FillGrid(self)
+			end))
+		end
+		j:Add(op.Box.Minus.Activated:Connect(function()
+			if self._offer then
+				Sounds.Play("Click")
+				Offers.SetCoins(self, self._offer.Coins - 100)
+			end
+		end))
+		j:Add(op.Box.Plus.Activated:Connect(function()
+			if self._offer then
+				Sounds.Play("Click")
+				Offers.SetCoins(self, self._offer.Coins + 100)
+			end
+		end))
+		j:Add(op.Box.Coins.Input.FocusLost:Connect(function()
+			if self._offer then
+				local digits = string.gsub(op.Box.Coins.Input.Text, "%D", "")
+				Offers.SetCoins(self, tonumber(digits) or self._offer.Coins)
+			end
+		end))
+		j:Add(op.Send.Activated:Connect(function()
+			Offers.Send(self)
+		end))
+		local sp = frame.Offers.Panel
+		j:Add(sp.Close.Activated:Connect(function()
+			Offers.CloseSheet(self)
+		end))
+		j:Add(frame.Offers.Dim.Activated:Connect(function()
+			Offers.CloseSheet(self)
+		end))
+		j:Add(frame.Pages.Listings.Panel.YourOffers.Activated:Connect(function()
+			Sounds.Play("Click")
+			Offers.ShowOut(self)
+		end))
+		local body = frame.Pages.Sell.Form.Body
+		for _, k in { "Buy", "Offers" } do
+			j:Add(body.Kind[k].Activated:Connect(function()
+				Sounds.Play("Click")
+				self._kind = k
+				self:_paintForm()
+			end))
+		end
+		j:Add(body.TakeOffers.Activated:Connect(function()
+			Sounds.Play("Click")
+			self._takeOffers = not self._takeOffers
+			self:_paintForm()
+		end))
+		j:Add(PlayerData.Inventory.Offers.Observe(function()
+			if self.State == "Inactive" then
+				return
+			end
+			Offers.PaintYours(self)
+			if self._offersMode and self._offersMode.Out then
+				Offers.FillRows(self)
+			end
+			if self._detail and self._detail.C and frame.Detail.Visible then
+				Offers.PaintDetail(self, self._detail)
+			end
+		end))
+	end
 
 	-- Sell form
 	local b = frame.Pages.Sell.Form.Body
@@ -1228,7 +1394,9 @@ function Market:Initialize(interface)
 			return
 		end
 		local m = packet.Message
-		if m == "Browse" then
+		if Wish.OnPacket(self, packet) or Offers.OnPacket(self, packet) then
+			return
+		elseif m == "Browse" then
 			self:_onBrowse(packet)
 		elseif m == "Detail" then
 			self:_onDetail(packet)
@@ -1269,6 +1437,24 @@ function Market:Initialize(interface)
 		end))
 	end
 
+	-- the wishlist changed: the tab, the detail's button, and Browse when it's filtered by it
+	j:Add(PlayerData.Inventory.Wishlist.Observe(function()
+		if self.State == "Inactive" then
+			return
+		end
+		if self._tab == "Wishlist" then
+			Wish.Fill(self)
+		else
+			Wish.Badge(self)
+		end
+		if self._detail and self._detail.C then
+			Wish.PaintDetail(self, self._detail.C)
+		end
+		if self._tab == "Browse" and self._q.Wish then
+			self:_browse()
+		end
+	end))
+
 	-- time left ticks, and Browse picks up other servers' listings
 	j:Add(task.spawn(function()
 		local n = 0
@@ -1291,14 +1477,34 @@ function Market:Initialize(interface)
 	self:_paintFilters()
 end
 
--- tab: "Browse" (default) | "Sell" | "Listings"
-function Market:Activate(tab: string?)
+-- opts: "Browse" (default) | "Sell" | "Listings" | "Wishlist", or a table:
+--   { Tab, Card = card id (Browse: only that card), Detail = listing { Id, C, P, R? } (opens it) }
+function Market:Activate(opts: any?)
+	local o = if type(opts) == "table" then opts else { Tab = opts }
+	Notify.Dock("Below") -- (the tabs sit under the Roblox bar, where toasts go)
 	self._frame.Visible = true
 	self._frame.Detail.Visible = false
+	if self._frame:FindFirstChild("Offer") then
+		Offers.Close(self)
+		Offers.CloseSheet(self)
+	end
 	self._frame.Pages.Browse.Filters.GroupList.Visible = false
 	self._shownCoins = nil
-	self:SetTab(tab or self._tab or "Browse")
+	if type(o.Card) == "string" and Albums.Card(o.Card) then
+		self._q.Card = o.Card
+		self._q.Page = 1
+		self._q.Sort = "Price"
+		self:_paintFilters()
+		o.Tab = "Browse"
+	end
+	self:SetTab(o.Tab or self._tab or "Browse")
 	self:_refresh()
+	if self._tab ~= "Wishlist" then
+		Wish.Ask(self) -- (the tab's count)
+	end
+	if type(o.Detail) == "table" and o.Detail.Id and o.Detail.C then
+		self:_openDetail(o.Detail)
+	end
 	if self.State == "Active" or self.State == "Activating" then
 		return Promise.resolve()
 	end
@@ -1308,11 +1514,28 @@ function Market:Activate(tab: string?)
 	end)
 end
 
+-- B (gamepad) backs out of the sheet on top first: an offer, the offers, then the card detail
+function Market:PadBack(): boolean
+	local f = self._frame
+	if f:FindFirstChild("Offer") and f.Offer.Visible then
+		Offers.Close(self)
+		return true
+	elseif f:FindFirstChild("Offers") and f.Offers.Visible then
+		Offers.CloseSheet(self)
+		return true
+	elseif f.Detail.Visible then
+		self:_showDetail(false)
+		return true
+	end
+	return false
+end
+
 function Market:Deactivate()
 	if self.State == "Inactive" or self.State == "Deactivating" then
 		return Promise.resolve()
 	end
 	self.State = "Deactivating"
+	Notify.Dock("Top")
 	return FrameTransition.Close(self._frame):andThen(function()
 		self._frame.Visible = false
 		self._detail = nil

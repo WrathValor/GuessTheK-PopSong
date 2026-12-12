@@ -15,6 +15,8 @@
 --   CLIP        seconds the cold open's clip plays (they can answer any time; the reveal plays
 --               the chorus)
 --   COINS       per stamp (and for the guess), once each, ever
+--   ROOM_GIFT   the furniture (FurnitureConstants ids) a new player gets at the Rooms stop, one of
+--               each, once ever (Rewards.Claimed "RoomGift")
 --   REWARD      the finale (once, ever): coins, pack tickets, a gen pack (Currencies.GenPacks)
 --               and XP; SkipTickets: what "I've played before" / Skip still gets, once
 
@@ -43,6 +45,7 @@ return table.freeze({
 	}),
 	CLIP = 8,
 	COINS = 25,
+	ROOM_GIFT = table.freeze({ "BeanBag", "NeonHeart", "Lightstick", "SideTable", "Cactus" }),
 	REWARD = table.freeze({ Coins = 500, Tickets = 3, GenPacks = 1, XP = 50, SkipTickets = 1 }),
 	STAGE_RADIUS = 16, -- studs from a duel stage's middle that count as standing on it
 	NEAR = 14, -- studs from a place that count as arrived

@@ -17,6 +17,7 @@ local AlbumConstants = require(ReplicatedStorage.Constants.AlbumConstants)
 local Currencies = require(ReplicatedStorage.Constants.Currencies)
 local DataMigrations = require(script.Parent.DataMigrations)
 local RewardsCatalog = require(ReplicatedStorage.Constants.RewardsCatalog)
+local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 
 --| Helpers
 
@@ -268,6 +269,19 @@ if ShopCatalog.PinSlot and (ShopCatalog.PinSlot.ProductId or 0) > 0 then
 	}
 end
 
+-- the season's Premium Pass (SeasonConstants.PREMIUM): the premium row of the Season Pass for
+-- the season that's live when it's bought (Season.PremiumId; a pass bought twice in one season
+-- changes nothing). Engine/SeasonService rolls Season.Id over first, so the id is the live one.
+if (SeasonConstants.PREMIUM.ProductId or 0) > 0 then
+	Products.SeasonPremium = {
+		Id = SeasonConstants.PREMIUM.ProductId,
+		Category = "SeasonPremium",
+		Grant = function(data)
+			data.Season.PremiumId.Set(SeasonConstants.Current().Id)
+		end,
+	}
+end
+
 -- pass gifts (ShopCatalog.PassGifts): the pass in-game for whoever they're gifted to
 -- (Engine/GiftService opens these with PlayerData.PromptGift; Scribe delivers to the recipient)
 for _, gift in ShopCatalog.PassGifts do
@@ -323,6 +337,22 @@ local PlayerData = Scribe({
 			SP = Count(), -- Season Points: ranked duels move it (Engine/SeasonService.Rate)
 			PeakSP = Count(), -- highest SP this season: season-end rewards go by this
 			History = Scribe.MapOf("string", Count(), { MaxKeys = 100, MaxKeyLength = 20 }), -- season id → peak SP, kept when a season ends
+			-- the Encore rank: its own SP, moved by Ranked Encore races (SeasonService.RateRace)
+			EncoreSP = Count(),
+			EncorePeakSP = Count(),
+			EncoreHistory = Scribe.MapOf("string", Count(), { MaxKeys = 100, MaxKeyLength = 20 }),
+			-- the Season Pass's premium row (SeasonConstants.PREMIUM_TRACK): the season id the
+			-- Premium Pass was bought in ("" = never; owned while it's the live season) and the
+			-- premium tiers claimed (always the first n)
+			PremiumId = Scribe.String("", { MaxLength = 20 }),
+			PremiumClaimed = Count(),
+			-- ranked missions (SeasonConstants.MISSIONS): stat → count today (MissionDay) and this
+			-- season, and the mission ids claimed
+			MissionDay = Count(),
+			MissionDaily = Scribe.MapOf("string", Count(), { MaxKeys = 16, MaxKeyLength = 16 }),
+			MissionTotal = Scribe.MapOf("string", Count(), { MaxKeys = 16, MaxKeyLength = 16 }),
+			MissionDailyClaimed = Scribe.SetOf(Id(20)),
+			MissionClaimed = Scribe.SetOf(Id(20)),
 		},
 
 		Currencies = {
@@ -420,6 +450,32 @@ local PlayerData = Scribe({
 			MarketSeen = Count(),
 			MarketEarned = Count(),
 			MarketSold = Count(),
+			-- your offers waiting on other players' listings (Engine/OfferService), offer id → JSON
+			-- { L = listing id, C = its card, R = its serial, U = seller id, S = seller name,
+			-- G = { { card id, serial } } held, M = coins held, A = sent at, E = listing ends }
+			Offers = Scribe.MapOf("string", Scribe.String("", { MaxLength = 700 }), { MaxKeys = 10, MaxKeyLength = 40 }),
+			-- the Wishlist (Engine/WishlistService; design board "113"): cards you want, card id →
+			-- when you added it (os.time). MarketConstants.WISH_MAX at most.
+			Wishlist = Scribe.MapOf("string", Count(), { MaxKeys = 30, MaxKeyLength = 80 }),
+			-- your fan room (Engine/RoomService, design board "115 · Fan room"): each display case's
+			-- cards ("Case1" → "id|id|id", RoomConstants.CASES) and the names you gave them
+			RoomCases = Scribe.MapOf("string", Scribe.String("", { MaxLength = 300 }), { MaxKeys = 8, MaxKeyLength = 8 }),
+			RoomNames = Scribe.MapOf("string", Scribe.String("", { MaxLength = 24 }), { MaxKeys = 8, MaxKeyLength = 8 }),
+			-- rooms you've liked: owner's UserId → the UTC day you liked it (one like a room a day;
+			-- the RoomConstants.LIKED_KEEP latest are kept for the Liked tab)
+			RoomLiked = Scribe.MapOf("string", Count(), { MaxKeys = 60, MaxKeyLength = 16 }),
+			-- who can visit your room: "Anyone" | "Friends" | "Me"
+			RoomPrivacy = Scribe.String("Anyone", { MaxLength = 8 }),
+			-- fan room v2 (design board "116 · Fan room v2", Constants/FurnitureConstants): furniture
+			-- you own (item id → how many) and the room's layout (JSON, RoomService encodes it; "" =
+			-- not set up yet: the starter room, with the old cases' cards moved in)
+			RoomOwned = Scribe.MapOf("string", Count(), { MaxKeys = 80, MaxKeyLength = 16 }),
+			RoomLayout = Scribe.String("", { MaxLength = 6000 }),
+			-- Build mode (board 117, Constants/BuildConstants): the room's style (JSON: floor, walls,
+			-- ceiling, window, view, light) and its size ("" = not set up yet: Cosy, or Big for a
+			-- room from before sizes)
+			RoomStyle = Scribe.String("", { MaxLength = 300 }),
+			RoomSize = Scribe.String("", { MaxLength = 8 }),
 			-- achievements claimed (Modules/Library/Achievements, Engine/AchievementService): each
 			-- track's tiers claimed (track id → count, always the first n) and the group ones by id
 			AchieveTiers = Scribe.MapOf("string", Count(), { MaxKeys = 64, MaxKeyLength = 24 }),
@@ -429,6 +485,81 @@ local PlayerData = Scribe({
 			-- points spare copies melt into (they pay for levels and rerolls)
 			CardUps = Scribe.MapOf("string", Scribe.String("", { MaxLength = 40 }), { MaxKeys = 3000, MaxKeyLength = 80 }),
 			CardPoints = Count(),
+			-- idol schedules (Modules/Library/Schedules, Engine/ScheduleService): what each slot ("1"–"5")
+			-- has out, "<job>|<ends>|<coins>|<points>|<tickets>|<xp>|<card>,<card>". The cards away
+			-- are taken out of Cards while they're out and put back when they're collected
+			Schedules = Scribe.MapOf("string", Scribe.String("", { MaxLength = 300 }), { MaxKeys = 8, MaxKeyLength = 4 }),
+		},
+
+		-- Agency mode (Constants/AgencyConstants, Engine/AgencyService). Fans (rise and fall) and the
+		-- best it's ever been (Agency Rank uses the peak); each card's trained stat points
+		-- ("v,d,vi,c", Library/AgencyStats); today's events (Day = os.time() // DAY, Events = how
+		-- many of today's paid coins) and each event's best stars.
+		-- The agency itself: its Name and logo Colour ("" until it's started), the card in each role
+		-- (Roles: "CEO", "Dance" coach, trainee slots "T1"–"T3"; the card stays in the binder), the
+		-- debuted group (Group: name, fandom, colour, members "id,id,…"), when room training last
+		-- ticked (TrainAt, os.time()) and each signed card's diary ("day:Code:arg;…").
+		-- (No longer used: the 3D agency, shelved 9 Dec 2026, kept for the refund) the building you own (Building, AgencyConstants.BUILDINGS
+		-- key, "" = the Basement) and the room in each of its slots (Slots, "Lobby,,Practice": room
+		-- keys by slot, "" = empty; "" = DEFAULT_SLOTS), each room's layout and style by room key
+		-- (kept when it moves or goes to storage), the furniture + Build options its rooms own
+		-- (apart from the fan room's), and Refunded once Debut's room buys / sizes (RoomSize, no
+		-- longer used) were paid back
+		Agency = {
+			Building = Scribe.String("", { MaxLength = 12 }),
+			Slots = Scribe.String("", { MaxLength = 300 }),
+			Refunded = Count(),
+			RoomSize = Scribe.MapOf("string", Scribe.String("", { MaxLength = 8 }), { MaxKeys = 8, MaxKeyLength = 12 }),
+			RoomLayout = Scribe.MapOf("string", Scribe.String("", { MaxLength = 6000 }), { MaxKeys = 16, MaxKeyLength = 12 }),
+			RoomStyle = Scribe.MapOf("string", Scribe.String("", { MaxLength = 300 }), { MaxKeys = 16, MaxKeyLength = 12 }),
+			Owned = Scribe.MapOf("string", Count(), { MaxKeys = 120, MaxKeyLength = 16 }),
+			Fans = Count(),
+			FansPeak = Count(),
+			Train = Scribe.MapOf("string", Scribe.String("", { MaxLength = 24 }), { MaxKeys = 400, MaxKeyLength = 80 }),
+			Day = Count(),
+			Events = Count(),
+			Stars = Scribe.MapOf("string", Count(), { MaxKeys = 16, MaxKeyLength = 16 }),
+			Name = Scribe.String("", { MaxLength = 40 }),
+			Colour = Scribe.String("", { MaxLength = 8 }),
+			Logo = Scribe.String("", { MaxLength = 40 }), -- Library/AgencyLogo ("" = not made yet)
+			Roles = Scribe.MapOf("string", Id(80), { MaxKeys = 16, MaxKeyLength = 8 }),
+			Group = {
+				Name = Scribe.String("", { MaxLength = 40 }),
+				Fandom = Scribe.String("", { MaxLength = 40 }),
+				Colour = Scribe.String("", { MaxLength = 8 }),
+				Logo = Scribe.String("", { MaxLength = 40 }), -- Library/AgencyLogo ("" = not made yet)
+				Members = Scribe.String("", { MaxLength = 600 }),
+				Day = Count(),
+			},
+			TrainAt = Count(),
+			Diary = Scribe.MapOf("string", Scribe.String("", { MaxLength = 400 }), { MaxKeys = 60, MaxKeyLength = 80 }),
+			-- the simple agency (Library/AgencySim, Engine/AgencyWeek): the week it is (0 = not set up
+			-- yet), the agency's own Budget, its meters (0–100), each signed idol's bars ("health,
+			-- happy,pop,out,bad"), each unlocked room ("level|id,id"), this week's plan, the choice
+			-- cards waiting (they must be answered before NEXT WEEK), the week log, when each card
+			-- last came ("Key:week;…") and this week's Fan Meet play (0–1, "" = not played)
+			Week = Count(),
+			WeeksToday = Count(), -- NEXT WEEKs pressed on Day (FULL_WEEKS pay in full)
+			Budget = Count(),
+			Hype = Count(),
+			Rep = Count(),
+			Morale = Count(),
+			Idols = Scribe.MapOf("string", Scribe.String("", { MaxLength = 40 }), { MaxKeys = 16, MaxKeyLength = 80 }),
+			Rooms = Scribe.MapOf("string", Scribe.String("", { MaxLength = 800 }), { MaxKeys = 12, MaxKeyLength = 12 }),
+			Plan = Scribe.String("", { MaxLength = 800 }),
+			Pending = Scribe.String("", { MaxLength = 300 }),
+			Log = Scribe.String("", { MaxLength = 4000 }),
+			Seen = Scribe.String("", { MaxLength = 600 }),
+			Played = Scribe.String("", { MaxLength = 8 }),
+			Goal = Count(), -- the goal chain's steps done (Library/AgencyGoals)
+			-- the MONEY tab (AgencySim.Ledger / History, AgencyConstants.MONEY): the budget's ins and
+			-- outs, its end-of-week values, coins invested in all, and this real week's withdrawals
+			Ledger = Scribe.String("", { MaxLength = 1600 }),
+			History = Scribe.String("", { MaxLength = 120 }),
+			Invested = Count(),
+			Withdrawn = Count(),
+			WithdrawWeek = Count(),
+			Pins = Scribe.String("Roster,Rooms,Activities", { MaxLength = 60 }), -- the dock's quick buttons (AgencyConstants.MENU ids)
 		},
 
 		-- boost potions: seconds of play left on each clock (Engine/BoostService)
@@ -492,6 +623,7 @@ local PlayerData = Scribe({
 				BinderCoins = Count(),
 				Pins = Count(),
 				Sold = Count(),
+				Encore = Count(), -- Encore Run gates cleared (right answers), races too
 			},
 			QuestClaimed = Scribe.SetOf(Id(20)), -- quest Ids claimed today, plus "Bonus"
 			-- today's one quest swap (RewardsCatalog.DailyQuests): the quest swapped out and in
@@ -518,6 +650,7 @@ local PlayerData = Scribe({
 				BinderCoins = Count(),
 				Pins = Count(),
 				Sold = Count(),
+				Encore = Count(),
 			},
 			WeekClaimed = Scribe.SetOf(Id(20)), -- weekly quest Ids claimed this week, plus "Bonus"
 			LevelClaimed = Scribe.SetOf(Id(8)), -- level rewards claimed (RewardsCatalog.LEVEL_REWARDS), as "5", "10"…
@@ -575,9 +708,15 @@ local PlayerData = Scribe({
 			-- "Low effects": card tiles (binder, All cards, profile, HUD) keep still; a card
 			-- opened full size still plays its effects (Modules/UI/CardDecor)
 			LowEffects = false,
+			-- "Pull alerts" (on by default): other players' unseal moments show a banner or toast
+			-- (MomentsController; your own always show)
+			PullAlerts = true,
 			-- "Auto-pin best cards" (on by default): empty pin slots fill with your best earners and
 			-- a better pull swaps out a weaker pin (Engine/BinderService.AutoPin, Albums.AutoPins)
 			AutoPin = true,
+			-- "Global matchmaking" (PLAY › Casual / Ranked, off by default): duel and race searches
+			-- reach every server from the start (Engine/GlobalQueue; off: after GLOBAL.AFTER s)
+			GlobalMatch = false,
 			TutorialDone = false, -- finished or skipped the first-join tutorial
 			-- the K-POPPED! onboarding (design boards 62–62e, TutorialController/Flow): the last
 			-- step reached ("" = not started, "Done" = finished or skipped; SettingsService)
@@ -621,6 +760,8 @@ local PlayerData = Scribe({
 			CorrectAnswers = Count(),
 			PerfectGames = Count(),
 			CollectionPoints = Count(), -- photocard collection points (Albums.CollectionPoints, Engine/CollectorService)
+			RoomLikes = Count(), -- likes your fan room has had (Engine/RoomService; the weekly TopRooms board)
+			RoomVisits = Count(), -- visits to your fan room (one per visitor per session)
 			CoinsEarned = Count(), -- lifetime coins from duels
 			-- lifetime counters for achievements (Engine/RewardsService.RecordStats; started 4 Dec 2026)
 			PacksOpened = Count(),
@@ -643,7 +784,19 @@ local PlayerData = Scribe({
 			RapidBest = Count(),
 			RapidLast = Count(),
 			RapidCoinsToday = Count(),
+			RapidXPToday = Count(), -- today's Rapid Fire XP before the cap (RAPID.XP_DAILY_FULL), same day
 			RapidDay = Count(),
+			-- Encore Run (Engine/RapidService, "Encore" mode): runs, most gates cleared in a run, and
+			-- the last run's gates (the EncoreWeekly board's peak). Its coins and XP count towards
+			-- Rapid Fire's daily caps above.
+			EncoreRuns = Count(),
+			EncoreBest = Count(),
+			EncoreLast = Count(),
+			-- guess drops (Engine/GuessDrops): right answers towards the next pack ticket, and the
+			-- tickets dropped today (DropsToday counts the UTC day in DropDay)
+			DropRight = Count(),
+			DropsToday = Count(),
+			DropDay = Count(),
 		},
 	},
 	Products = if next(Products) then Products else nil,
@@ -667,6 +820,10 @@ local PlayerData = Scribe({
 		TopCollectors = { Stat = "Statistics.CollectionPoints", Replicate = true, Limit = 100 }, -- Engine/CollectorService
 		-- Rapid Fire: the best streak of the week (peak of each run's best, Mondays UTC)
 		RapidWeekly = { Stat = "Statistics.RapidLast", Replicate = true, Limit = 100, Period = "Weekly", Mode = "Peak", StoreName = "LB_RapidW" },
+		-- Encore Run: the most gates cleared in a run this week (Mondays UTC)
+		EncoreWeekly = { Stat = "Statistics.EncoreLast", Replicate = true, Limit = 100, Period = "Weekly", Mode = "Peak", StoreName = "LB_EncoreW" },
+		-- fan rooms: likes this week (Mondays UTC)
+		TopRooms = { Stat = "Statistics.RoomLikes", Replicate = true, Limit = 100, Period = "Weekly", StoreName = "LB_RoomsW" },
 	},
 	-- one-off fixes to old saves, run once per profile on load (Modules/DataMigrations)
 	Migrations = DataMigrations,

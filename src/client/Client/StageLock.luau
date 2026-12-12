@@ -3,6 +3,8 @@
 -- switched off and your character is held still on this client too. Without this, keys still
 -- held from walking up to the stage keep the walk animation going and the client keeps
 -- pushing an anchored character around, which shakes the duel camera.
+-- The same during an Encore Run (the server sets "Encore"): A / D and the arrows steer the
+-- runner (EncoreController), and the character waits on the street.
 
 local Players = game:GetService("Players")
 
@@ -47,7 +49,7 @@ local function settle(character: Model?)
 end
 
 local function apply()
-	local onStage = LOCAL_PLAYER:GetAttribute("Stage") ~= nil
+	local onStage = LOCAL_PLAYER:GetAttribute("Stage") ~= nil or LOCAL_PLAYER:GetAttribute("Encore") == true
 	local c = getControls()
 	if c then
 		if onStage then
@@ -63,6 +65,7 @@ end
 
 function StageLock.Start()
 	LOCAL_PLAYER:GetAttributeChangedSignal("Stage"):Connect(apply)
+	LOCAL_PLAYER:GetAttributeChangedSignal("Encore"):Connect(apply)
 	LOCAL_PLAYER.CharacterAdded:Connect(function()
 		task.defer(apply)
 	end)

@@ -40,7 +40,7 @@ local Build = {}
 Build.CARD_W, Build.CARD_H, Build.GAP, Build.BIG_W = 136, 156, 14, 230
 -- (panel centred on the canvas: higher up, the close button slid under the Roblox top bar
 -- and the top half of it stopped taking clicks)
-Build.PANEL = { X = 266, Y = 78, W = 748, H = 548 }
+Build.PANEL = { X = 266, Y = 86, W = 748, H = 548 } -- centred on the 1280x720 canvas
 -- the streak chip / WEEK switch row's top, below the panel's top (clear of the tilted sticker)
 local STREAK_Y = 52
 Build.STREAK_Y = STREAK_Y

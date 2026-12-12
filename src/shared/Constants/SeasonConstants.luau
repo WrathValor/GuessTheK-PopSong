@@ -27,7 +27,7 @@ local SeasonConstants = {}
 -- season card / the Results Season bar are hidden and the profile's sixth tile shows Solo
 -- Best. Banners, photocards and card upgrades keep working. Flip to true (and put the season
 -- in SCHEDULE) to launch them.
-SeasonConstants.ENABLED = false
+SeasonConstants.ENABLED = true
 
 -- The season calendar, oldest first. A season is live from its Starts (os.time, UTC) until the
 -- next one starts; its Ends is when SP stops moving and the countdown hits 0 (0 = open-ended,
@@ -39,6 +39,8 @@ SeasonConstants.ENABLED = false
 --   (os.time{year=2026, month=1, day=1, hour=0} style UTC times).
 SeasonConstants.SCHEDULE = table.freeze({
 	table.freeze({ Id = "S0", Name = "PRE-DEBUT", Badge = "S0", Starts = 0, Ends = 0 }),
+	-- Season 1: 10 Dec 2026 00:00 UTC to 7 Jan 2027 00:00 UTC (four weeks)
+	table.freeze({ Id = "S1", Name = "DEBUT", Badge = "S1", Starts = 1796860800, Ends = 1799280000 }),
 })
 
 -- the season live at `now` (default os.time()): the last one in SCHEDULE that has started
@@ -92,6 +94,25 @@ SeasonConstants.SP = table.freeze({
 	SAME_RIVAL = table.freeze({ 3, 5 }),
 })
 
+-- Encore SP for a Ranked Encore race (Engine/SeasonService.RateRace): SP by place (1st first, for
+-- a race of #PLACES runners; a smaller race uses the first and last entries' spread), moved by
+-- the SP gap to the race's average like duels (GAP_STEP / GAP_CAP), and LOSS_SCALE / TIER_FLOOR
+-- from SP apply to the losing places. Leaving counts as last.
+SeasonConstants.ENCORE_SP = table.freeze({
+	PLACES = table.freeze({ 30, 12, -8, -18 }),
+	GAP_STEP = 25,
+	GAP_CAP = 8,
+	MIN_WIN = 10, -- 1st place gets at least this
+})
+
+-- the two ranks: which SP a mode moves. Duel = rated 1v1 duels, Encore = Ranked Encore races.
+-- Field / Peak / History: PlayerData Season fields; Attribute / PeakAttribute: mirrored on the
+-- player; Board: the Ranks board kind; Title: the season-end title's middle word ("S1 Encore Idol").
+SeasonConstants.RANKS = table.freeze({
+	Duel = table.freeze({ Field = "SP", Peak = "PeakSP", History = "History", Attribute = "SeasonSP", PeakAttribute = "SeasonPeakSP", Board = "SP", Title = "" }),
+	Encore = table.freeze({ Field = "EncoreSP", Peak = "EncorePeakSP", History = "EncoreHistory", Attribute = "EncoreSP", PeakAttribute = "EncorePeakSP", Board = "EncoreSP", Title = "Encore " }),
+})
+
 -- Season-end titles, by peak tier: "<Badge> <Tier>" ("S1 Rookie"), at this title tier
 -- (1 Normal / 2 Gold / 3 Rainbow). Trainee gets none.
 SeasonConstants.END_TITLE_TIER = table.freeze({ Rookie = 1, Idol = 1, Star = 2, Icon = 2, Legend = 3 })
@@ -99,33 +120,35 @@ SeasonConstants.END_TITLE_TIER = table.freeze({ Rookie = 1, Idol = 1, Star = 2, 
 -- the Ranks board: top BOARD_SIZE by SP (an OrderedDataStore per season), refreshed every
 -- BOARD_REFRESH seconds; SP writes are batched every BOARD_FLUSH seconds
 SeasonConstants.BOARD_SIZE = 100
+-- what the final board pays once a season's Ends has passed, for each rank (Duel SP and Encore
+-- SP apart; Engine/SeasonService pays it on join): best band first. The title is
+-- "<Badge> <rank.Title><Title>" ("S1 #1", "S1 Encore Top 10"); TitleTier 1 Normal / 2 Gold / 3 Rainbow.
+SeasonConstants.PLACEMENT = table.freeze({
+	table.freeze({ Max = 1, Title = "#1", TitleTier = 3, Coins = 5000 }),
+	table.freeze({ Max = 10, Title = "Top 10", TitleTier = 2, Coins = 2500 }),
+	table.freeze({ Max = 100, Title = "Top 100", TitleTier = 1, Coins = 1000 }),
+})
 SeasonConstants.BOARD_REFRESH = 60
 SeasonConstants.BOARD_FLUSH = 30
 
 -- tiers, lowest first. Divisions split each range into thirds (III → I); Legend has none.
--- Rank art is the lightstick set ("Rank icons · lightsticks" on the design canvas), exported
--- at 256 × 256 from assets/ui/season/ranks. Emblems[division] is that division's lightstick
--- (III plain head, II glowing, I white-hot core); Emblem is the fallback. Image ids.
+-- Rank art is set F ("132i · Rank icons · F hollow frames" on the design canvas), exported at
+-- 256 × 256 to assets/ui/season/ranks_v2: a hollow frame per tier whose stripes, size and extras
+-- grow III → I. Emblems[division] is that division's art; Emblem is the fallback. Image ids.
+-- (The old lightstick set is still in assets/ui/season/ranks.)
 SeasonConstants.TIERS = table.freeze({
-	table.freeze({ Name = "Trainee", Min = 0, Colour = C("A7E9B8"), Shape = "Circle", Emblem = "rbxassetid://112120706076085",
-		Emblems = table.freeze({ III = "rbxassetid://136747450219831", II = "rbxassetid://88084024799251", I = "rbxassetid://112120706076085" }) }),
-	table.freeze({ Name = "Rookie", Min = 300, Colour = C("9ED8F5"), Shape = "Square", Emblem = "rbxassetid://120039675222415",
-		Emblems = table.freeze({ III = "rbxassetid://104129519186544", II = "rbxassetid://73030909510942", I = "rbxassetid://120039675222415" }) }),
-	table.freeze({ Name = "Idol", Min = 700, Colour = C("FF9EC4"), Shape = "Shield", Emblem = "rbxassetid://85747164593679",
-		Emblems = table.freeze({ III = "rbxassetid://81639952590637", II = "rbxassetid://103107027545208", I = "rbxassetid://85747164593679" }) }),
-	table.freeze({ Name = "Star", Min = 1200, Colour = C("FFE07A"), Shape = "Hexagon", Emblem = "rbxassetid://115388636872229",
-		Emblems = table.freeze({ III = "rbxassetid://82228431044283", II = "rbxassetid://72585194065156", I = "rbxassetid://115388636872229" }) }),
-	table.freeze({ Name = "Icon", Min = 1800, Colour = C("B9A6FF"), Shape = "Burst", Emblem = "rbxassetid://130567699607952",
-		Emblems = table.freeze({ III = "rbxassetid://73987703153967", II = "rbxassetid://107074187994856", I = "rbxassetid://130567699607952" }) }),
-	table.freeze({ Name = "Legend", Min = 2500, Colour = C("FFF1A8"), Shape = "Crest", Emblem = "rbxassetid://114088441720563", Holo = true,
-		-- animated Legend ("Night aura"): back (dark disc, shadow, handle, halo outline), a white
-		-- layer the rainbow tints (glow rings, gem, halo) and front (gem outline, core). No
-		-- sparkles. Emblem above is the flat fallback.
-		Layers = table.freeze({
-			Back = "rbxassetid://119152091087356",
-			Disc = "rbxassetid://123715646871766",
-			Front = "rbxassetid://139149743515375",
-		}) }),
+	table.freeze({ Name = "Trainee", Min = 0, Colour = C("A7E9B8"), Shape = "Circle", Emblem = "rbxassetid://115406549843387",
+		Emblems = table.freeze({ III = "rbxassetid://81453666222830", II = "rbxassetid://110822439127567", I = "rbxassetid://115406549843387" }) }),
+	table.freeze({ Name = "Rookie", Min = 300, Colour = C("9ED8F5"), Shape = "Square", Emblem = "rbxassetid://102729584203162",
+		Emblems = table.freeze({ III = "rbxassetid://84537341489826", II = "rbxassetid://136107705456562", I = "rbxassetid://102729584203162" }) }),
+	table.freeze({ Name = "Idol", Min = 700, Colour = C("FF9EC4"), Shape = "Shield", Emblem = "rbxassetid://127891799632265",
+		Emblems = table.freeze({ III = "rbxassetid://91355502214216", II = "rbxassetid://84116401524419", I = "rbxassetid://127891799632265" }) }),
+	table.freeze({ Name = "Star", Min = 1200, Colour = C("FFE07A"), Shape = "Hexagon", Emblem = "rbxassetid://136438166168273",
+		Emblems = table.freeze({ III = "rbxassetid://75472681830907", II = "rbxassetid://88419075283392", I = "rbxassetid://136438166168273" }) }),
+	table.freeze({ Name = "Icon", Min = 1800, Colour = C("B9A6FF"), Shape = "Burst", Emblem = "rbxassetid://99269764325569",
+		Emblems = table.freeze({ III = "rbxassetid://75294304453219", II = "rbxassetid://129821258448841", I = "rbxassetid://99269764325569" }) }),
+	-- Legend: the winged holo gem (one image; no Layers, so SeasonArt draws it flat)
+	table.freeze({ Name = "Legend", Min = 2500, Colour = C("FFF1A8"), Shape = "Crest", Emblem = "rbxassetid://103263609961959", Holo = true }),
 })
 SeasonConstants.HOLO = HOLO
 
@@ -133,6 +156,16 @@ local DIVISIONS = { "III", "II", "I" }
 
 -- tier info for an SP total: { Tier, Index, Division ("II" / "" for Legend), Label ("IDOL II"),
 -- Pips (1–3), Next (SP of the next division or tier, nil at Legend), Floor, Progress (0–1) }
+-- the SP each division of TIERS[index] starts at: { III, II, I } (Legend: { Min })
+function SeasonConstants.Floors(index: number): { number }
+	local tier, nextTier = SeasonConstants.TIERS[index], SeasonConstants.TIERS[index + 1]
+	if not nextTier then
+		return { tier.Min }
+	end
+	local span = (nextTier.Min - tier.Min) / 3
+	return { tier.Min, math.floor(tier.Min + span + 0.5), math.floor(tier.Min + span * 2 + 0.5) }
+end
+
 function SeasonConstants.TierOf(sp: number)
 	sp = math.max(0, math.floor(sp or 0))
 	local tiers = SeasonConstants.TIERS
@@ -205,6 +238,10 @@ SeasonConstants.ICONS = table.freeze({
 	Title = "rbxassetid://96968976075090",
 	Upgrade = Currencies.Upgrades.Icon,
 	Weekly = "rbxassetid://130415816343201",
+	-- the Season Pass's other rewards (pictures from elsewhere in the game)
+	CardPoints = "rbxassetid://92786805692405", -- CardUpConstants.POINTS_ICON
+	Luck = "rbxassetid://136253068957955", -- the Luck potion
+	Pack = "rbxassetid://76102402433080", -- the Photobook pack
 	Win = "rbxassetid://130009600461003",
 	XP = "rbxassetid://140366784838207",
 })
@@ -266,6 +303,12 @@ SeasonConstants.BANNERS = table.freeze({
 	table.freeze({ Id = "S0Star", Name = "S0 Star", Fill = C("FFE07A"), Gradient = seq("FFE07A", "FFD24A", "FFE07A", "FFF1A8"), Tag = "TIER", Source = "Reach Star in S0", Art = "rbxassetid://125201482845414" }),
 	table.freeze({ Id = "S0Icon", Name = "S0 Icon", Fill = C("FF9EC4"), Gradient = seq("FF9EC4", "FFD2CE", "FF9EC4", "FFB3C7"), Tag = "ANIMATED", Source = "Reach Icon in S0", Animated = true, Art = "rbxassetid://121431333266715" }),
 	table.freeze({ Id = "S0Legend", Name = "S0 Legend", Fill = C("FFFFFF"), Gradient = HOLO, Tag = "HOLO", Source = "Reach Legend in S0 · never returns", Animated = true, Art = "rbxassetid://106791514235927" }),
+	-- Ranked Season 1 "DEBUT": the Season Pass (TRACK / PREMIUM_TRACK), never sold
+	table.freeze({ Id = "S1Debut", Name = "S1 Debut", Fill = C("D9CCFF"), Tag = "SEASON", Source = "S1 Season Pass · banner at 5, photocard at 10", Art = "rbxassetid://104906014406407" }),
+	table.freeze({ Id = "S1DebutLive", Name = "S1 Debut Live", Fill = C("2A2540"), Tag = "ANIMATED", Source = "S1 Season Pass · banner at 25, photocard at 35", Animated = true, Dark = true, Art = "rbxassetid://127766836811852" }),
+	table.freeze({ Id = "S1Premium", Name = "S1 Premium", Fill = C("E7DFFF"), Tag = "PREMIUM", Source = "S1 Premium Pass · banner at 1, photocard at 20", Art = "rbxassetid://136049993497076" }),
+	table.freeze({ Id = "S1PremiumLive", Name = "S1 Premium Live", Fill = C("3B2E6E"), Tag = "PREMIUM", Source = "S1 Premium Pass · banner at 30, photocard at 45", Animated = true, Dark = true, Art = "rbxassetid://128219741001858" }),
+	table.freeze({ Id = "S1Holo", Name = "S1 Holo", Fill = C("FBF2FF"), Gradient = HOLO, Tag = "HOLO", Source = "S1 Premium Pass · tier 50 · never returns", Animated = true, Art = "rbxassetid://126397219663968" }),
 })
 -- the picker shows this many a page (a 4 × 3 grid), with ‹ › in its header past that
 -- photocards: one per banner (same Id, name, tag + source), three image layers on the Profile
@@ -302,6 +345,10 @@ SeasonConstants.PHOTOCARDS = table.freeze({
 	table.freeze({ Id = "VIPGold", Face = "rbxassetid://116605820147521", Photo = "rbxassetid://129475362176220", Deco = "rbxassetid://96894658237921", Fx = { { Kind = "Aura", Colour = "FFE07A" }, { Kind = "Bob", At = { { "VIPCrown", 0.5, -0.02, 0.32 } } }, { Kind = "Glow", Layer = "Photo", At = { { 0.5, 0.36, 0.9, "FFF6D6" } } }, { Kind = "Sparkle", At = { { -0.02, 0.33, 0.07 }, { 1.02, 0.6, 0.06 }, { 0.93, 0.08, 0.05 } } } } }),
 	table.freeze({ Id = "S0Star", Face = "rbxassetid://104586905526639", Photo = "rbxassetid://116362065962637", Deco = "rbxassetid://133164242791332", Fx = { { Kind = "Masked", Mode = "Pulse", Fill = "StarCardFill", Line = "StarCardLine", At = { 0.886, 0.09, 0.229 } }, { Kind = "Sparkle", At = { { 0.907, 0.754, 0.089 } } } } }),
 	table.freeze({ Id = "S0Icon", Face = "rbxassetid://125414317299661", Photo = "rbxassetid://87307637208247", Deco = "rbxassetid://114201224274124", Fx = { { Kind = "Spin", Image = "Vinyl", At = { { 0.879, 0.09, 0.189, 50 } } }, { Kind = "Spin", Image = "Vinyl", Layer = "Photo", At = { { 0.109, 0.825, 0.292, -35 } } }, { Kind = "Sparkle", At = { { 0.1, 0.754, 0.099 }, { 0.907, 0.766, 0.079 } } } } }),
+	table.freeze({ Id = "S1Debut", Face = "rbxassetid://72646500063315", Photo = "rbxassetid://91776540203035", Deco = "rbxassetid://113220414871790", Fx = { { Kind = "Sparkle", At = { { 0.882, 0.716, 0.079 } } } } }),
+	table.freeze({ Id = "S1DebutLive", Face = "rbxassetid://134272930874502", Photo = "rbxassetid://113584354351517", Deco = "rbxassetid://99253304138373", Fx = { { Kind = "Glow", Layer = "Photo", Flicker = true, At = { { 0.38, 0.85, 0.5, "FFF6C8" }, { 0.62, 0.85, 0.5, "FFF6C8" } } }, { Kind = "Confetti", Layer = "Photo", Area = { 0, 0, 1, 0.75 }, Count = 12 }, { Kind = "Sparkle", At = { { 0.882, 0.716, 0.079 }, { 0.079, 0.078, 0.064 } } } } }),
+	table.freeze({ Id = "S1Premium", Face = "rbxassetid://135206658424595", Photo = "rbxassetid://80310289487980", Deco = "rbxassetid://98085093809912", Fx = { { Kind = "Sparkle", At = { { 0.882, 0.716, 0.079 } } } } }),
+	table.freeze({ Id = "S1PremiumLive", Face = "rbxassetid://135380344328314", Photo = "rbxassetid://138928452914121", Deco = "rbxassetid://90777233710418", Fx = { { Kind = "Rays", Layer = "Photo", At = { 0.5, 0.45, 1.4 }, Speed = 8 }, { Kind = "Sparkle", At = { { 0.882, 0.716, 0.079 }, { 0.082, 0.081, 0.064 }, { 0.118, 0.704, 0.1 } } } } }),
 	table.freeze({ Id = "S0Legend", Face = "rbxassetid://114220390054677", Photo = "rbxassetid://93930596805719", Deco = "rbxassetid://84244901864688", Fx = { { Kind = "Holo", Alpha = 0.8 }, { Kind = "Rays", Layer = "Photo", At = { 0.5, 0.43, 1.4 }, Speed = 10 }, { Kind = "Sparkle", At = { { 0.893, 0.084, 0.179 }, { 0.107, 0.09, 0.119 }, { 0.1, 0.754, 0.129 }, { 0.907, 0.76, 0.099 } } } } }),
 })
 -- banner animations (SeasonFx), by banner Id; positions are fractions of the banner art
@@ -317,6 +364,9 @@ SeasonConstants.BANNER_FX = table.freeze({
 	LoveSlogan = { { Kind = "Shine" }, { Kind = "Masked", Mode = "Rainbow", Fill = "LoveWordFill", Line = "LoveWordLine", At = { 0.716, 0.479, 0.625 } }, { Kind = "Sway", At = { { "SlogCloud", 0.399, 0.25, 0.104 }, { "SlogCloud", 0.94, 0.108, 0.08 }, { "NoteWhite", 0.498, 0.192, 0.062 }, { "NoteYellow", 0.976, 0.45, 0.051 }, { "HeartRed", 0.417, 0.708, 0.05 }, { "HeartWhite", 0.637, 0.167, 0.036 } } }, { Kind = "Sparkle", At = { { 0.583, 0.854, 0.029 }, { 0.792, 0.125, 0.031 }, { 0.983, 0.833, 0.024 }, { 0.333, 0.125, 0.022 } } } },
 	CheerSlogan = { { Kind = "Shine" }, { Kind = "Glow", At = { { 0.583, 0.5, 0.354, "FF9EC4" }, { 0.854, 0.542, 0.354, "FFFFFF" } } }, { Kind = "Hop", At = { { "HopH", 0.474, 0.492, 0.177 }, { "HopW", 0.55, 0.492, 0.177 }, { "HopA", 0.625, 0.492, 0.177 }, { "HopI", 0.677, 0.492, 0.177 }, { "HopT", 0.726, 0.492, 0.177 }, { "HopI", 0.775, 0.492, 0.177 }, { "HopN", 0.827, 0.492, 0.177 }, { "HopG", 0.895, 0.492, 0.177 }, { "HopBang", 0.947, 0.492, 0.177 } } }, { Kind = "Sway", Bounce = true, At = { { "HeartPink", 0.471, 0.192, 0.073 }, { "HeartRed", 0.969, 0.292, 0.06 }, { "HeartWhite", 0.729, 0.892, 0.04 } } }, { Kind = "Sparkle", At = { { 0.667, 0.125, 0.031 }, { 0.417, 0.792, 0.026 }, { 0.983, 0.808, 0.024 }, { 0.312, 0.25, 0.024 } } } },
 	BiasDoodle = { { Kind = "Shine" }, { Kind = "Masked", Mode = "Pulse", Fill = "BiasWordFill", Line = "BiasWordLine", At = { 0.743, 0.508, 0.396 } }, { Kind = "Sway", At = { { "DoodleStar", 0.49, 0.292, 0.058 }, { "DoodleSpiral", 0.948, 0.267, 0.083 }, { "DoodleArrow", 0.479, 0.667, 0.083 }, { "HeartRed", 0.531, 0.817, 0.04 } } }, { Kind = "Sparkle", At = { { 0.917, 0.583, 0.029 }, { 0.562, 0.192, 0.026 }, { 0.417, 0.458, 0.022 } } } },
+	S1DebutLive = { { Kind = "Glow", Flicker = true, At = { { 0.61, 0.85, 0.16, "FFF6C8" }, { 0.73, 0.85, 0.16, "FFF6C8" }, { 0.67, 0.7, 0.13, "FF9EC4" } } }, { Kind = "Sparkle", At = { { 0.49, 0.22, 0.037 }, { 0.88, 0.2, 0.03 }, { 0.83, 0.86, 0.027 } } } },
+	S1PremiumLive = { { Kind = "Rays", At = { 0.78, 0.5, 0.6 }, Speed = 8 }, { Kind = "Sparkle", At = { { 0.5, 0.85, 0.03 }, { 0.66, 0.86, 0.024 }, { 0.89, 0.62, 0.027 }, { 0.6, 0.18, 0.04 } } } },
+	S1Holo = { { Kind = "Holo", Alpha = 0.8 }, { Kind = "Sparkle", At = { { 0.58, 0.2, 0.043 }, { 0.9, 0.18, 0.037 }, { 0.92, 0.8, 0.05 }, { 0.57, 0.82, 0.03 } } } },
 })
 -- the images the effects use
 SeasonConstants.FX_IMAGES = table.freeze({
@@ -401,21 +451,191 @@ function SeasonConstants.Banner(id: string?)
 	return SeasonConstants.BANNERS[1]
 end
 
--- Season Track: 25 milestones, 100 Stars each. Kind picks the card art; Banner / Photocard
--- rewards name theirs (the card shows the real banner / photocard). Title gives a title at its
--- TitleTier (Cards.LEVELS index: 3 = Rainbow, like the S0 Comeback banner + photocard).
+-- The Season Pass (Ranked Season 1 "DEBUT": the Events screen's Season Pass tab, design board
+-- "140b", and the Season screen's Track): 50 tiers, STARS_PER_MILESTONE Stars each. TRACK is the
+-- free row, PREMIUM_TRACK the row the season's Premium Pass (PREMIUM) unlocks; tier n of either
+-- row needs n × STARS_PER_MILESTONE Stars, and each row is claimed in order (Engine/SeasonService).
+-- Kind picks the card art and what's granted:
+--   Coins (Amount) · Ticket (Amount pack tickets) · CardPoints (Amount, card upgrades) ·
+--   Luck (Minutes of the Luck potion) · Pack (Amount of the AlbumConstants.PREMIUM_PACKS Pack) ·
+--   Banner / Photocard (an Id in BANNERS / PHOTOCARDS) · Title (Title at TitleTier: 1 Normal,
+--   2 Gold, 3 Rainbow; a lower tier never replaces a higher one) · Mic (a ShopCatalog.Mics Id) ·
+--   Set (a ShopCatalog.Sets Id: its stage + mic) · Frame (a photocard frame: no item yet)
+-- Big = a headline reward (its tile stands out, "big rewards ahead"). The S1 cosmetics (S1Debut…,
+-- S1Premium…) are being made: until their art is in BANNERS / PHOTOCARDS / ShopCatalog, claiming
+-- one gives nothing, and SeasonService grants it to everyone who claimed it once it exists.
 SeasonConstants.STARS_PER_MILESTONE = 100
 SeasonConstants.TRACK = table.freeze({
-	{ Kind = "Coins", Amount = 100 }, { Kind = "Coins", Amount = 150 }, { Kind = "Ticket", Amount = 1 },
-	{ Kind = "Coins", Amount = 150 }, { Kind = "Banner", Name = "S0 Glow banner", Banner = "S0Glow" }, { Kind = "Coins", Amount = 200 },
-	{ Kind = "Coins", Amount = 150 }, { Kind = "Coins", Amount = 200 }, { Kind = "Ticket", Amount = 1 },
-	{ Kind = "Photocard", Name = "S0 Glow", Photocard = "S0Glow", Big = true }, { Kind = "Coins", Amount = 250 }, { Kind = "Ticket", Amount = 1 },
-	{ Kind = "Coins", Amount = 150 }, { Kind = "Coins", Amount = 300 }, { Kind = "Mic", Name = "S0 Mic", Big = true },
-	{ Kind = "Coins", Amount = 250 }, { Kind = "Ticket", Amount = 1 }, { Kind = "Coins", Amount = 150 },
-	{ Kind = "Coins", Amount = 300 }, { Kind = "Banner", Name = "S0 Comeback banner", Banner = "S0Comeback", Big = true }, { Kind = "Ticket", Amount = 1 },
-	{ Kind = "Coins", Amount = 300 }, { Kind = "Ticket", Amount = 2 }, { Kind = "Photocard", Name = "S0 Comeback", Photocard = "S0Comeback", Big = true },
-	{ Kind = "Title", Name = "S0 Comeback", Title = "S0 Comeback", TitleTier = 3, Big = true },
+	{ Kind = "Coins", Amount = 100 }, -- 1
+	{ Kind = "Ticket", Amount = 1 },
+	{ Kind = "CardPoints", Amount = 25 },
+	{ Kind = "Luck", Minutes = 15 },
+	{ Kind = "Banner", Name = "S1 Debut banner", Banner = "S1Debut", Big = true }, -- 5
+	{ Kind = "Coins", Amount = 200 },
+	{ Kind = "Ticket", Amount = 1 },
+	{ Kind = "CardPoints", Amount = 30 },
+	{ Kind = "Coins", Amount = 200 },
+	{ Kind = "Photocard", Name = "S1 Debut", Photocard = "S1Debut", Big = true }, -- 10
+	{ Kind = "Coins", Amount = 250 },
+	{ Kind = "Ticket", Amount = 1 },
+	{ Kind = "CardPoints", Amount = 40 },
+	{ Kind = "Luck", Minutes = 30 },
+	{ Kind = "Title", Name = "S1 Debut", Title = "S1 Debut", TitleTier = 1, Big = true }, -- 15
+	{ Kind = "Coins", Amount = 250 },
+	{ Kind = "Ticket", Amount = 1 },
+	{ Kind = "CardPoints", Amount = 50 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Mic", Name = "S1 Debut mic", Mic = "S1DebutMic", Big = true }, -- 20
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Luck", Minutes = 30 },
+	{ Kind = "Ticket", Amount = 1 },
+	{ Kind = "CardPoints", Amount = 60 },
+	{ Kind = "Banner", Name = "S1 Debut animated banner", Banner = "S1DebutLive", Big = true }, -- 25
+	{ Kind = "Coins", Amount = 350 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "CardPoints", Amount = 75 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 1, Name = "Photobook pack" },
+	{ Kind = "Title", Name = "S1 Debut (gold)", Title = "S1 Debut", TitleTier = 2, Big = true }, -- 30
+	{ Kind = "Coins", Amount = 400 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Luck", Minutes = 30 },
+	{ Kind = "CardPoints", Amount = 90 },
+	{ Kind = "Photocard", Name = "S1 Debut animated", Photocard = "S1DebutLive", Big = true }, -- 35
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "CardPoints", Amount = 100 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 1, Name = "Photobook pack" },
+	{ Kind = "Stage", Name = "S1 Debut stage", Stage = "S1DebutStage", Big = true }, -- 40 (the mic came at 20)
+	{ Kind = "Coins", Amount = 450 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Luck", Minutes = 60 },
+	{ Kind = "CardPoints", Amount = 120 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 3, Name = "3 Photobook packs" }, -- 45
+	{ Kind = "Coins", Amount = 500 },
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "CardPoints", Amount = 150 },
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "Title", Name = "S1 Debut (rainbow)", Title = "S1 Debut", TitleTier = 3, Big = true }, -- 50
 })
+SeasonConstants.PREMIUM_TRACK = table.freeze({
+	{ Kind = "Banner", Name = "S1 Premium banner", Banner = "S1Premium", Big = true }, -- 1
+	{ Kind = "Coins", Amount = 300 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "CardPoints", Amount = 50 },
+	{ Kind = "Ticket", Amount = 2 }, -- 5
+	{ Kind = "Luck", Minutes = 30 },
+	{ Kind = "Coins", Amount = 500 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 1, Name = "Photobook pack" },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Title", Name = "S1 Debut VIP", Title = "S1 Debut VIP", TitleTier = 1, Big = true }, -- 10 (goes rainbow at 50)
+	{ Kind = "Luck", Minutes = 30 },
+	{ Kind = "CardPoints", Amount = 80 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Coins", Amount = 500 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 1, Name = "Photobook pack" }, -- 15
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "Ticket", Amount = 2 },
+	{ Kind = "Luck", Minutes = 60 },
+	{ Kind = "CardPoints", Amount = 100 },
+	{ Kind = "Photocard", Name = "S1 Premium", Photocard = "S1Premium", Big = true }, -- 20
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "Coins", Amount = 700 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 1, Name = "Photobook pack" },
+	{ Kind = "CardPoints", Amount = 120 },
+	{ Kind = "Mic", Name = "S1 Premium mic", Mic = "S1PremiumMic", Big = true }, -- 25
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "Ticket", Amount = 4 },
+	{ Kind = "Luck", Minutes = 60 },
+	{ Kind = "CardPoints", Amount = 150 },
+	{ Kind = "Banner", Name = "S1 Premium animated banner", Banner = "S1PremiumLive", Big = true }, -- 30
+	{ Kind = "Ticket", Amount = 3 },
+	{ Kind = "Coins", Amount = 900 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 1, Name = "Photobook pack" },
+	{ Kind = "CardPoints", Amount = 180 },
+	{ Kind = "Ticket", Amount = 4 }, -- 35
+	{ Kind = "Coins", Amount = 1000 },
+	{ Kind = "Luck", Minutes = 60 },
+	{ Kind = "CardPoints", Amount = 200 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 2, Name = "2 Photobook packs" },
+	{ Kind = "Stage", Name = "S1 Premium Stage", Stage = "S1PremiumStage", Big = true }, -- 40 (the mic came at 25)
+	{ Kind = "Ticket", Amount = 4 },
+	{ Kind = "Ticket", Amount = 5 },
+	{ Kind = "Luck", Minutes = 120 },
+	{ Kind = "CardPoints", Amount = 250 },
+	{ Kind = "Photocard", Name = "S1 Premium animated", Photocard = "S1PremiumLive", Big = true }, -- 45
+	{ Kind = "Coins", Amount = 1500 },
+	{ Kind = "Ticket", Amount = 5 },
+	{ Kind = "CardPoints", Amount = 300 },
+	{ Kind = "Pack", Pack = "photobook", Amount = 3, Name = "3 Photobook packs" },
+	-- the holo banner rides with the title (Also: granted with it)
+	{ Kind = "Title", Name = "S1 Debut VIP + holo banner", Title = "S1 Debut VIP", TitleTier = 3, Also = { Kind = "Banner", Banner = "S1Holo" }, Big = true }, -- 50
+})
+-- the row a claim names: "Free" (default) or "Premium"
+function SeasonConstants.Row(row: string?)
+	return if row == "Premium" then SeasonConstants.PREMIUM_TRACK else SeasonConstants.TRACK
+end
+
+-- the season's Premium Pass: a developer product bought once a season (saved as Season.PremiumId
+-- = the season it was bought in, so it ends with the season). ProductId 0 = not on sale yet (the
+-- button reads "Soon"). Robux is the price shown until the live price loads (Modules/Prices).
+-- STUDIO_PREMIUM: Studio playtests act as if it's owned, to test the premium row.
+SeasonConstants.PREMIUM = table.freeze({ Name = "Season 1 Premium Pass", ProductId = 0, Robux = 0 })
+SeasonConstants.STUDIO_PREMIUM = true
+
+-- Ranked missions (the Events screen's Ranked Season 1 Missions tab, board "140a"): they pay
+-- Stars straight into the pass (no daily Star cap). Daily ones start again every UTC day, the
+-- season's last the season. Stat is what SeasonService.Record counts (MISSION_STATS); a mission
+-- with Rank instead counts how many of Ranks (default both) have peaked at that tier or higher.
+-- Id is saved: never rename one. Go: what its button opens ("Ranked" = Play's Ranked tab).
+SeasonConstants.MISSION_STATS = table.freeze({ "RankedDuels", "RankedWins", "RankedCorrect", "EncoreRaces", "EncoreTop2", "EncoreWins" })
+SeasonConstants.MISSIONS = table.freeze({
+	Daily = table.freeze({
+		table.freeze({ Id = "rwins2", Text = "Win 2 ranked duels", Stat = "RankedWins", Goal = 2, Stars = 40, Go = "Ranked" }),
+		table.freeze({ Id = "races3", Text = "Play 3 Ranked Encore races", Stat = "EncoreRaces", Goal = 3, Stars = 30, Go = "Ranked", Hint = "Any place counts" }),
+		table.freeze({ Id = "top2", Text = "Finish top 2 in a Ranked Encore race", Stat = "EncoreTop2", Goal = 1, Stars = 30, Go = "Ranked" }),
+		table.freeze({ Id = "correct15", Text = "Guess 15 songs right in ranked", Stat = "RankedCorrect", Goal = 15, Stars = 20, Go = "Ranked", Hint = "Ranked Duel or Ranked Encore" }),
+	}),
+	Season = table.freeze({
+		table.freeze({ Id = "rwins25", Text = "Win 25 ranked duels", Stat = "RankedWins", Goal = 25, Stars = 150, Go = "Ranked" }),
+		table.freeze({ Id = "ewins10", Text = "Win 10 Ranked Encore races", Stat = "EncoreWins", Goal = 10, Stars = 150, Go = "Ranked", Hint = "1st place" }),
+		table.freeze({ Id = "rduels50", Text = "Play 50 ranked duels", Stat = "RankedDuels", Goal = 50, Stars = 150, Go = "Ranked", Hint = "Win or lose" }),
+		table.freeze({ Id = "idolboth", Text = "Reach Idol in both ranks", Rank = "Idol", Goal = 2, Stars = 250, Go = "Ranked", Hint = "Your peak counts: Ranked Duel and Ranked Encore" }),
+		table.freeze({ Id = "starduel", Text = "Reach Star in Ranked Duel", Rank = "Star", Ranks = table.freeze({ "Duel" }), Goal = 1, Stars = 300, Go = "Ranked" }),
+	}),
+})
+
+-- a mission by Id: the mission and whether it's a daily one
+function SeasonConstants.Mission(id: string)
+	for _, kind in { "Daily", "Season" } do
+		for _, m in SeasonConstants.MISSIONS[kind] do
+			if m.Id == id then
+				return m, kind == "Daily"
+			end
+		end
+	end
+	return nil, false
+end
+
+-- a mission's progress and goal. counts: stat → count (today's for a daily one); peaks: the
+-- RANKS key → that rank's peak SP this season
+function SeasonConstants.MissionProgress(mission, counts: { [string]: number }, peaks: { [string]: number }): (number, number)
+	if mission.Rank then
+		local need
+		for _, tier in SeasonConstants.TIERS do
+			if tier.Name == mission.Rank then
+				need = tier.Min
+			end
+		end
+		local have = 0
+		for _, key in mission.Ranks or { "Duel", "Encore" } do
+			if (peaks[key] or 0) >= (need or math.huge) then
+				have += 1
+			end
+		end
+		return have, mission.Goal
+	end
+	return counts[mission.Stat] or 0, mission.Goal
+end
 
 -- how Stars are earned (the Track page's "Earn Stars" tiles)
 SeasonConstants.EARN = table.freeze({
@@ -427,7 +647,7 @@ SeasonConstants.EARN = table.freeze({
 SeasonConstants.SOLO_STARS = 5
 -- season titles: their chip is holo foil with the season's badge in front (Modules/UI/TitleChip),
 -- not a set title's Normal / Gold / Rainbow. Title → badge. (None yet: S0 Comeback is Rainbow.)
-SeasonConstants.SEASON_TITLES = table.freeze({})
+SeasonConstants.SEASON_TITLES = table.freeze({}) -- (S1 titles have their own looks: TitleChip TITLE_LOOKS)
 -- what Engine/SeasonService gives (keep in step with EARN above) and how many count a day (UTC)
 SeasonConstants.STARS = table.freeze({ Duel = 10, Win = 10, Quest = 20, Solo = 5 })
 SeasonConstants.DAILY_STARS = table.freeze({ Duel = 15, Quest = 3, Solo = 10 }) -- Win rides on Duel

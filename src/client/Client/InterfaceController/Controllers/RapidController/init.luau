@@ -7,6 +7,8 @@
 -- loaded) starts. The clock is the server's: this screen counts down from what it last said.
 -- When it hits 0 (or Close is pressed), the results show (your run, coins, XP, today's cap,
 -- this week's rank) with BACK TO STREET and GO AGAIN.
+-- Clips load a batch ahead (./SongBatch); one that won't load is swapped by the server for
+-- another song ("Swapped"), re-shown if it's the one playing.
 -- The UI lives in Studio (Interface.Frames.Rapid, built by ./Build.Rapid).
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -23,13 +25,13 @@ local Sounds = require(ReplicatedStorage.Modules.Sounds)
 local PlayerData = require(ReplicatedStorage.Modules.PlayerData).Client
 local DuelConstants = require(ReplicatedStorage.Constants.DuelConstants)
 local UITypes = require(ReplicatedStorage.Types.UITypes)
-local Snippet = require(script.Parent.GameController.Snippet)
+local SongBatch = require(script.SongBatch)
 local BackgroundMusic = require(script.Parent.Parent.Parent.BackgroundMusic) -- Client/BackgroundMusic
 
 local LOCAL_PLAYER = Players.LocalPlayer
 local RapidRemote = Bridgenet.ReferenceBridge("RapidRemote")
 local RAPID = DuelConstants.RAPID
-local PRELOAD = 3 -- songs loaded ahead of the one playing
+local PRELOAD = 5 -- songs loaded ahead of the one playing
 
 local C = Color3.fromHex
 local ANSWER = { Idle = C("FFFFFF"), Picked = C("FFE07A"), Right = C("A7E9B8"), Wrong = C("FFD2CE") }
@@ -66,8 +68,9 @@ function Rapid.new()
 	self._frame = nil :: any
 	self._janitor = Janitor.new()
 	self._run = Janitor.new()
-	self._songs = {} :: { [number]: any }
-	self._snips = {} :: { [number]: any }
+	self._batch = SongBatch.new(PRELOAD)
+	self._songs = self._batch.Songs -- (the batch's tables: slot → song / clip)
+	self._snips = self._batch.Snips
 	self._index = 0
 	self._answered = false
 	self._live = false -- a run is going (Start sent, no End yet)
@@ -115,11 +118,7 @@ end
 
 function Rapid:_clear()
 	self._run:Cleanup()
-	for _, s in self._snips do
-		s:Destroy()
-	end
-	table.clear(self._snips)
-	table.clear(self._songs)
+	self._batch:Clear()
 	self._index = 0
 	self._answered = false
 	self._frozen = nil
@@ -152,12 +151,10 @@ function Rapid:_onPacket(packet)
 	local m = packet.Message
 	if m == "Start" then
 		self:_add(packet.Songs)
-		-- tell the server once the first clip can play, so the clock doesn't burn on loading
-		local first = self._snips[1]
+		-- tell the server once the first clip can play (or its swap's has), so the clock doesn't
+		-- burn on loading
 		self._run:Add(task.spawn(function()
-			if first then
-				first:WaitReady(RAPID.READY_TIMEOUT)
-			end
+			self._batch:WaitReady(1, RAPID.READY_TIMEOUT)
 			RapidRemote:Fire({ Action = "Ready" })
 		end), true)
 	elseif m == "Go" then
@@ -167,6 +164,12 @@ function Rapid:_onPacket(packet)
 		self:_show(1)
 	elseif m == "Result" then
 		self:_result(packet)
+	elseif m == "Swapped" and type(packet.Song) == "table" then
+		-- a clip that wouldn't load: a new song in its slot (shown again if it's on screen)
+		self._batch:Replace(packet.Song)
+		if packet.Song.Index == self._index and not self._answered and self._live then
+			self:_show(self._index)
+		end
 	elseif m == "End" then
 		self:_end(packet.Run or {})
 	elseif m == "Busy" then
@@ -182,19 +185,12 @@ end
 
 -- new songs from the server: kept, and the next few loaded
 function Rapid:_add(songs)
-	for _, s in songs or {} do
-		self._songs[s.Index] = s
-	end
+	self._batch:Add(songs)
 	self:_preload()
 end
 
 function Rapid:_preload()
-	for i = math.max(1, self._index), self._index + PRELOAD do
-		local s = self._songs[i]
-		if s and not self._snips[i] then
-			self._snips[i] = Snippet.new(s.Clip, "Song")
-		end
-	end
+	self._batch:Preload(math.max(1, self._index))
 end
 
 function Rapid:_show(index: number)
@@ -410,10 +406,7 @@ end
 function Rapid:_end(run)
 	self._live = false
 	self._run:Cleanup()
-	for _, s in self._snips do
-		s:FadeAndDestroy(0.4)
-	end
-	table.clear(self._snips)
+	self._batch:Clear(0.4)
 	self._show_token = (self._show_token or 0) + 1
 	local token = self._show_token
 	local alive = function()
@@ -500,7 +493,7 @@ function Rapid:_fillResults(run)
 	sum.Coins.Value.Text = "+0"
 	sum.Coins.Sub.Text = if run.Capped then "daily limit: ¼ pay" else "streak pay"
 	sum.XP.Value.Text = "+0"
-	sum.XP.Sub.Text = "10 a right answer"
+	sum.XP.Sub.Text = if run.XPCapped then "daily limit: ¼ XP" else `{DuelConstants.XP_CORRECT} a right answer`
 	sum.Best.Value.Text = tostring(best)
 	sum.Best.Sub.Text = if newBest then `was {prev}` else `best ever {math.max(prev, best)}`
 	sum.Best.Stamp.Visible = false

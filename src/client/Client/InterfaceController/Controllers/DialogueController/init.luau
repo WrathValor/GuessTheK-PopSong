@@ -224,6 +224,7 @@ function Dialogue:_fill(key: string, model: Model?)
 		b.Label.Text = option.Label
 		b.Sub.Text = option.Sub or ""
 		b.Soon.Visible = option.Soon == true
+		row.Fit.Scale = if #npc.Options >= 3 then 0.82 else 1 -- (three rows fit the box a bit smaller)
 		row.Parent = options
 		ButtonScale.Apply(b)
 		b.Activated:Connect(function()

@@ -75,6 +75,10 @@ local function alpha(stops: { { number } }): NumberSequence
 	return NumberSequence.new(keys)
 end
 
+-- the light sweep: a soft band in a gradient over the whole photo (its Offset moves it across)
+local SWEEP_BAND = alpha({ { 0, 1 }, { 0.38, 1 }, { 0.5, 0.15 }, { 0.62, 1 }, { 1, 1 } })
+local FULL = UDim2.fromScale(1, 1)
+
 -- (CSS gradient angles become UIGradient Rotation = angle - 90)
 local GOLD_FRAME = seq({ { 0, "FFF1B8" }, { 0.3, "F6D77E" }, { 0.55, "E8C15A" }, { 0.8, "C9952B" }, { 1, "F6D77E" } })
 local GOLD_TAG = seq({ { 0, "F6D77E" }, { 1, "C9952B" } })
@@ -363,12 +367,14 @@ function CardDecor.Build(root: Frame, face: Frame, photo: Frame)
 		-- One of One: the colour-cycling prism and the light sweep
 		local prism = new("Frame", { Name = "Prism", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BackgroundTransparency = 0.75, BorderSizePixel = 0, ZIndex = 3, Visible = false }, top)
 		new("UIGradient", { Name = "Hue", Color = RAINBOW, Rotation = 120 }, prism)
-		-- (the sweep is a tall bar, so it sits in a CanvasGroup: that crops it to the photo even
-		-- when the card is tilted or squashed, where a frame's ClipsDescendants stops working)
+		-- (the sweep is a band in a gradient over the whole photo, moved by its Offset: nothing pokes
+		-- past the photo. A tall rotated bar in a CanvasGroup did, on the street screens, where a
+		-- CanvasGroup can fall back to drawing unclipped)
 		local shine = new("CanvasGroup", { Name = "Shine", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 3, Visible = false }, top)
 		corner(shine, photo:GetAttribute("BaseCorner") or 0)
-		local sweep = new("Frame", { Name = "Sweep", Position = UDim2.fromScale(-0.6, -0.2), Size = UDim2.fromScale(0.4, 1.4), Rotation = 18, BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3 }, shine)
-		new("UIGradient", { Name = "Band", Transparency = alpha({ { 0, 1 }, { 0.5, 0.15 }, { 1, 1 } }) }, sweep)
+		local sweep = new("Frame", { Name = "Sweep", Size = UDim2.fromScale(1, 1), BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 3 }, shine)
+		corner(sweep, photo:GetAttribute("BaseCorner") or 0)
+		new("UIGradient", { Name = "Band", Rotation = 18, Offset = Vector2.new(-1, 0), Transparency = SWEEP_BAND }, sweep)
 		-- sparkles: white on the Polaroid, gold on the One of One (twinkle over 1.8s)
 		for _, set in {
 			{ "Sparks", WHITE, { { 10, 12, 14, 0, false, false }, { 14, 30, 10, 0.6, true, false }, { 40, 26, 12, 1.1, true, true } } },
@@ -561,7 +567,7 @@ local function step()
 			local q = (s % 2.6) / 2.6
 			local x = if q < 0.6 then 0.5 - 0.5 * math.cos(q / 0.6 * math.pi) else 1
 			if p.Sweep then
-				p.Sweep.Position = UDim2.fromScale(-0.6 + x * 1.9, -0.2)
+				p.Sweep.Band.Offset = Vector2.new(-1 + x * 2, 0)
 			end
 		end
 		if kind == "fansign" and p.Note then
@@ -940,7 +946,15 @@ function CardDecor.Paint(root: Instance, face: Instance, cardId: string?, copies
 	end
 	if shine then
 		shine.Visible = isOne or key == "luckydraw" -- (the Fansign has no shine)
-		shine.Sweep.Band.Color = SWEEP[key] or ColorSequence.new(WHITE)
+		local sweep = shine.Sweep
+		if sweep.Rotation ~= 0 or sweep.Size ~= FULL then
+			-- (cards built before the sweep became a gradient band: the same look, without the bar)
+			sweep.Position, sweep.Size, sweep.Rotation = UDim2.new(), FULL, 0
+			sweep.Band.Rotation = 18
+			sweep.Band.Transparency = SWEEP_BAND
+			sweep.Band.Offset = Vector2.new(-1, 0)
+		end
+		sweep.Band.Color = SWEEP[key] or ColorSequence.new(WHITE)
 	end
 	if goldSparks then
 		goldSparks.Visible = isOne

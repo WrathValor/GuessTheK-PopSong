@@ -8,6 +8,7 @@ local InterfaceController = require(script.Parent.InterfaceController)
 local CameraController = require(script.Parent.CameraController)
 local BackgroundMusic = require(script.Parent.BackgroundMusic)
 local Sounds = require(ReplicatedStorage.Modules.Sounds)
+local Notify = require(ReplicatedStorage.Modules.UI.Notify)
 
 --| Variables
 local QueueRemote = Bridgenet.ReferenceBridge("QueueRemote")
@@ -84,11 +85,42 @@ function DuelController.Start()
 			end
 		elseif message == "Searching" then
 			-- PLAY › FIND A RIVAL: looking in the background, free to do anything else meanwhile
-			call("HUD", "SetSearch", "Searching", packet.Ghost)
+			call("HUD", "SetSearch", "Searching", packet.Ghost, packet.Ranked)
 		elseif message == "SearchFound" then
 			call("HUD", "SetSearch", "Found") -- the queue screen opens right after
 		elseif message == "SearchStopped" then
 			call("HUD", "SetSearch", "Stopped")
+			if packet.Why == "NoRival" then
+				call("HUD", "Toast", "No ranked rival near your SP right now · try again soon, or play Casual")
+			elseif packet.Why == "NoSeason" then
+				call("HUD", "Toast", "Ranked opens when the season starts")
+			elseif packet.Why == "Switched" then
+				call("HUD", "Toast", "Duel search stopped · looking for a race instead")
+			end
+		elseif message == "GuessDrop" then
+			-- right answers dropped a pack ticket (Engine/GuessDrops): it's in the wallet already
+			local n = packet.Tickets or 1
+			local body = if packet.Capped
+				then "That's today's last guess drop. More tomorrow!"
+				else `Every {packet.Every or 10} right answers drops one. Next: {packet.Progress or 0} / {packet.Every or 10}`
+			Notify.Show("Success", if n == 1 then "Guess drop! +1 pack ticket" else `Guess drop! +{n} pack tickets`, body, {
+				Duration = 5,
+				Action = "Open packs",
+				OnAction = function()
+					InterfaceController:Open("Albums", { Page = "Shop" })
+				end,
+			})
+		elseif message == "StagesBusy" then
+			-- the search's ghost was due but every stage is taken: it keeps looking. Rapid Fire
+			-- needs no stage (opening it ends the search)
+			call("HUD", "SetSearch", "Busy")
+			Notify.Show("Neutral", "All stages are busy", "We'll keep looking and call you when one frees up.", {
+				Duration = 6,
+				Action = "Play Rapid Fire",
+				OnAction = function()
+					InterfaceController:Open("Rapid")
+				end,
+			})
 		elseif message == "OpenSolo" then
 			-- PLAY › Practice put them on a stage: straight to the theme picker
 			task.delay(0.35, call, "Queue", "OpenSoloPicker") -- (after the queue card has opened)

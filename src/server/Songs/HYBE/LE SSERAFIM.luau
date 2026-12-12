@@ -14,10 +14,10 @@ return {
         {
             Name = "ANTIFRAGILE",
             Year = 2022,
-            MusicId = "rbxassetid://90839018294616",
+            MusicId = "rbxassetid://98619537048864",
             Volume = 0.8,
             AnimationId = "rbxassetid://11343614728",
-            PlaybackSpeed = 0.6,
+            PlaybackSpeed = 0.59,
             TimePosition = 0.5,
             ChorusPosition = 25.2,
         },
@@ -34,10 +34,10 @@ return {
         {
             Name = "FEARLESS",
             Year = 2022,
-			MusicId = "rbxassetid://75717167057258",
+			MusicId = "rbxassetid://92217332425102",
 			Volume = 0.8,
             AnimationId = "rbxassetid://9590069139",
-            PlaybackSpeed = 0.55,
+            PlaybackSpeed = 0.53,
             TimePosition = 1,
             ChorusPosition = 61.4,
         },
@@ -74,9 +74,9 @@ return {
         {
             Name = "EASY",
             Year = 2024,
-            MusicId = "rbxassetid://136107805503879",
+            MusicId = "rbxassetid://104477382520753",
             AnimationId = "rbxassetid://16758608081",
-            PlaybackSpeed = 0.55,
+            PlaybackSpeed = 0.66,
             TimePosition = 1,
             ChorusPosition = 38.2,
         },
@@ -112,16 +112,16 @@ return {
         {
             Name = "Boompala",
             Year = 2026,
-            MusicId = "rbxassetid://91319389063353",
-            PlaybackSpeed = 0.55,
+            MusicId = "rbxassetid://95227736274094",
+            PlaybackSpeed = 0.69,
             TimePosition = 1,-- TODO: tune (Song Tuner)
             ChorusPosition = 26.5,
         },
         {
             Name = "Celebration",
             Year = 2026,
-            MusicId = "rbxassetid://129615157854425",
-            PlaybackSpeed = 0.54,
+            MusicId = "rbxassetid://84509150535898",
+            PlaybackSpeed = 0.92,
             TimePosition = 0.3,-- TODO: tune (Song Tuner)
             ChorusPosition = 43,
         },

@@ -66,9 +66,9 @@ return {
 		{
 			Name = "Fire With Fire",
 			Year = 2026,
-			MusicId = "rbxassetid://77428149611809",
+			MusicId = "rbxassetid://116349710519083",
 			Volume = 0.8,
-			PlaybackSpeed = 0.6,
+			PlaybackSpeed = 0.44,
 			TimePosition = 7,
 			ChorusPosition = 41.2,
 		},

@@ -371,6 +371,8 @@ function AlbumsController:_showPage(name: string)
 		end
 	end
 	self._page = name
+	-- (Trade-ins and Upgrades have their tabs under the Roblox bar: toasts drop under them there)
+	Notify.Dock(if name == "Trade" or name == "Upgrades" then "Below" else "Top")
 end
 
 -- -------------------------------- Bias page ------------------------------- --
@@ -1260,7 +1262,8 @@ function AlbumsController:_renderAll(force: boolean)
 			self:_setTileGroup(tile, name)
 			self._allTiles[name] = tile
 		end
-		tile.Position = UDim2.fromOffset(((i - 1) % cols) * (cell.X + pad.X), ((i - 1) // cols) * rowH)
+		local at = tile.AnchorPoint -- (centre-anchored, so ButtonScale grows it from the middle)
+		tile.Position = UDim2.fromOffset(((i - 1) % cols) * (cell.X + pad.X) + at.X * cell.X, ((i - 1) // cols) * rowH + at.Y * cell.Y)
 		tile.LayoutOrder = i
 		if paint and (fresh or force) then
 			self:_paintGroupTile(tile, name, paint)
@@ -2463,7 +2466,7 @@ function AlbumsController:_showSummary()
 		fresh += if pull.New then 1 else 0
 	end
 	local bestInfo = best and Albums.Card(best.Card)
-	summary.Best.Text = if bestInfo then `Best card: {bestInfo.Member.Name} · {bestInfo.Rarity.Name}` else "Pack opened"
+	summary.Best.Text = if bestInfo then `Best card: {bestInfo.Member.Name} · {bestInfo.Rarity.Name}` elseif p.Kind == "Trade" then "Trade-in done" else "Pack opened"
 	local chips = summary.Chips
 	chips.Chip1.Text = if fresh == 1 then "1 new card" else `{fresh} new cards`
 	local album = bestInfo and bestInfo.Album
@@ -3360,6 +3363,7 @@ function AlbumsController:Deactivate()
 		return Promise.resolve()
 	end
 	self.State = "Deactivating"
+	Notify.Dock("Top")
 	local onDone = self._opts.OnDone
 	self._pull = nil
 	self._token += 1

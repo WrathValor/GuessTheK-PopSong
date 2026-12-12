@@ -1194,6 +1194,11 @@ Build.UPGRADE_ICONS = {
 	Stash = "rbxassetid://77198343373653",
 	Refill = "rbxassetid://128505538173409",
 	Luck = "rbxassetid://121040016252721",
+	-- Street finds (board 126; assets/UI/Shop/Upgrades/Up<Key>.png)
+	Finds = "rbxassetid://113034119508196",
+	Respawn = "rbxassetid://87118563197376",
+	Magnet = "rbxassetid://130393706801807",
+	LuckyFinds = "rbxassetid://80910178539519",
 }
 
 -- a hard drop shadow `offset` px down-right of a frame with a `line` px outline. (UIStroke's
@@ -1268,8 +1273,11 @@ local function sidebarTabs(sidebar: Instance)
 	end
 end
 
-local function upgradeCard(page: Instance, key: string, colour: string, x: number, y: number)
-	local w, h = 310, 196
+-- (narrow = the Street finds row's four-across cards: the level chip moves down beside Now so it
+-- never meets the title)
+local function upgradeCard(page: Instance, key: string, colour: string, x: number, y: number, width: number?)
+	local w, h = width or 310, 196
+	local narrow = w < 300
 	local card = new("Frame", { Name = key, Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(w, h), BackgroundColor3 = WHITE, ZIndex = 3 }, page)
 	corner(card, 16)
 	stroke(card, 4)
@@ -1282,12 +1290,12 @@ local function upgradeCard(page: Instance, key: string, colour: string, x: numbe
 	stroke(box, 3)
 	new("ImageLabel", { Name = "Icon", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(44, 44), BackgroundTransparency = 1, Image = Build.UPGRADE_ICONS[key] or "", ScaleType = Enum.ScaleType.Fit, ZIndex = 5 }, box)
 
-	text(card, "Title", { Position = UDim2.fromOffset(82, 16), Size = UDim2.fromOffset(150, 22), FontFace = HEAD, TextSize = 17, Text = key, ZIndex = 4 })
-	text(card, "Line", { Position = UDim2.fromOffset(82, 40), Size = UDim2.fromOffset(212, 32), FontFace = BODY_BOLD, TextSize = 13, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Text = "What it does", ZIndex = 4 })
+	text(card, "Title", { Position = UDim2.fromOffset(82, 16), Size = UDim2.fromOffset(if narrow then w - 96 else 150, 22), FontFace = HEAD, TextSize = if narrow then 16 else 17, Text = key, ZIndex = 4 })
+	text(card, "Line", { Position = UDim2.fromOffset(82, 40), Size = UDim2.fromOffset(w - 96, if narrow then 36 else 32), FontFace = BODY_BOLD, TextSize = if narrow then 12 else 13, TextColor3 = MUTED, TextWrapped = true, TextYAlignment = Enum.TextYAlignment.Top, TextTruncate = Enum.TextTruncate.None, Text = "What it does", ZIndex = 4 })
 
 	local level = text(card, "Level", {
 		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.fromOffset(w - 12, 12),
+		Position = UDim2.fromOffset(w - 12, if narrow then 82 else 12),
 		Size = UDim2.fromOffset(0, 18),
 		AutomaticSize = Enum.AutomaticSize.X,
 		BackgroundTransparency = 0,
@@ -1303,7 +1311,7 @@ local function upgradeCard(page: Instance, key: string, colour: string, x: numbe
 	stroke(level, 2)
 	pad(level, 6)
 
-	text(card, "Now", { Position = UDim2.fromOffset(14, 80), Size = UDim2.fromOffset(w - 28, 22), FontFace = BODY, TextSize = 15, RichText = true, Text = "<b>4</b> slots → <b>5</b>", ZIndex = 4 })
+	text(card, "Now", { Position = UDim2.fromOffset(14, 80), Size = UDim2.fromOffset(if narrow then w - 104 else w - 28, 22), FontFace = BODY, TextSize = 15, RichText = true, Text = "<b>4</b> slots → <b>5</b>", ZIndex = 4 })
 
 	local bar = new("Frame", { Name = "Bar", Position = UDim2.fromOffset(14, 108), Size = UDim2.fromOffset(w - 28, 12), BackgroundColor3 = PAPER, ClipsDescendants = true, ZIndex = 4 }, card)
 	corner(bar, 6)
@@ -1383,7 +1391,75 @@ local function upgradesPage(panel: Instance)
 	row(strip, 14)
 	text(strip, "Head", { Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, FontFace = HEAD, TextSize = 14, TextColor3 = YELLOW, Text = "YOUR BINDER NOW", LayoutOrder = 1, ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
 	text(strip, "Text", { Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, FontFace = BODY, TextSize = 14, TextColor3 = CREAM, RichText = true, Text = "4 pins · <b>+14%</b> · <b>760</b>/hr", LayoutOrder = 2, ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	Build.StreetUpgrades(page)
 	return page
+end
+
+-- [[ Street finds upgrades (board "126 · Street finds upgrades") ]]
+-- The Upgrades page gets a second group under the binder six: a "STREET FINDS" heading, four
+-- narrower cards (Finds, Respawn, Magnet, Lucky Finds; Modules/Library/Upgrades Group "Street")
+-- and a StreetSummary strip. The page doesn't fit any more, so everything on it moves into
+-- Upgrades.Scroll (a ScrollingFrame the page's size). ShopController finds the cards by name
+-- anywhere under the page. Run once in Edit on a built Upgrades page (safe to run again):
+--   local m = game.StarterPlayer.StarterPlayerScripts.Client.Client.InterfaceController.Controllers.ShopController.Build
+--   local c = m:Clone(); c.Parent = m.Parent; require(c).StreetUpgrades(game.ReplicatedStorage.Assets.ClientGui.Interface.Frames.Shop.Panel.Upgrades); c:Destroy()
+Build.STREET_UPGRADES = {
+	{ "Finds", "FFE07A" },
+	{ "Respawn", "9ED8F5" },
+	{ "Magnet", "A7E9B8" },
+	{ "LuckyFinds", "FF9EC4" },
+}
+function Build.StreetUpgrades(page: Instance)
+	local scroll = page:FindFirstChild("Scroll") :: ScrollingFrame?
+	if not scroll then
+		local size = (page :: Frame).Size
+		scroll = new("ScrollingFrame", {
+			Name = "Scroll",
+			Size = UDim2.fromOffset(size.X.Offset, size.Y.Offset),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			ScrollBarThickness = 10,
+			ScrollBarImageColor3 = INK,
+			VerticalScrollBarInset = Enum.ScrollBarInset.ScrollBar,
+			ZIndex = 2,
+		}, page)
+		for _, child in page:GetChildren() do
+			if child ~= scroll and child:IsA("GuiObject") then
+				child.Parent = scroll
+			end
+		end
+	end
+	local sc = scroll :: ScrollingFrame
+	for _, old in { "StreetTitle", "StreetSub", "StreetSummary" } do
+		local inst = sc:FindFirstChild(old)
+		if inst then
+			inst:Destroy()
+		end
+	end
+	for _, u in Build.STREET_UPGRADES do
+		for _, old in { u[1], u[1] .. "Shadow" } do
+			local inst = sc:FindFirstChild(old)
+			if inst then
+				inst:Destroy()
+			end
+		end
+	end
+	local top = 552
+	text(sc, "StreetTitle", { Position = UDim2.fromOffset(24, top), Size = UDim2.fromOffset(170, 26), FontFace = HEAD, TextSize = 18, Text = "STREET FINDS", ZIndex = 3, TextTruncate = Enum.TextTruncate.None })
+	text(sc, "StreetSub", { Position = UDim2.fromOffset(196, top + 4), Size = UDim2.fromOffset(780, 22), FontFace = BODY_BOLD, TextSize = 14, TextColor3 = MUTED, Text = "The coins, points, cards and the odd ticket or pack that turn up along the street.", ZIndex = 3 })
+	local w, gap = 229, 16
+	for i, u in Build.STREET_UPGRADES do
+		upgradeCard(sc, u[1], u[2], 24 + (i - 1) * (w + gap), top + 40, w)
+	end
+	local strip = new("Frame", { Name = "StreetSummary", Position = UDim2.fromOffset(24, top + 40 + 196 + 22), Size = UDim2.fromOffset(966, 46), BackgroundColor3 = INK, ZIndex = 3 }, sc)
+	corner(strip, 14)
+	pad(strip, 18, 18)
+	row(strip, 14)
+	text(strip, "Head", { Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, FontFace = HEAD, TextSize = 14, TextColor3 = YELLOW, Text = "YOUR STREET NOW", LayoutOrder = 1, ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	text(strip, "Text", { Size = UDim2.fromOffset(0, 24), AutomaticSize = Enum.AutomaticSize.X, FontFace = BODY, TextSize = 14, TextColor3 = CREAM, RichText = true, Text = "<b>5</b> finds out", LayoutOrder = 2, ZIndex = 4, TextTruncate = Enum.TextTruncate.None })
+	sc.CanvasSize = UDim2.fromOffset(0, top + 40 + 196 + 22 + 46 + 24)
+	return sc
 end
 
 -- the coin balance, top right: the same see-through pill as the Packs page's

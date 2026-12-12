@@ -36,6 +36,32 @@ Optional fields:
   `IU 3.jpg` picks version 3 (replacing its art if it has some); `IU 1.jpg` is the first card.
   A new album for a soloist is added with `Versions = 5`.
 
+### The preview: swapping cards
+
+The preview shows **every card** of the people in your photos, numbered: the new photos (**new**),
+the art they have now (**current**) and their empty cards (**empty**). Pick two in **Swap two
+cards** (or, past 25 cards, press it and type two numbers) to swap their photos:
+
+- An old photo that's better than the new ones (all art from before the rarity bands sits on the
+  low card) can go up to One of One: swap it with the new One of One photo. It's **moved**, not
+  uploaded again, and the new photo goes on the low card instead.
+- A photo on the wrong card or the wrong member: swap it back.
+- A card left with nothing keeps the art it has now, so moving an old photo copies it.
+
+### Several API keys
+
+Put more keys in `.env` (`ROBLOX_API_KEY_2`, `ROBLOX_API_KEY_3` …, optionally `ROBLOX_API_KEY_2_NAME`).
+Every preview then has an **Upload with** picker; `/keys` lists them. When Roblox says a key's
+account is **moderated**, the batch stops and the report splits it up:
+
+- ✅ approved: written in, nothing to do
+- ❌ rejected: **New photos** opens `/pinterest` for **just those cards** (not the approved or unsent ones)
+- ⏳ still in review: **Check again** asks Roblox (never uploaded twice)
+- 📦 not sent: pick another key and press **Retry**
+
+That key shows as ⛔ for the rest of the bot's run (pickers start on another key); a successful
+upload with it clears that. Crops are kept in `assets/Photocards` only once they're approved.
+
 The crop is the same every time: it trims the card edge, then takes a 4:5 box, centred across and
 starting near the top. Look at the preview before you upload, especially for low necklines, bare
 shoulders, watermarks or cartoon characters (those get cards rejected), and use `shift:` or a
@@ -50,19 +76,21 @@ that happens.
 /pinterest group:NMIXX album:Fe3O4: BREAK member:Haewon, Lily  several
 /pinterest group:NMIXX album:Fe3O4: BREAK                      everyone in the album with no art yet
 ```
-Each member gets a Pinterest search ("NMIXX Haewon Fe3O4: BREAK photocard") and the pins come up
-as a **numbered grid**, 12 a page, best matches first (pins naming the member and the album, then
-the member, then the rest, so you can judge them by eye). Pick a number from each dropdown:
+Each member gets a Pinterest search ("NMIXX Haewon Fe3O4: BREAK photocard"), and the **picker page
+opens in your browser** (http://127.0.0.1:8787, on this PC only; the link is in Discord too). It
+shows every member's pins at once, best matches first (pins naming the member and the album, then
+the member, then the rest; filter to those at the top):
 
-- a group member: **Low rarities** (the decent one: Standard to Store Benefit), **Lucky Draw–Polaroid**
-  and **One of One**. Only her photos still missing are asked for (all three if she has them all,
-  to replace them).
-- a soloist: Version 1, 2, 3.
-
-Flip pages with ◀ ▶; picks stay while you flip, and picking a pin for one slot takes it off
-another. **Done** / **Next member** moves on, **Stop** uploads what's picked so far. While you look
-at one member, the next one's search runs. Then everything picked goes to one preview, the same
-as `/cards`: check the crops, then **Upload** once for all.
+- Each member has a tab and her cards to fill: a group member's **Low rarities** (Standard to Store
+  Benefit), **Lucky Draw–Polaroid** and **One of One**, only the ones she's missing (all three if
+  she has them all, to replace them); a soloist's versions. After a rejection, just the rejected cards.
+- **Click a card, then a pin.** The next empty card is picked for you; click a picked pin again to
+  take it off. ⤢ on a pin looks closer (← → for the next, 1–3 to use it). The size slider and
+  **Whole image** change the grid.
+- The searches run one member at a time in the background; tabs fill in as they come.
+  **Search** on a member tries other words (her Korean name, the album's other title).
+- **Send to Discord** sends everything picked to one preview in Discord, the same as `/cards`:
+  check the crops and swaps, then **Upload** once for all. Picks are kept if you refresh the page.
 
 - `member` left out on a new album searches the group's lineup from its newest album (the
   Songs files keep members per album). If the lineup changed, list them in `member`.
@@ -92,7 +120,7 @@ applies, and they're the labels' art: check before you upload.
      (if it's already in the server without `applications.commands`, open the new URL again)
 3. **Roblox API key**, signed in as the **alt**: create.roblox.com → Open Cloud → API Keys →
    Create: Assets API with **Read** and **Write**, and the group 430052409 under its access.
-   Copy it into `.env` as `ROBLOX_API_KEY`.
+   Copy it into `.env` as `ROBLOX_API_KEY` (more accounts: `ROBLOX_API_KEY_2` …).
 4. `copy .env.example .env`, then fill in the token, the key, your Discord user id
    (`ALLOWED_USERS`) and your server id (`GUILD_ID`, so the commands appear straight away).
 

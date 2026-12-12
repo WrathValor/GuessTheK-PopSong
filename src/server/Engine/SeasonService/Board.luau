@@ -1,11 +1,15 @@
 --| Board
--- The season's Ranks boards, one OrderedDataStore each per season ("Season<Kind>_<season id>"),
+-- The season's ranked boards, one OrderedDataStore each per season ("Season<Kind>_<season id>"),
 -- the top SeasonConstants.BOARD_SIZE read back every BOARD_REFRESH seconds. Kinds (KINDS):
---   "SP"   – Season Rating: Season Points
---   "Wins" – Season Wins: duels won this season
+--   "SP"       – Ranked Duel: Season Points
+--   "EncoreSP" – Ranked Encore: Encore SP (Ranked Encore races)
+-- Shown on Events › Ranked Season 1's Leaderboard tab and the plaza board's Ranked S1 tab
+-- (design boards 140e–g); the whole top BOARD_SIZE goes out, so both scroll to #100.
 --   Board.Mark(player, kind, value) -- SeasonService after it changes; written in batches (BOARD_FLUSH)
 --   Board.Flush(player)             -- write this player's pending values now (they're leaving)
---   Board.Packet(player, kind)      -- what the Ranks tab shows: { Kind, Season, Entries (top 10), Rank?, Cutoff?, Size }
+--   Board.Packet(player, kind)      -- { Kind, Season, Entries (the top BOARD_SIZE), Rank?, Cutoff?, Size }
+--   Board.Top(kind)                 -- this season's last read, best first: { { UserId, Value } }
+--   Board.Final(kind, seasonId)     -- an ended season's board, best first (read once a server; yields)
 --   Board.Start()                   -- the flush + refresh loops
 -- Every DataStore call is pcall'd: in Studio without API access the board just stays empty.
 
@@ -18,13 +22,11 @@ local SeasonConstants = require(ReplicatedStorage.Constants.SeasonConstants)
 
 local Board = {}
 
-local SHOWN = 10 -- top 3 cards + 7 rows on the Ranks tab
-
-local KINDS = { "SP", "Wins" }
+local KINDS = { "SP", "EncoreSP" }
 Board.KINDS = KINDS
 
--- per kind: userId → value waiting to be written / the last read (best first) and its season
-local pending: { [string]: { [number]: number } } = {}
+-- per kind: userId → { value, its season } waiting to be written / the last read (best first) and its season
+local pending: { [string]: { [number]: { Value: number, Season: string } } } = {}
 local top: { [string]: { { UserId: number, Value: number } } } = {}
 local topSeason: { [string]: string } = {}
 for _, kind in KINDS do
@@ -32,14 +34,15 @@ for _, kind in KINDS do
 end
 local names: { [number]: string } = {} -- userId → display name (cached for the server's life)
 
-local function store(kind: string)
-	local id = SeasonConstants.Current().Id
+local function store(kind: string, seasonId: string?)
+	local id = seasonId or SeasonConstants.Current().Id
 	local ok, ds = pcall(DataStoreService.GetOrderedDataStore, DataStoreService, `Season{kind}_{id}`)
 	return if ok then ds else nil, id
 end
 
-local function write(kind: string, userId: number, value: number)
-	local ds = store(kind)
+-- (a value marked in one season is written to that season's board, even after the flip)
+local function write(kind: string, userId: number, value: number, seasonId: string)
+	local ds = store(kind, seasonId)
 	if ds then
 		local ok, err = pcall(ds.SetAsync, ds, tostring(userId), math.floor(value))
 		if not ok then
@@ -50,16 +53,16 @@ end
 
 function Board.Mark(player: Player, kind: string, value: number)
 	if pending[kind] then
-		pending[kind][player.UserId] = value
+		pending[kind][player.UserId] = { Value = value, Season = SeasonConstants.Current().Id }
 	end
 end
 
 function Board.Flush(player: Player)
 	for _, kind in KINDS do
-		local value = pending[kind][player.UserId]
-		if value then
+		local mark = pending[kind][player.UserId]
+		if mark then
 			pending[kind][player.UserId] = nil
-			write(kind, player.UserId, value)
+			write(kind, player.UserId, mark.Value, mark.Season)
 		end
 	end
 end
@@ -68,8 +71,8 @@ local function flushAll()
 	for _, kind in KINDS do
 		local batch = pending[kind]
 		pending[kind] = {}
-		for userId, value in batch do
-			write(kind, userId, value)
+		for userId, mark in batch do
+			write(kind, userId, mark.Value, mark.Season)
 		end
 	end
 end
@@ -116,8 +119,8 @@ local function refresh(kind: string)
 	end
 	top[kind], topSeason[kind] = list, id
 	local ids = {}
-	for i = 1, math.min(SHOWN, #list) do
-		table.insert(ids, list[i].UserId)
+	for _, row in list do
+		table.insert(ids, row.UserId)
 	end
 	resolveNames(ids)
 end
@@ -135,17 +138,7 @@ function Board.Packet(player: Player, kind: string)
 			if row.UserId == player.UserId then
 				rank = i
 			end
-			if i <= SHOWN then
-				local online = Players:GetPlayerByUserId(row.UserId)
-				table.insert(entries, {
-					Rank = i,
-					UserId = row.UserId,
-					Name = names[row.UserId] or "Player",
-					Value = row.Value,
-					-- an online player's equipped banner; the client picks one for anyone else
-					Banner = if online then online:GetAttribute("Banner") else nil,
-				})
-			end
+			table.insert(entries, { Rank = i, UserId = row.UserId, Name = names[row.UserId] or "Player", Value = row.Value })
 		end
 	end
 	local full = #list >= SeasonConstants.BOARD_SIZE
@@ -157,6 +150,41 @@ function Board.Packet(player: Player, kind: string)
 		Cutoff = if full then list[#list].Value else nil, -- what it takes to get onto the board
 		Size = SeasonConstants.BOARD_SIZE,
 	}
+end
+
+function Board.Top(kind: string)
+	return if topSeason[kind] == SeasonConstants.Current().Id then top[kind] else {}
+end
+
+local finals: { [string]: { { UserId: number, Value: number } } } = {}
+local reading: { [string]: boolean } = {}
+function Board.Final(kind: string, seasonId: string): { { UserId: number, Value: number } }?
+	local key = `{kind}_{seasonId}`
+	while reading[key] do
+		task.wait(0.5)
+	end
+	if finals[key] then
+		return finals[key]
+	end
+	reading[key] = true
+	local ds = store(kind, seasonId)
+	local ok, pages = false, nil
+	if ds then
+		ok, pages = pcall(ds.GetSortedAsync, ds, false, SeasonConstants.BOARD_SIZE, 1)
+	end
+	local list = nil
+	if ok and pages then
+		list = {}
+		for _, entry in pages:GetCurrentPage() do
+			local userId = tonumber(entry.key)
+			if userId then
+				table.insert(list, { UserId = userId, Value = entry.value })
+			end
+		end
+		finals[key] = list
+	end
+	reading[key] = nil
+	return list -- nil: couldn't read it (tried again next time)
 end
 
 function Board.Start()

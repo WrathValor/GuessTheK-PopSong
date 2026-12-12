@@ -3,14 +3,17 @@
 -- feed, opted-in players 13+, at most one a day from the game). One reminder per player, 4 hours
 -- before the 00:00 UTC reset, on a day they haven't claimed yet with a streak of 2+:
 --   • "Daily Streak"  "Your {days}-day streak resets in 4 hours. Claim today's reward to keep it!"
---   • "Big Day!"      on a day 7: "Your day 7 reward is waiting: {coins} coins + a 2× Coins
---                     potion. Claim it before it resets!"
+--   • "Big Day!"      on a day 7 / 14 (a premium pack since 5 Dec 2026): "Your day {days}
+--                     reward is a premium pack! Claim it before your streak resets 🎁"
 -- and one for a player who claimed day 1 of a streak today (new players: ~96% never came back
 -- for a day 2, Nov 2026), about DAY_TWO_AFTER hours after that claim, inside tomorrow's UTC day:
---   • "Day 2"         "Your Day 2 reward is ready: a free Song Roll ticket! Come back and
---                     claim it 🎁" (no parameters: day 2 of the ladder is always 1 ticket)
---                     (until its string id is in MESSAGES.DayTwo, the "Daily Streak" message is
---                     sent instead at its usual time, with days = 1)
+--   • "Day 2"         "Your Day 2 reward is ready: 300 coins! Come back and claim it 🎁"
+--                     (no parameters: day 2 of the ladder is always DAILY[2])
+-- Until a message's string id is in MESSAGES, the "Daily Streak" message goes instead, at its
+-- usual time. (10 Dec 2026: the old "Big Day!" string promised {coins} coins + a 2× Coins potion
+-- and the old "Day 2" one a Song Roll ticket, neither true since the 5 Dec ladder, so both are
+-- off until new strings are made: old ids c8e0cfbe-3477-cc42-809d-07d0b1f6073c,
+-- 02ebce73-2f70-3f49-86ea-04a4ab48454c.)
 -- (the strings live in the Creator Hub: the live game → Engagement → Notifications)
 -- The Join button brings them in; the daily login pops up on join as usual.
 -- Each player's next reminder sits in a MemoryStore sorted map (key: user id, sort key: when
@@ -39,8 +42,8 @@ local ShopCatalog = require(ReplicatedStorage.Constants.ShopCatalog)
 -- the notification strings (Creator Hub asset ids, live game only)
 local MESSAGES = {
 	Streak = "e4a0631b-06fa-aa4e-a2be-8b4c9ded682c", -- "Daily Streak"
-	BigDay = "c8e0cfbe-3477-cc42-809d-07d0b1f6073c", -- "Big Day!"
-	DayTwo = "02ebce73-2f70-3f49-86ea-04a4ab48454c", -- "Day 2"
+	BigDay = "", -- "Big Day!" (premium pack wording, param days: make it, then paste its id)
+	DayTwo = "", -- "Day 2" (300 coins wording: make it, then paste its id)
 }
 local ENABLED = ShopCatalog.LIVE -- (the strings belong to the live game)
 
@@ -84,11 +87,14 @@ end
 -- [[ Pure parts (tests/StreakReminders.spec) ]]
 
 -- the reminder a player should get next, or nil: { Due, Day, Kind, Days, Coins }
--- streak / last = Rewards.DailyStreak / LastDailyClaim, now = os.time(). dayTwo: whether the
--- "Day 2" message exists (defaults to MESSAGES.DayTwo being set)
-function StreakReminders.Next(streak: number, last: number, now: number, dayTwo: boolean?)
+-- streak / last = Rewards.DailyStreak / LastDailyClaim, now = os.time(). dayTwo / bigDay: whether
+-- the "Day 2" / "Big Day!" messages exist (default: their MESSAGES ids being set)
+function StreakReminders.Next(streak: number, last: number, now: number, dayTwo: boolean?, bigDay: boolean?)
 	if dayTwo == nil then
 		dayTwo = MESSAGES.DayTwo ~= ""
+	end
+	if bigDay == nil then
+		bigDay = MESSAGES.BigDay ~= ""
 	end
 	local today = Catalog.Day(now)
 	local lastDay = if last > 0 then Catalog.Day(last) else -1000
@@ -120,7 +126,7 @@ function StreakReminders.Next(streak: number, last: number, now: number, dayTwo:
 		return { Due = due, Day = day, Kind = "DayTwo", Days = days, Coins = reward and reward.Coins or 0 }
 	end
 	local _, dayOfWeek = Catalog.DailyWeek(index)
-	local big = dayOfWeek == Catalog.DAILY_DAYS
+	local big = bigDay and dayOfWeek == Catalog.DAILY_DAYS
 	return {
 		Due = day * 86400 + REMIND_AT,
 		Day = day,
@@ -132,9 +138,8 @@ end
 
 -- the request body for the Open Cloud package
 function StreakReminders.Payload(reminder)
-	local parameters = if reminder.Kind == "BigDay"
-		then { coins = { int64Value = reminder.Coins } }
-		elseif reminder.Kind == "DayTwo" then nil
+	local parameters = if reminder.Kind == "DayTwo" then nil
+		elseif reminder.Kind == "BigDay" then { days = { int64Value = reminder.Days + 1 } } -- the day they'll claim (7 / 14)
 		else { days = { int64Value = reminder.Days } }
 	return {
 		payload = {
@@ -201,11 +206,8 @@ function StreakReminders.Send(player: Player, kind: string?): (boolean, string?)
 	local streak = if kind == "DayTwo" then 1 else math.max(data.Rewards.DailyStreak.Get(), MIN_STREAK)
 	local index = (streak % #Catalog.DAILY) + 1
 	local reminder = { Kind = if kind == "BigDay" or kind == "DayTwo" then kind else "Streak", Days = streak, Coins = (Catalog.DAILY[index].Coins or 500) }
-	if reminder.Kind == "DayTwo" and MESSAGES.DayTwo == "" then
-		return false, "the Day 2 message isn't set up yet (StreakReminders MESSAGES.DayTwo)"
-	end
-	if reminder.Kind == "BigDay" and reminder.Coins <= 0 then
-		reminder.Coins = 500
+	if reminder.Kind ~= "Streak" and MESSAGES[reminder.Kind] == "" then
+		return false, `the {reminder.Kind} message isn't set up yet (StreakReminders MESSAGES.{reminder.Kind})`
 	end
 	return send(player.UserId, reminder)
 end

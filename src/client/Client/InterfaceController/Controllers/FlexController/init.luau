@@ -1,6 +1,6 @@
 --| FlexController ("Flex")
 -- Your best pinned cards follow you around on the street, for everyone to see (design board
--- "96 · Flex"). Each player's pins come from their CardShowcase attribute ("id*copies|…",
+-- "96 · Flex"). Each player's pins come from their PinnedCards attribute ("id*copies|…",
 -- Engine/ProfileService) and how many show from FlexCount (AlbumConstants.FLEX_CARDS, or
 -- FLEX_PASS_CARDS with the Flex +2 pass): the rarest first. Each card is a thin 3D part
 -- (ReplicatedStorage.Assets.FlexCard, built by ./Build; the photocard on both sides), made on
@@ -8,6 +8,8 @@
 -- rest out to the sides. The fan follows a little behind (it lags when you run and turn) and bobs gently.
 -- Tap or click someone's card to open their profile (yours opens your binder).
 -- Settings › Low effects hides every player's cards, yours too (others still see yours).
+-- Your own fan hides while you're on a stage or in a run (attributes Stage / Rapid): the duel and
+-- Encore cameras sit behind you, so the fan would cover the answer buttons.
 -- Non-exclusive: no screen of its own.
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -108,17 +110,22 @@ function Flex:_remove(p: Player)
 	end
 end
 
--- (re)makes a player's cards; nothing for no pins, no character, or low effects
+-- your own fan, between the camera and you while you play
+local function playing(p: Player): boolean
+	return p == LOCAL_PLAYER and (p:GetAttribute("Stage") ~= nil or p:GetAttribute("Rapid") ~= nil)
+end
+
+-- (re)makes a player's cards; nothing for no pins, no character, low effects, or you playing
 function Flex:_draw(p: Player)
 	local root = p.Character and p.Character:FindFirstChild("HumanoidRootPart") :: BasePart?
 	local n = tonumber(p:GetAttribute("FlexCount")) or AlbumConstants.FLEX_CARDS
-	local cards = pick(p:GetAttribute("CardShowcase"), n)
+	local cards = pick(p:GetAttribute("PinnedCards"), n)
 	local template = ReplicatedStorage:FindFirstChild("Assets") and ReplicatedStorage.Assets:FindFirstChild("FlexCard")
-	if not root or not template or #cards == 0 or lowEffects() then
+	if not root or not template or #cards == 0 or lowEffects() or playing(p) then
 		self:_remove(p)
 		return
 	end
-	local key = `{p:GetAttribute("CardShowcase")}#{n}`
+	local key = `{p:GetAttribute("PinnedCards")}#{n}`
 	local s = self._shown[p]
 	if s and s.Key == key and s.Root == root then
 		return
@@ -149,8 +156,12 @@ function Flex:_watch(p: Player)
 			end
 		end)
 	end
-	j:Add(p:GetAttributeChangedSignal("CardShowcase"):Connect(redraw))
+	j:Add(p:GetAttributeChangedSignal("PinnedCards"):Connect(redraw))
 	j:Add(p:GetAttributeChangedSignal("FlexCount"):Connect(redraw))
+	if p == LOCAL_PLAYER then
+		j:Add(p:GetAttributeChangedSignal("Stage"):Connect(redraw))
+		j:Add(p:GetAttributeChangedSignal("Rapid"):Connect(redraw))
+	end
 	j:Add(p.CharacterAdded:Connect(function(character)
 		character:WaitForChild("HumanoidRootPart", 10)
 		redraw()
